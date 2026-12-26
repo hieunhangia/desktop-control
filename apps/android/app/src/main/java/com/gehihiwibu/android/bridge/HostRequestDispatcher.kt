@@ -31,6 +31,7 @@ class HostRequestDispatcher(
     private val accessibilityProvider: () -> AccessibilityActions?,
     private val systemActions: SystemActions,
     private val onSnapshotOverlayVisibility: ((Boolean) -> Unit)? = null,
+    private val onTapIndicator: ((Double, Double) -> Unit)? = null,
     private val localVlmGrounder: LocalVlmGrounder? = null,
     private val onBridgeEvent: (AndroidBridgeEvent) -> Unit
 ) : AndroidHostCallback {
@@ -43,6 +44,7 @@ class HostRequestDispatcher(
     override fun tap(x: Double, y: Double, button: String, doubleClick: Boolean) {
         runTyped {
             requireAccessibility().tap(x = x, y = y, button = button, doubleClick = doubleClick)
+            onTapIndicator?.invoke(x, y)
         }
     }
 
@@ -220,6 +222,7 @@ class HostRequestDispatcher(
             query = query,
             longClick = longClick
         )
+        onTapIndicator?.invoke(result.centerX, result.centerY)
         AndroidClickNodeResult(
             method = result.method,
             nodeId = result.nodeId?.toUInt(),

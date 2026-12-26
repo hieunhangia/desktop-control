@@ -374,6 +374,12 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/label_tool_device_control" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchShowTapIndicator"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/label_show_tap_indicator" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

@@ -414,6 +414,14 @@ class UiTreeExtractorTest {
         )
         assertNull(UiTreeExtractor.resolveNodeMatch(listOf(intExact), "   "))
         assertNull(UiTreeExtractor.resolveNodeMatch(listOf(intExact), "delete"))
+
+        // Vietnamese diacritic-insensitive & Compose " - " segment matching
+        val vnSettings = node(7, text = "Cài đặt", interactive = true)
+        val vnLogin = node(8, text = "Dang nhap", interactive = true)
+        val composeWifi = node(9, text = "Wi-Fi - Đã kết nối", interactive = true)
+        assertEquals(7, UiTreeExtractor.resolveNodeMatch(listOf(vnSettings), "cai dat")?.id)
+        assertEquals(8, UiTreeExtractor.resolveNodeMatch(listOf(vnLogin), "đăng nhập")?.id)
+        assertEquals(9, UiTreeExtractor.resolveNodeMatch(listOf(composeWifi), "Wi-Fi")?.id)
     }
 
     @Test

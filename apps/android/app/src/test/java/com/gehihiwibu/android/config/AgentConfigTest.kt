@@ -23,6 +23,7 @@ class AgentConfigTest {
         assertEquals("https://api.tavily.com/search", config.tavilyApiUrl)
         assertEquals(50, config.maxToolCallsPerTurn)
         assertFalse(config.enableLocalVlm)
+        assertTrue(config.showTapIndicator)
         assertFalse(AgentConfig.THINKING_LEVELS.contains(""))
         assertEquals(listOf("minimal", "low", "medium", "high"), AgentConfig.THINKING_LEVELS)
 

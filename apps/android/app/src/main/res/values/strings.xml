@@ -45,11 +45,12 @@
     <string name="label_tool_type_text">Nhập văn bản (type_text)</string>
     <string name="label_tool_clipboard">Bảng nhớ tạm (clipboard)</string>
     <string name="label_tool_wait">Chờ (wait)</string>
-    <string name="label_tool_click_screen">Chạm màn hình (click_screen)</string>
+    <string name="label_tool_click_screen">Chạm màn hình VLM fallback (click_screen)</string>
     <string name="label_tool_scroll_screen">Cuộn màn hình (scroll_screen)</string>
     <string name="label_tool_drag_screen">Kéo thả màn hình (drag_screen)</string>
     <string name="label_tool_system_control">Điều khiển hệ thống (system_control)</string>
     <string name="label_tool_device_control">Điều khiển thiết bị (device_control)</string>
+    <string name="label_show_tap_indicator">Hiện vòng tròn đỏ vị trí AI chạm (debug)</string>
 
     <string name="label_local_vlm_enabled">Bật VLM On-device (LiteRT-LM fallback)</string>
     <string name="status_local_vlm_none">Chưa có model .litertlm</string>

@@ -2,6 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
+use agent_tools::{
+    CommonToolsConfig, DragScreenTool, ScrollScreenTool, register_common_tools,
+};
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use live_session::{
@@ -11,11 +14,13 @@ use session_runtime::{LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionO
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
 
+use crate::android_click_screen::AndroidClickScreenTool;
 use crate::device_control::DeviceControlTool;
 use crate::ffi::{
     AndroidBridgeEvent, AndroidHostCallback, AndroidSessionConfig, AndroidUiStatus, BridgeError,
 };
-use crate::ports::build_platform_ports;
+use crate::ports::{AndroidPorts, build_platform_ports};
+use crate::ui_tree_first::{PostActionUiTreeTool, UiTreeFirstGrounder, UiTreeFreshness};
 
 const STOP_TIMEOUT: Duration = Duration::from_millis(1500);
 
@@ -148,6 +153,122 @@ impl AndroidRuntime {
     }
 }
 
+fn build_android_tool_registry(
+    config: &AndroidSessionConfig,
+    tools_cfg: &CommonToolsConfig,
+    android_ports: &AndroidPorts,
+) -> Result<ToolRegistry> {
+    let mut registry = ToolRegistry::new();
+    let input_lock = Arc::new(tokio::sync::Mutex::new(()));
+    let ui_freshness = Arc::new(UiTreeFreshness::default());
+
+    // Register device_control FIRST so UI-tree tools always appear ahead of visual fallback tools.
+    if config.enabled_tools.device_control {
+        let mut tool = DeviceControlTool::with_exec_lock(
+            Arc::clone(&android_ports.device_control),
+            Arc::clone(&input_lock),
+        )
+        .with_ui_freshness(Arc::clone(&ui_freshness));
+        if let Some(snapshot) = android_ports.common.snapshot.clone() {
+            tool = tool.with_snapshot(snapshot);
+        }
+        registry.register(tool)?;
+    }
+
+    // Register non-pointer common tools; Android registers custom UI-tree-first pointer tools below.
+    let mut non_pointer_cfg = tools_cfg.clone();
+    non_pointer_cfg.enabled_tools.click_screen = false;
+    non_pointer_cfg.enabled_tools.scroll_screen = false;
+    non_pointer_cfg.enabled_tools.drag_screen = false;
+    register_common_tools(
+        &mut registry,
+        Arc::clone(&input_lock),
+        &non_pointer_cfg,
+        &android_ports.common,
+    )?;
+
+    if config.enabled_tools.scroll_screen {
+        let Some(snapshot) = android_ports.common.snapshot.clone() else {
+            bail!("scroll_screen tool requires a ScreenSnapshotPort");
+        };
+        let Some(pointer) = android_ports.common.pointer.clone() else {
+            bail!("scroll_screen tool requires a PointerPort");
+        };
+        let scroll = ScrollScreenTool::with_exec_lock(
+            None,
+            snapshot,
+            pointer,
+            Arc::clone(&input_lock),
+        );
+        registry.register(PostActionUiTreeTool::new(
+            scroll,
+            Arc::clone(&android_ports.device_control),
+            Arc::clone(&input_lock),
+            Arc::clone(&ui_freshness),
+        ))?;
+    }
+
+    let vlm_grounder = android_ports.common.grounder.clone();
+    if (config.enabled_tools.click_screen || config.enabled_tools.drag_screen)
+        && vlm_grounder.is_none()
+    {
+        tracing::info!(
+            "Skipping VLM pointer tools (click_screen/drag_screen) because local VLM grounding is disabled"
+        );
+    }
+
+    if config.enabled_tools.click_screen
+        && let Some(grounder) = vlm_grounder.clone()
+    {
+        let Some(snapshot) = android_ports.common.snapshot.clone() else {
+            bail!("click_screen tool requires a ScreenSnapshotPort");
+        };
+        let Some(pointer) = android_ports.common.pointer.clone() else {
+            bail!("click_screen tool requires a PointerPort");
+        };
+        registry.register(AndroidClickScreenTool::with_exec_lock(
+            Arc::clone(&android_ports.device_control),
+            grounder,
+            snapshot,
+            pointer,
+            Arc::clone(&input_lock),
+            Arc::clone(&ui_freshness),
+            config.enabled_tools.device_control,
+        ))?;
+    }
+
+    if config.enabled_tools.drag_screen
+        && let Some(grounder) = vlm_grounder
+    {
+        let Some(snapshot) = android_ports.common.snapshot.clone() else {
+            bail!("drag_screen tool requires a ScreenSnapshotPort");
+        };
+        let Some(pointer) = android_ports.common.pointer.clone() else {
+            bail!("drag_screen tool requires a PointerPort");
+        };
+        let hybrid_grounder = Arc::new(UiTreeFirstGrounder::new(
+            Arc::clone(&android_ports.device_control),
+            grounder,
+            Arc::clone(&ui_freshness),
+        ));
+        let drag = DragScreenTool::with_exec_lock(
+            hybrid_grounder,
+            snapshot,
+            pointer,
+            Arc::clone(&input_lock),
+        );
+        registry.register(PostActionUiTreeTool::new(
+            drag,
+            Arc::clone(&android_ports.device_control),
+            Arc::clone(&input_lock),
+            Arc::clone(&ui_freshness),
+        ))?;
+    }
+
+    tracing::info!(tools = ?registry.names(), "Registered Android agent tools");
+    Ok(registry)
+}
+
 impl AndroidRuntime {
     pub fn from_arc(host: Arc<dyn AndroidHostCallback>) -> Result<Arc<Self>> {
         install_rustls_provider();
@@ -182,24 +303,11 @@ impl AndroidRuntime {
         }
 
         let android_ports = build_platform_ports(Arc::clone(&self.host), config.enable_local_vlm);
-        let mut registry = ToolRegistry::new();
-        let input_lock = Arc::new(tokio::sync::Mutex::new(()));
-        agent_tools::register_common_tools(
-            &mut registry,
-            Arc::clone(&input_lock),
+        let tools = Arc::new(build_android_tool_registry(
+            &config,
             &tools_cfg,
-            &android_ports.common,
-        )?;
-        if config.enabled_tools.device_control {
-            let mut tool =
-                DeviceControlTool::with_exec_lock(android_ports.device_control, input_lock);
-            if let Some(snapshot) = android_ports.common.snapshot.clone() {
-                tool = tool.with_snapshot(snapshot);
-            }
-            registry.register(tool)?;
-        }
-        tracing::info!(tools = ?registry.names(), "Registered Android agent tools");
-        let tools = Arc::new(registry);
+            &android_ports,
+        )?);
 
         let _rt_guard = self.rt.enter();
         let (session, mut event_rx) = LiveVoiceSession::start(LiveVoiceSessionOptions {
@@ -474,5 +582,68 @@ mod tests {
         assert!(host.events().iter().any(|e| matches!(e, AndroidBridgeEvent::Stopped)));
         server.abort();
         let _ = tokio::task::spawn_blocking(move || drop(rt)).await;
+    }
+
+    #[test]
+    fn android_tool_registry_orders_ui_tree_first_and_gates_vlm_schemas() {
+        let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidHostCallback>;
+
+        // With local VLM enabled
+        let cfg_vlm = AndroidSessionConfig {
+            gemini_api_key: "test-key".to_string(),
+            enable_local_vlm: true,
+            ..AndroidSessionConfig::default()
+        };
+        let tools_cfg = cfg_vlm.to_core_config().to_common_tools_config().unwrap();
+        let ports_vlm = build_platform_ports(Arc::clone(&host), true);
+        let reg_vlm = build_android_tool_registry(&cfg_vlm, &tools_cfg, &ports_vlm).unwrap();
+        let names = reg_vlm.names();
+        assert_eq!(names.first().copied(), Some("device_control"));
+        assert!(names.contains(&"click_screen"));
+        assert!(names.contains(&"scroll_screen"));
+        assert!(names.contains(&"drag_screen"));
+
+        let decls = reg_vlm.declarations_for(None);
+        let scroll_decl = decls
+            .iter()
+            .find(|d| d.declaration.name == "scroll_screen")
+            .unwrap();
+        let scroll_props = scroll_decl.declaration.parameters["properties"]
+            .as_object()
+            .unwrap();
+        assert!(!scroll_props.contains_key("target"));
+        assert!(!scroll_props.contains_key("context"));
+
+        let click_decl = decls
+            .iter()
+            .find(|d| d.declaration.name == "click_screen")
+            .unwrap();
+        assert!(
+            click_decl
+                .declaration
+                .description
+                .contains("SLOW VISUAL FALLBACK ONLY")
+        );
+        let click_props = click_decl.declaration.parameters["properties"]
+            .as_object()
+            .unwrap();
+        assert!(click_props.contains_key("force_vlm"));
+        assert!(click_props.contains_key("long_press"));
+        assert!(click_props.contains_key("double_tap"));
+        assert!(!click_props.contains_key("button"));
+
+        // With local VLM disabled
+        let cfg_no_vlm = AndroidSessionConfig {
+            gemini_api_key: "test-key".to_string(),
+            enable_local_vlm: false,
+            ..AndroidSessionConfig::default()
+        };
+        let ports_no_vlm = build_platform_ports(host, false);
+        let reg_no_vlm =
+            build_android_tool_registry(&cfg_no_vlm, &tools_cfg, &ports_no_vlm).unwrap();
+        assert_eq!(reg_no_vlm.names().first().copied(), Some("device_control"));
+        assert!(!reg_no_vlm.contains("click_screen"));
+        assert!(!reg_no_vlm.contains("drag_screen"));
+        assert!(reg_no_vlm.contains("scroll_screen"));
     }
 }

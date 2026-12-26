@@ -147,12 +147,14 @@ class HostRequestDispatcherTest {
         val sys = FakeSystem()
         val grounder = FakeGrounder()
         val overlayEvents = mutableListOf<Boolean>()
+        val tapIndicators = mutableListOf<Pair<Double, Double>>()
         val bridgeEvents = mutableListOf<AndroidBridgeEvent>()
 
         val dispatcher = HostRequestDispatcher(
             accessibilityProvider = { acc },
             systemActions = sys,
             onSnapshotOverlayVisibility = { overlayEvents.add(it) },
+            onTapIndicator = { x, y -> tapIndicators.add(x to y) },
             localVlmGrounder = grounder,
             onBridgeEvent = { bridgeEvents.add(it) }
         )
@@ -195,6 +197,7 @@ class HostRequestDispatcherTest {
         val clicked = dispatcher.deviceClickNode(7uL, 1u, null, false)
         assertEquals("accessibility", clicked.method)
         assertEquals(1u, clicked.nodeId)
+        assertEquals(listOf(0.2 to 0.3, 0.25 to 0.25), tapIndicators)
 
         dispatcher.onEvent(AndroidBridgeEvent.Stopped)
         assertEquals(listOf<AndroidBridgeEvent>(AndroidBridgeEvent.Stopped), bridgeEvents)
@@ -202,9 +205,11 @@ class HostRequestDispatcherTest {
 
     @Test
     fun missingAccessibility_throwsBridgeException() {
+        val tapIndicators = mutableListOf<Pair<Double, Double>>()
         val dispatcher = HostRequestDispatcher(
             accessibilityProvider = { null },
             systemActions = FakeSystem(),
+            onTapIndicator = { x, y -> tapIndicators.add(x to y) },
             onBridgeEvent = {}
         )
         try {
@@ -213,5 +218,6 @@ class HostRequestDispatcherTest {
         } catch (e: BridgeException.Message) {
             assertTrue(e.detail.contains("AccessibilityService"))
         }
+        assertTrue(tapIndicators.isEmpty())
     }
 }

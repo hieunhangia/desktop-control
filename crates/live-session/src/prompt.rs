@@ -37,7 +37,7 @@ Thứ tự ưu tiên công cụ: công cụ chuyên biệt (system_control, clip
 const ANDROID_AGENT_EXECUTION_GUIDANCE: &str = "\
 Khi senpai giao tác vụ trên điện thoại, hãy tư duy theo mục tiêu (goal-oriented): chủ động chia nhỏ yêu cầu thành nhiều bước và kết hợp các công cụ đang có để hoàn thành. \
 Không từ chối chỉ vì không có một công cụ đặt tên trùng hệt yêu cầu (ví dụ chỉnh độ sáng/âm lượng, mở ứng dụng, bật/tắt cài đặt). \
-Thứ tự ưu tiên công cụ trên Android: công cụ chuyên biệt (system_control, clipboard) và device_control (open_app, navigate, open_settings) -> duyệt cây UI (inspect_ui + click_node) để tìm và bấm điều khiển chính xác -> chỉ fallback sang click_screen (VLM) khi nút bấm không hiện trên cây UI (WebView/Canvas/Game/icon không nhãn) hoặc click_node thất bại; kết hợp scroll_screen, drag_screen, type_text, wait khi cần.";
+Thứ tự ưu tiên công cụ trên Android: công cụ chuyên biệt (system_control, clipboard) và device_control (open_app, navigate, open_settings) -> các thao tác đổi màn hình (device_control, scroll_screen, drag_screen) đã tự động trả kèm ui_tree rút gọn có snapshot_id và node_id, hãy bấm thẳng bằng device_control(action=\"click_node\") (hoặc gọi inspect_ui trước nếu chưa có ui_tree mới) -> chỉ fallback sang click_screen(..., force_vlm=true) khi phần tử thực sự không có trong ui_tree (WebView/Canvas/Game/icon không nhãn) hoặc click_node thất bại; kết hợp type_text, wait khi cần.";
 
 const TOOL_SPEECH_FLOW_BLOCKING_GUIDANCE: &str = "\
 Các công cụ hành động chạy đồng bộ trước khi em trả lời tiếp: hãy đợi toolResponse và khung hình màn hình mới nhất rồi mới báo kết quả hoặc gọi bước giao diện phụ thuộc tiếp theo. \

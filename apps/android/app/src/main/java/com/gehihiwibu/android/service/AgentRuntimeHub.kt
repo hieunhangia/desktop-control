@@ -33,8 +33,32 @@ object AgentRuntimeHub {
     @Volatile
     private var overlayVisibilityHook: ((Boolean) -> Unit)? = null
 
+    @Volatile
+    private var tapIndicatorHook: ((Double, Double) -> Unit)? = null
+
+    @Volatile
+    private var tapIndicatorDismissHook: (() -> Unit)? = null
+
+    @Volatile
+    private var tapIndicatorEnabled: Boolean = true
+
     fun attachOverlayVisibilityHook(hook: ((Boolean) -> Unit)?) {
         overlayVisibilityHook = hook
+    }
+
+    fun attachTapIndicatorHooks(
+        onShow: ((Double, Double) -> Unit)?,
+        onDismiss: (() -> Unit)?
+    ) {
+        tapIndicatorHook = onShow
+        tapIndicatorDismissHook = onDismiss
+    }
+
+    fun setTapIndicatorEnabled(enabled: Boolean) {
+        tapIndicatorEnabled = enabled
+        if (!enabled) {
+            tapIndicatorDismissHook?.invoke()
+        }
     }
 
     @Synchronized
@@ -57,6 +81,11 @@ object AgentRuntimeHub {
                 accessibilityProvider = { AgentAccessibilityService.instance },
                 systemActions = AndroidSystemController(ctx),
                 onSnapshotOverlayVisibility = { hidden -> overlayVisibilityHook?.invoke(hidden) },
+                onTapIndicator = { x, y ->
+                    if (tapIndicatorEnabled) {
+                        tapIndicatorHook?.invoke(x, y)
+                    }
+                },
                 localVlmGrounder = grounder,
                 onBridgeEvent = { onNativeEvent(it) }
             )
@@ -78,6 +107,8 @@ object AgentRuntimeHub {
                 reportError(message)
                 return Result.failure(IllegalArgumentException(message))
             }
+
+            setTapIndicatorEnabled(config.showTapIndicator)
 
             if (config.enableLocalVlm && VlmModelManager(appContext).resolveActiveModelFile() == null) {
                 val message = "Đã bật VLM On-device nhưng chưa tải hoặc nhập model .litertlm."

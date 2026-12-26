@@ -17,6 +17,7 @@ import com.gehihiwibu.android.R
 import com.gehihiwibu.android.accessibility.AgentAccessibilityService
 import com.gehihiwibu.android.config.AgentConfigStore
 import com.gehihiwibu.android.overlay.FloatingPillOverlay
+import com.gehihiwibu.android.overlay.TapIndicatorOverlay
 import com.gehihiwibu.android.ui.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,7 @@ class AgentForegroundService : Service() {
     private lateinit var configStore: AgentConfigStore
     private lateinit var notificationManager: NotificationManager
     private var pillOverlay: FloatingPillOverlay? = null
+    private var tapIndicatorOverlay: TapIndicatorOverlay? = null
     private var stateObserverJob: Job? = null
     private var screenStreamJob: Job? = null
     private var sessionActiveInService: Boolean = false
@@ -146,6 +148,13 @@ class AgentForegroundService : Service() {
         sawActivePhase = false
         shuttingDown = false
 
+        val config = configStore.load()
+
+        val indicator = tapIndicatorOverlay ?: TapIndicatorOverlay(applicationContext).also {
+            tapIndicatorOverlay = it
+        }
+        AgentRuntimeHub.setTapIndicatorEnabled(config.showTapIndicator)
+
         val overlay = pillOverlay ?: FloatingPillOverlay(
             context = applicationContext,
             onMicToggle = { handleToggleMic() },
@@ -159,12 +168,16 @@ class AgentForegroundService : Service() {
         overlay.show()
         AgentRuntimeHub.attachOverlayVisibilityHook { hidden ->
             pillOverlay?.setTemporarilyHiddenSync(hidden)
+            tapIndicatorOverlay?.setTemporarilyHiddenSync(hidden)
         }
+        AgentRuntimeHub.attachTapIndicatorHooks(
+            onShow = { x, y -> indicator.showTap(x, y) },
+            onDismiss = { indicator.dismiss() }
+        )
 
         observeState()
         startScreenStream()
 
-        val config = configStore.load()
         serviceScope.launch(Dispatchers.IO) {
             val result = AgentRuntimeHub.startSession(applicationContext, config)
             if (result.isFailure) {
@@ -243,6 +256,9 @@ class AgentForegroundService : Service() {
         stateObserverJob = null
 
         AgentRuntimeHub.attachOverlayVisibilityHook(null)
+        AgentRuntimeHub.attachTapIndicatorHooks(null, null)
+        tapIndicatorOverlay?.dismiss()
+        tapIndicatorOverlay = null
         pillOverlay?.hide()
         pillOverlay = null
 
@@ -258,6 +274,9 @@ class AgentForegroundService : Service() {
         screenStreamJob?.cancel()
         screenStreamJob = null
         AgentRuntimeHub.attachOverlayVisibilityHook(null)
+        AgentRuntimeHub.attachTapIndicatorHooks(null, null)
+        tapIndicatorOverlay?.dismiss()
+        tapIndicatorOverlay = null
         pillOverlay?.hide()
         pillOverlay = null
         stateObserverJob?.cancel()

@@ -11,6 +11,7 @@ import com.gehihiwibu.android.config.AgentConfig
 import com.gehihiwibu.android.config.AgentConfigStore
 import com.gehihiwibu.android.config.EnabledToolsConfig
 import com.gehihiwibu.android.databinding.ActivitySettingsBinding
+import com.gehihiwibu.android.service.AgentRuntimeHub
 import com.gehihiwibu.android.vlm.VlmModelCatalog
 import com.gehihiwibu.android.vlm.VlmModelManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -100,6 +101,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchToolDragScreen.isChecked = config.enabledTools.dragScreen
         binding.switchToolSystemControl.isChecked = config.enabledTools.systemControl
         binding.switchToolDeviceControl.isChecked = config.enabledTools.deviceControl
+        binding.switchShowTapIndicator.isChecked = config.showTapIndicator
     }
 
     private fun updateVoiceFxOverridesVisibility(preset: String) {
@@ -196,7 +198,8 @@ class SettingsActivity : AppCompatActivity() {
                 systemControl = binding.switchToolSystemControl.isChecked,
                 deviceControl = binding.switchToolDeviceControl.isChecked
             ),
-            enableLocalVlm = binding.switchLocalVlmEnabled.isChecked
+            enableLocalVlm = binding.switchLocalVlmEnabled.isChecked,
+            showTapIndicator = binding.switchShowTapIndicator.isChecked
         )
 
         val errors = candidate.validate()
@@ -206,6 +209,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         configStore.save(candidate)
+        AgentRuntimeHub.setTapIndicatorEnabled(candidate.showTapIndicator)
         showFeedback(getString(R.string.msg_settings_saved), isError = false)
     }
 

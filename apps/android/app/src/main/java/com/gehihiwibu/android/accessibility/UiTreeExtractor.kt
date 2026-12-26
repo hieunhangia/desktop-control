@@ -1,5 +1,6 @@
 package com.gehihiwibu.android.accessibility
 
+import java.text.Normalizer
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -299,63 +300,87 @@ object UiTreeExtractor {
         )
     }
 
+    fun normalizeForMatch(raw: String): String {
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        val sb = StringBuilder(decomposed.length)
+        var lastWasSpace = false
+        for (ch in decomposed) {
+            if (Character.getType(ch) == Character.NON_SPACING_MARK.toInt()) {
+                continue
+            }
+            val folded = when (ch) {
+                'đ', 'Đ' -> 'd'
+                else -> ch
+            }
+            val isSeparator = folded == '-' || folded == '_' || folded == '/' ||
+                folded == ':' || folded == '.' || folded == ',' ||
+                folded == '(' || folded == ')' || folded == '[' ||
+                folded == ']' || folded == '|' || folded == '\u2022' ||
+                folded.isWhitespace()
+            if (isSeparator) {
+                if (!lastWasSpace && sb.isNotEmpty()) {
+                    sb.append(' ')
+                    lastWasSpace = true
+                }
+            } else if (!folded.isISOControl()) {
+                sb.append(folded.lowercaseChar())
+                lastWasSpace = false
+            }
+        }
+        if (sb.isNotEmpty() && sb[sb.length - 1] == ' ') {
+            sb.setLength(sb.length - 1)
+        }
+        return sb.toString()
+    }
+
     fun resolveNodeMatch(nodes: List<UiNodeData>, query: String): UiNodeData? {
-        val q = query.trim()
+        val rawQ = query.trim()
+        if (rawQ.isEmpty()) return null
+        val q = normalizeForMatch(rawQ)
         if (q.isEmpty()) return null
 
         fun isInteractive(n: UiNodeData): Boolean =
             n.clickable || n.longClickable || n.editable || n.checkable
 
-        val resourceSuffix = "/$q"
+        fun exactLabelMatch(node: UiNodeData): Boolean {
+            val textHit = node.text?.let { raw ->
+                normalizeForMatch(raw) == q ||
+                    (raw.contains(" - ") && raw.split(" - ").any { seg -> normalizeForMatch(seg) == q })
+            } == true
+            val descHit = node.desc?.let { normalizeForMatch(it) == q } == true
+            return textHit || descHit
+        }
 
-        // 1. Interactive exact text or desc match
-        nodes.firstOrNull { n ->
-            isInteractive(n) && (
-                n.text?.equals(q, ignoreCase = true) == true ||
-                    n.desc?.equals(q, ignoreCase = true) == true
-                )
-        }?.let { return it }
+        fun startsWithLabelMatch(node: UiNodeData): Boolean =
+            node.text?.let { normalizeForMatch(it).startsWith(q) } == true ||
+                node.desc?.let { normalizeForMatch(it).startsWith(q) } == true
+
+        fun containsLabelMatch(node: UiNodeData): Boolean =
+            node.text?.let { normalizeForMatch(it).contains(q) } == true ||
+                node.desc?.let { normalizeForMatch(it).contains(q) } == true ||
+                node.resourceId?.let { normalizeForMatch(it).contains(q) } == true
+
+        // 1. Interactive exact text/desc or Compose " - " segment match
+        nodes.firstOrNull { n -> isInteractive(n) && exactLabelMatch(n) }?.let { return it }
 
         // 2. Interactive exact resourceId match or ending with "/$q"
         nodes.firstOrNull { n ->
             isInteractive(n) && n.resourceId != null && (
-                n.resourceId.equals(q, ignoreCase = true) ||
-                    n.resourceId.endsWith(resourceSuffix, ignoreCase = true)
+                n.resourceId.equals(rawQ, ignoreCase = true) ||
+                    normalizeForMatch(n.resourceId.substringAfterLast('/')) == q
                 )
         }?.let { return it }
 
         // 3. Interactive text or desc startsWith
-        nodes.firstOrNull { n ->
-            isInteractive(n) && (
-                n.text?.startsWith(q, ignoreCase = true) == true ||
-                    n.desc?.startsWith(q, ignoreCase = true) == true
-                )
-        }?.let { return it }
+        nodes.firstOrNull { n -> isInteractive(n) && startsWithLabelMatch(n) }?.let { return it }
 
         // 4. Interactive text, desc, or resourceId contains
-        nodes.firstOrNull { n ->
-            isInteractive(n) && (
-                n.text?.contains(q, ignoreCase = true) == true ||
-                    n.desc?.contains(q, ignoreCase = true) == true ||
-                    n.resourceId?.contains(q, ignoreCase = true) == true
-                )
-        }?.let { return it }
+        nodes.firstOrNull { n -> isInteractive(n) && containsLabelMatch(n) }?.let { return it }
 
-        // 5. Non-interactive exact text or desc match
-        nodes.firstOrNull { n ->
-            !isInteractive(n) && (
-                n.text?.equals(q, ignoreCase = true) == true ||
-                    n.desc?.equals(q, ignoreCase = true) == true
-                )
-        }?.let { return it }
+        // 5. Non-interactive exact text/desc or Compose " - " segment match
+        nodes.firstOrNull { n -> !isInteractive(n) && exactLabelMatch(n) }?.let { return it }
 
         // 6. Non-interactive text, desc, or resourceId contains
-        return nodes.firstOrNull { n ->
-            !isInteractive(n) && (
-                n.text?.contains(q, ignoreCase = true) == true ||
-                    n.desc?.contains(q, ignoreCase = true) == true ||
-                    n.resourceId?.contains(q, ignoreCase = true) == true
-                )
-        }
+        return nodes.firstOrNull { n -> !isInteractive(n) && containsLabelMatch(n) }
     }
 }

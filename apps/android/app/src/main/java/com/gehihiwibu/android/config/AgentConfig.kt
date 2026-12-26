@@ -42,7 +42,8 @@ data class AgentConfig(
     val tavilyApiUrl: String = DEFAULT_TAVILY_API_URL,
     val maxToolCallsPerTurn: Int = DEFAULT_MAX_TOOL_CALLS_PER_TURN,
     val enabledTools: EnabledToolsConfig = EnabledToolsConfig(),
-    val enableLocalVlm: Boolean = false
+    val enableLocalVlm: Boolean = false,
+    val showTapIndicator: Boolean = true
 ) {
     fun validate(): List<String> {
         val errors = mutableListOf<String>()

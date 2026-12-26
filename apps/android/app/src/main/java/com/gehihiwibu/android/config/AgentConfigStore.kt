@@ -72,7 +72,8 @@ class AgentConfigStore(context: Context) {
                 systemControl = prefs.getBoolean(KEY_TOOL_SYSTEM_CONTROL, true),
                 deviceControl = prefs.getBoolean(KEY_TOOL_DEVICE_CONTROL, true)
             ),
-            enableLocalVlm = prefs.getBoolean(KEY_ENABLE_LOCAL_VLM, false)
+            enableLocalVlm = prefs.getBoolean(KEY_ENABLE_LOCAL_VLM, false),
+            showTapIndicator = prefs.getBoolean(KEY_SHOW_TAP_INDICATOR, true)
         )
     }
 
@@ -99,6 +100,7 @@ class AgentConfigStore(context: Context) {
             putBoolean(KEY_TOOL_SYSTEM_CONTROL, config.enabledTools.systemControl)
             putBoolean(KEY_TOOL_DEVICE_CONTROL, config.enabledTools.deviceControl)
             putBoolean(KEY_ENABLE_LOCAL_VLM, config.enableLocalVlm)
+            putBoolean(KEY_SHOW_TAP_INDICATOR, config.showTapIndicator)
         }
     }
 
@@ -140,5 +142,6 @@ class AgentConfigStore(context: Context) {
         private const val KEY_TOOL_SYSTEM_CONTROL = "tool_system_control_enabled"
         private const val KEY_TOOL_DEVICE_CONTROL = "tool_device_control_enabled"
         private const val KEY_ENABLE_LOCAL_VLM = "enable_local_vlm"
+        private const val KEY_SHOW_TAP_INDICATOR = "show_tap_indicator"
     }
 }
