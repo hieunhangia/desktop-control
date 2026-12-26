@@ -269,7 +269,7 @@ class MainActivity : AppCompatActivity() {
             session.phase == SessionPhase.ERROR -> session.statusText
             !configValid -> getString(R.string.status_missing_config)
             !permissionsReady -> getString(R.string.status_missing_permissions)
-            session.statusText == "Đã dừng." -> session.statusText
+            session.stopped -> session.statusText
             else -> getString(R.string.status_ready)
         }
     }

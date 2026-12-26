@@ -22,6 +22,7 @@ class SessionEventParserTest {
         assertEquals("Đang lắng nghe...", state.statusText)
         assertEquals("gemini-4-live", state.model)
         assertEquals("Aoede", state.voice)
+        assertFalse(state.stopped)
         assertNull(state.lastError)
 
         state = reduceSessionState(
@@ -62,6 +63,7 @@ class SessionEventParserTest {
         assertEquals("idle", state.activityState)
         assertNull(state.activeTool)
         assertFalse(state.playing)
+        assertFalse(state.stopped)
         assertEquals("Mất kết nối mạng", state.statusText)
     }
 
@@ -81,7 +83,27 @@ class SessionEventParserTest {
         assertEquals("idle", stopped.activityState)
         assertNull(stopped.activeTool)
         assertFalse(stopped.playing)
+        assertTrue(stopped.stopped)
         assertEquals("Đã dừng.", stopped.statusText)
+
+        val idleAfterStop = reduceSessionState(
+            stopped,
+            AndroidBridgeEvent.UiStateChanged(
+                AndroidUiStatus(
+                    phase = "idle",
+                    kind = "idle",
+                    tone = "idle",
+                    statusText = "Sẵn sàng nói chuyện",
+                    activityState = "idle",
+                    activeTool = null,
+                    playing = false,
+                    micMuted = false,
+                    screenActive = true
+                )
+            )
+        )
+        assertEquals(SessionPhase.IDLE, idleAfterStop.phase)
+        assertTrue(idleAfterStop.stopped)
     }
 
     @Test
@@ -102,6 +124,7 @@ class SessionEventParserTest {
         assertEquals("idle", stopped.activityState)
         assertNull(stopped.activeTool)
         assertFalse(stopped.playing)
+        assertTrue(stopped.stopped)
         assertNull(stopped.lastError)
         assertEquals("Đã dừng.", stopped.statusText)
     }

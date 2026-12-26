@@ -243,4 +243,37 @@ class AgentConfigTest {
         assertFalse(bridge.enabledTools.deviceControl)
         assertTrue(bridge.enabledTools.typeText)
     }
+
+    @Test
+    fun toString_redactsNonBlankSecretsAndKeepsBlankEmpty() {
+        val withSecrets = AgentConfig(
+            geminiApiKey = "gem-secret-123",
+            tavilyApiKey = "tvly-secret-456",
+            vlmApiKey = "vlm-secret-789",
+            voice = "Aoede",
+            vlmProfile = "holo3.1",
+            vlmBaseUrl = "https://vlm.example.com/v1"
+        )
+        val rendered = withSecrets.toString()
+        assertFalse(rendered.contains("gem-secret-123"))
+        assertFalse(rendered.contains("tvly-secret-456"))
+        assertFalse(rendered.contains("vlm-secret-789"))
+        assertTrue(rendered.contains("geminiApiKey=[REDACTED]"))
+        assertTrue(rendered.contains("tavilyApiKey=[REDACTED]"))
+        assertTrue(rendered.contains("vlmApiKey=[REDACTED]"))
+        assertTrue(rendered.contains("voice=Aoede"))
+        assertTrue(rendered.contains("vlmProfile=holo3.1"))
+        assertTrue(rendered.contains("vlmBaseUrl=https://vlm.example.com/v1"))
+
+        val blankSecrets = AgentConfig(
+            geminiApiKey = "",
+            tavilyApiKey = "   ",
+            vlmApiKey = "\t"
+        )
+        val blankRendered = blankSecrets.toString()
+        assertTrue(blankRendered.contains("geminiApiKey=, "))
+        assertTrue(blankRendered.contains("tavilyApiKey=, "))
+        assertTrue(blankRendered.contains("vlmApiKey=, "))
+        assertFalse(blankRendered.contains("[REDACTED]"))
+    }
 }

@@ -12,9 +12,6 @@ import android.view.View
 import android.view.WindowManager
 import androidx.core.graphics.toColorInt
 import com.gehihiwibu.android.accessibility.GestureMath
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 object TapIndicatorMath {
@@ -61,31 +58,11 @@ class TapIndicatorOverlay(context: Context) {
     }
 
     fun setTemporarilyHiddenSync(hidden: Boolean) {
-        val wasAttached = AtomicBoolean(false)
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        setOverlayTemporarilyHiddenSync(mainHandler, hidden) {
             temporarilyHidden = hidden
-            wasAttached.set(attached && dotView != null)
-            dotView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-            return
-        }
-
-        val latch = CountDownLatch(1)
-        mainHandler.post {
-            try {
-                temporarilyHidden = hidden
-                wasAttached.set(attached && dotView != null)
-                dotView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-            } finally {
-                latch.countDown()
-            }
-        }
-        latch.await(300L, TimeUnit.MILLISECONDS)
-        if (hidden && wasAttached.get()) {
-            try {
-                Thread.sleep(50L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
+            val view = dotView
+            view?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+            attached && view != null
         }
     }
 

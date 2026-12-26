@@ -21,6 +21,8 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -56,12 +58,21 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
     )
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val screenshotExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "AgentScreenshot").apply { isDaemon = true }
+    }
     private val screenshotLock = Any()
     private val screenshotPacer = ScreenshotPacer(SCREENSHOT_MIN_INTERVAL_MS)
     private val nextSnapshotId = AtomicLong(0L)
 
     @Volatile
     private var lastUiSnapshot: CachedUiSnapshot? = null
+
+    private sealed interface CaptureAttempt {
+        data class Success(val snapshot: RawSnapshot) : CaptureAttempt
+        data class Wait(val delayMs: Long) : CaptureAttempt
+        data class IntervalShort(val error: ScreenshotIntervalShortException) : CaptureAttempt
+    }
 
     private class ScreenshotIntervalShortException(errorCode: Int) :
         IllegalStateException("Chụp ảnh màn hình thất bại do giới hạn tần suất (mã lỗi: $errorCode).")
@@ -104,6 +115,7 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
     override fun onDestroy() {
         lastUiSnapshot = null
         instance = null
+        screenshotExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -211,32 +223,67 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
     override fun captureRawSnapshot(maxDimension: Int, jpegQuality: Int): RawSnapshot {
         val quality = jpegQuality.coerceIn(10, 100)
         val targetMaxDim = maxDimension.coerceAtLeast(1)
+        var retried = false
+        var extraRetryDelayMs = 0L
 
-        synchronized(screenshotLock) {
-            val cooldownMs = screenshotPacer.remainingCooldownMs()
-            if (cooldownMs > 0L) {
-                Thread.sleep(cooldownMs)
+        while (true) {
+            val waitMs = maxOf(screenshotPacer.remainingCooldownMs(), extraRetryDelayMs)
+            if (waitMs > 0L) {
+                sleepCooldown(waitMs)
+                extraRetryDelayMs = 0L
             }
 
-            return try {
-                takeScreenshotOnce(targetMaxDim, quality)
-            } catch (_: ScreenshotIntervalShortException) {
-                Thread.sleep(SCREENSHOT_MIN_INTERVAL_MS)
-                takeScreenshotOnce(targetMaxDim, quality)
+            val outcome = synchronized(screenshotLock) {
+                val remaining = screenshotPacer.remainingCooldownMs()
+                if (remaining > 0L) {
+                    return@synchronized CaptureAttempt.Wait(remaining)
+                }
+                try {
+                    CaptureAttempt.Success(takeScreenshotOnce(targetMaxDim, quality))
+                } catch (e: ScreenshotIntervalShortException) {
+                    CaptureAttempt.IntervalShort(e)
+                }
+            }
+
+            when (outcome) {
+                is CaptureAttempt.Success -> return outcome.snapshot
+                is CaptureAttempt.Wait -> sleepCooldown(outcome.delayMs)
+                is CaptureAttempt.IntervalShort -> {
+                    if (retried) {
+                        throw outcome.error
+                    }
+                    retried = true
+                    extraRetryDelayMs = SCREENSHOT_MIN_INTERVAL_MS
+                }
             }
         }
     }
 
+    private fun sleepCooldown(durationMs: Long) {
+        if (durationMs <= 0L) return
+        try {
+            Thread.sleep(durationMs)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IllegalStateException("Bị gián đoạn khi chờ cooldown chụp ảnh màn hình.", e)
+        }
+    }
+
     private fun takeScreenshotOnce(targetMaxDim: Int, quality: Int): RawSnapshot {
+        if (screenshotExecutor.isShutdown) {
+            throw IllegalStateException("Dịch vụ trợ năng đã dừng, không thể chụp ảnh màn hình.")
+        }
+
         val latch = CountDownLatch(1)
         val resultRef = AtomicReference<RawSnapshot?>(null)
         val errorRef = AtomicReference<Throwable?>(null)
 
         screenshotPacer.recordAttempt()
-        takeScreenshot(
-            Display.DEFAULT_DISPLAY,
-            mainExecutor,
-            object : TakeScreenshotCallback {
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                screenshotExecutor,
+                object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
                     val hardwareBuffer = screenshot.hardwareBuffer
                     var hardwareBitmap: Bitmap? = null
@@ -304,8 +351,11 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
                     errorRef.set(error)
                     latch.countDown()
                 }
-            }
-        )
+                }
+            )
+        } catch (e: RejectedExecutionException) {
+            throw IllegalStateException("Dịch vụ trợ năng đã dừng, không thể chụp ảnh màn hình.", e)
+        }
 
         val finished = latch.await(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         if (!finished) {

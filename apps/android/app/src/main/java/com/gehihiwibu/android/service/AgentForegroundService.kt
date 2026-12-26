@@ -29,6 +29,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 
 class AgentForegroundService : Service() {
 
@@ -45,6 +47,9 @@ class AgentForegroundService : Service() {
 
     companion object {
         private const val TAG = "AgentForegroundService"
+        private val shutdownExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "AgentShutdown").apply { isDaemon = true }
+        }
         private const val STREAM_INTERVAL_MS = 1000L
         private const val STREAM_ERROR_BACKOFF_MS = 500L
         private const val STREAM_MAX_DIMENSION = 768
@@ -181,7 +186,7 @@ class AgentForegroundService : Service() {
         serviceScope.launch(Dispatchers.IO) {
             val result = AgentRuntimeHub.startSession(applicationContext, config)
             if (result.isFailure) {
-                serviceScope.launch(Dispatchers.Main.immediate) {
+                withContext(Dispatchers.Main.immediate) {
                     shutdownService(resetToIdle = false)
                 }
             }
@@ -233,7 +238,7 @@ class AgentForegroundService : Service() {
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
-                        Log.w(TAG, "Bỏ qua khung hình stream do lỗi tạm thời: ${t.message}")
+                        Log.w(TAG, "Bỏ qua khung hình stream do lỗi tạm thời: ${t.javaClass.simpleName}")
                         delay(STREAM_ERROR_BACKOFF_MS)
                     }
                 }
@@ -262,9 +267,9 @@ class AgentForegroundService : Service() {
         pillOverlay?.hide()
         pillOverlay = null
 
-        Thread {
+        shutdownExecutor.execute {
             AgentRuntimeHub.stopSession(preserveErrorState = !resetToIdle)
-        }.start()
+        }
 
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -284,9 +289,9 @@ class AgentForegroundService : Service() {
         if (sessionActiveInService && !shuttingDown) {
             shuttingDown = true
             sessionActiveInService = false
-            Thread {
+            shutdownExecutor.execute {
                 AgentRuntimeHub.stopSession()
-            }.start()
+            }
         }
         serviceScope.cancel()
         super.onDestroy()

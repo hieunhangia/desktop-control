@@ -206,6 +206,31 @@ data class AgentConfig(
         }
     }
 
+    override fun toString(): String =
+        "AgentConfig(" +
+            "geminiApiKey=${redactSecret(geminiApiKey)}, " +
+            "voice=$voice, " +
+            "thinkingLevel=$thinkingLevel, " +
+            "mediaResolution=$mediaResolution, " +
+            "voiceFxPreset=$voiceFxPreset, " +
+            "voicePitchSemitones=$voicePitchSemitones, " +
+            "voiceFormantBrightness=$voiceFormantBrightness, " +
+            "voiceChestCutDb=$voiceChestCutDb, " +
+            "tavilyApiKey=${redactSecret(tavilyApiKey)}, " +
+            "tavilyApiUrl=$tavilyApiUrl, " +
+            "maxToolCallsPerTurn=$maxToolCallsPerTurn, " +
+            "enabledTools=$enabledTools, " +
+            "vlmProfile=$vlmProfile, " +
+            "vlmBaseUrl=$vlmBaseUrl, " +
+            "vlmModel=$vlmModel, " +
+            "vlmApiKey=${redactSecret(vlmApiKey)}, " +
+            "vlmTimeoutMs=$vlmTimeoutMs, " +
+            "showTapIndicator=$showTapIndicator" +
+            ")"
+
+    private fun redactSecret(value: String): String =
+        if (value.isNotBlank()) "[REDACTED]" else ""
+
     companion object {
         const val DEFAULT_VOICE = "ja-jp-assistant-7"
         const val DEFAULT_THINKING_LEVEL = "minimal"
@@ -228,7 +253,6 @@ data class AgentConfig(
         val VOICE_FX_PRESETS = listOf("off", "anime_soft", "anime_cute", "anime_bright", "custom")
 
         const val VLM_PROFILE_OFF = "off"
-        const val DEFAULT_VLM_TIMEOUT_MS = 15_000L
         val VLM_PROFILES = listOf("lfm3-vl", "holo3.1")
         val VLM_PROFILE_OPTIONS = listOf(VLM_PROFILE_OFF) + VLM_PROFILES
 

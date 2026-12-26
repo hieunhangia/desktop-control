@@ -19,6 +19,7 @@ data class AgentSessionUiState(
     val playing: Boolean = false,
     val micMuted: Boolean = false,
     val screenActive: Boolean = true,
+    val stopped: Boolean = false,
     val lastError: String? = null
 )
 
@@ -34,6 +35,7 @@ fun reduceSessionState(
         is AndroidBridgeEvent.Ready -> current.copy(
             phase = SessionPhase.RUNNING,
             statusText = "Đang lắng nghe...",
+            stopped = false,
             lastError = null,
             model = event.model,
             voice = event.voice
@@ -55,6 +57,10 @@ fun reduceSessionState(
             } else {
                 ui.statusText
             }
+            val nextStopped = when (nextPhase) {
+                SessionPhase.STARTING, SessionPhase.RUNNING, SessionPhase.ERROR -> false
+                SessionPhase.IDLE -> current.stopped
+            }
             current.copy(
                 phase = nextPhase,
                 statusText = nextStatus,
@@ -62,7 +68,8 @@ fun reduceSessionState(
                 activeTool = ui.activeTool,
                 playing = ui.playing,
                 micMuted = ui.micMuted,
-                screenActive = ui.screenActive
+                screenActive = ui.screenActive,
+                stopped = nextStopped
             )
         }
 
@@ -73,7 +80,8 @@ fun reduceSessionState(
         is AndroidBridgeEvent.Error -> current.copy(
             lastError = event.message,
             statusText = event.message,
-            phase = SessionPhase.ERROR
+            phase = SessionPhase.ERROR,
+            stopped = false
         )
 
         is AndroidBridgeEvent.Stopped -> {
@@ -87,6 +95,7 @@ fun reduceSessionState(
                 activityState = "idle",
                 activeTool = null,
                 playing = false,
+                stopped = nextPhase == SessionPhase.IDLE,
                 lastError = if (nextPhase == SessionPhase.ERROR) current.lastError else null,
                 statusText = if (nextPhase == SessionPhase.ERROR) {
                     current.lastError ?: "Đã dừng."

@@ -1,12 +1,11 @@
 package com.gehihiwibu.android.system
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -190,20 +189,10 @@ class AndroidSystemController(private val context: Context) : SystemActions {
         }
     }
 
-    @SuppressLint("MissingPermission")
     private fun readConnectivity(): ConnectivityData {
         val wifiEnabled = try {
             val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             wm?.isWifiEnabled
-        } catch (_: SecurityException) {
-            null
-        } catch (_: Exception) {
-            null
-        }
-
-        val bluetoothEnabled = try {
-            val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-            bm?.adapter?.isEnabled
         } catch (_: SecurityException) {
             null
         } catch (_: Exception) {
@@ -234,7 +223,7 @@ class AndroidSystemController(private val context: Context) : SystemActions {
         return ConnectivityData(
             wifiEnabled = wifiEnabled,
             wifiSsid = null,
-            bluetoothEnabled = bluetoothEnabled,
+            bluetoothEnabled = null,
             mobileDataEnabled = mobileDataEnabled,
             airplaneMode = airplaneMode
         )
@@ -313,7 +302,12 @@ class AndroidSystemController(private val context: Context) : SystemActions {
     private fun queryLauncherApps(): List<AppEntry> {
         val pm = appContext.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolveInfos = pm.queryIntentActivities(intent, 0)
+        val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, 0)
+        }
         val seenPackages = HashSet<String>()
         val result = ArrayList<AppEntry>(resolveInfos.size)
         for (info in resolveInfos) {

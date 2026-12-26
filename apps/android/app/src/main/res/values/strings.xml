@@ -62,9 +62,9 @@
     <string name="btn_cancel">Hủy</string>
     <string name="btn_reset_confirm">Khôi phục</string>
     <string name="dialog_reset_defaults_title">Khôi phục mặc định?</string>
-    <string name="dialog_reset_defaults_message">Đặt lại tất cả thông số về mặc định theo .env.example? Các API Key đã lưu sẽ được giữ lại.</string>
+    <string name="dialog_reset_defaults_message">Đặt lại tất cả thông số về mặc định theo .env.example? Gemini và Tavily API Key sẽ được giữ lại; cấu hình VLM API sẽ đặt lại về mặc định.</string>
     <string name="msg_settings_saved">Đã lưu cài đặt thành công.</string>
-    <string name="msg_defaults_restored">Đã khôi phục mặc định (giữ nguyên API Key).</string>
+    <string name="msg_defaults_restored">Đã khôi phục mặc định (giữ nguyên Gemini/Tavily API Key; cấu hình VLM API đã đặt lại).</string>
     <string name="err_invalid_max_tool_calls">Giới hạn tool mỗi lượt phải là số nguyên từ %1$d đến %2$d.</string>
 
     <string name="section_session">Điều khiển phiên trợ lý</string>

@@ -23,9 +23,6 @@ object AgentRuntimeHub {
     private var runtime: AndroidRuntime? = null
 
     @Volatile
-    private var dispatcher: HostRequestDispatcher? = null
-
-    @Volatile
     private var overlayVisibilityHook: ((Boolean) -> Unit)? = null
 
     @Volatile
@@ -83,7 +80,6 @@ object AgentRuntimeHub {
                 onBridgeEvent = { onNativeEvent(it) }
             )
             val created = AndroidRuntime(bridgeDispatcher)
-            dispatcher = bridgeDispatcher
             runtime = created
             true
         } catch (_: Throwable) {
@@ -123,6 +119,7 @@ object AgentRuntimeHub {
                     playing = false,
                     micMuted = false,
                     screenActive = true,
+                    stopped = false,
                     lastError = null
                 )
             }
@@ -147,6 +144,7 @@ object AgentRuntimeHub {
                     activityState = "idle",
                     activeTool = null,
                     playing = false,
+                    stopped = true,
                     lastError = null
                 )
             }
@@ -157,7 +155,6 @@ object AgentRuntimeHub {
         val rt = runtime ?: return Result.failure(IllegalStateException("Trợ lý chưa được khởi tạo."))
         return try {
             rt.setMicMuted(muted)
-            _state.update { it.copy(micMuted = muted) }
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(t)
@@ -168,7 +165,6 @@ object AgentRuntimeHub {
         val rt = runtime ?: return Result.failure(IllegalStateException("Trợ lý chưa được khởi tạo."))
         return try {
             rt.setScreenActive(active)
-            _state.update { it.copy(screenActive = active) }
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(t)
@@ -203,6 +199,7 @@ object AgentRuntimeHub {
                 current.copy(
                     phase = SessionPhase.IDLE,
                     statusText = "Chưa hoạt động",
+                    stopped = false,
                     lastError = null
                 )
             } else {
@@ -219,7 +216,8 @@ object AgentRuntimeHub {
                 lastError = message,
                 activityState = "idle",
                 activeTool = null,
-                playing = false
+                playing = false,
+                stopped = false
             )
         }
     }

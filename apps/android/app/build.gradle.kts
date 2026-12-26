@@ -22,8 +22,6 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
         ndk {
             abiFilters += requestedAbis
         }
@@ -99,5 +97,4 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("net.java.dev.jna:jna:5.17.0")
-    testImplementation("org.json:json:20261213")
 }

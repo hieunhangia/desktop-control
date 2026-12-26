@@ -18,9 +18,6 @@ import androidx.core.graphics.toColorInt
 import com.gehihiwibu.android.R
 import com.gehihiwibu.android.service.AgentSessionUiState
 import com.gehihiwibu.android.service.SessionPhase
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 class FloatingPillOverlay(
@@ -40,7 +37,6 @@ class FloatingPillOverlay(
     private var micButton: TextView? = null
     private var cancelButton: TextView? = null
     private var stopButton: TextView? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
     private var attached: Boolean = false
     private var temporarilyHidden: Boolean = false
     private var lastState: AgentSessionUiState = AgentSessionUiState()
@@ -54,31 +50,11 @@ class FloatingPillOverlay(
     }
 
     fun setTemporarilyHiddenSync(hidden: Boolean) {
-        val wasAttached = AtomicBoolean(false)
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        setOverlayTemporarilyHiddenSync(mainHandler, hidden) {
             temporarilyHidden = hidden
-            wasAttached.set(attached && rootView != null)
-            rootView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-            return
-        }
-
-        val latch = CountDownLatch(1)
-        mainHandler.post {
-            try {
-                temporarilyHidden = hidden
-                wasAttached.set(attached && rootView != null)
-                rootView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-            } finally {
-                latch.countDown()
-            }
-        }
-        latch.await(300L, TimeUnit.MILLISECONDS)
-        if (hidden && wasAttached.get()) {
-            try {
-                Thread.sleep(50L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
+            val view = rootView
+            view?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+            attached && view != null
         }
     }
 
@@ -198,7 +174,6 @@ class FloatingPillOverlay(
             micButton = btnMic
             cancelButton = btnCancel
             stopButton = btnStop
-            layoutParams = params
             attached = true
             bindState(lastState)
         } catch (_: WindowManager.BadTokenException) {
@@ -259,7 +234,6 @@ class FloatingPillOverlay(
         micButton = null
         cancelButton = null
         stopButton = null
-        layoutParams = null
         attached = false
     }
 
