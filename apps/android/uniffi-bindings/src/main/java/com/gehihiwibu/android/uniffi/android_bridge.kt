@@ -843,6 +843,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_android_bridge_checksum_method_androidruntime_set_screen_active(
     ): Int
+    external fun uniffi_android_bridge_checksum_method_androidruntime_set_video_exclusion_rect(
+    ): Int
     external fun uniffi_android_bridge_checksum_method_androidruntime_start_session(
     ): Int
     external fun uniffi_android_bridge_checksum_method_androidruntime_stop_session(
@@ -933,6 +935,8 @@ internal object UniffiLib {
     external fun uniffi_android_bridge_fn_method_androidruntime_set_mic_muted(`ptr`: Long,`muted`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_android_bridge_fn_method_androidruntime_set_screen_active(`ptr`: Long,`active`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_android_bridge_fn_method_androidruntime_set_video_exclusion_rect(`ptr`: Long,`rect`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_android_bridge_fn_method_androidruntime_start_session(`ptr`: Long,`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1075,6 +1079,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_android_bridge_checksum_method_androidruntime_set_screen_active() and 0xFFFF) != 49797) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_android_bridge_checksum_method_androidruntime_set_video_exclusion_rect() and 0xFFFF) != 12023) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_android_bridge_checksum_method_androidruntime_start_session() and 0xFFFF) != 49353) {
@@ -1671,6 +1678,8 @@ public interface AndroidRuntimeInterface {
     
     fun `setScreenActive`(`active`: kotlin.Boolean)
     
+    fun `setVideoExclusionRect`(`rect`: AndroidNormalizedRect?)
+    
     fun `startSession`(`config`: AndroidSessionConfig)
     
     fun `stopSession`()
@@ -1867,6 +1876,19 @@ open class AndroidRuntime: Disposable, AutoCloseable, AndroidRuntimeInterface
         it,
         
         FfiConverterBoolean.lower(`active`),_status)
+}
+    }
+    
+    
+
+    override fun `setVideoExclusionRect`(`rect`: AndroidNormalizedRect?)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_android_bridge_fn_method_androidruntime_set_video_exclusion_rect(
+        it,
+        
+        FfiConverterOptionalTypeAndroidNormalizedRect.lower(`rect`),_status)
 }
     }
     
@@ -2239,6 +2261,54 @@ public object FfiConverterTypeAndroidLaunchedAppInfo: FfiConverterRustBuffer<And
     override fun write(value: AndroidLaunchedAppInfo, buf: ByteBuffer) {
             FfiConverterString.write(value.`packageName`, buf)
             FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
+data class AndroidNormalizedRect (
+    var `x`: kotlin.Float
+    , 
+    var `y`: kotlin.Float
+    , 
+    var `width`: kotlin.Float
+    , 
+    var `height`: kotlin.Float
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAndroidNormalizedRect: FfiConverterRustBuffer<AndroidNormalizedRect> {
+    override fun read(buf: ByteBuffer): AndroidNormalizedRect {
+        return AndroidNormalizedRect(
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AndroidNormalizedRect) = (
+            FfiConverterFloat.allocationSize(value.`x`) +
+            FfiConverterFloat.allocationSize(value.`y`) +
+            FfiConverterFloat.allocationSize(value.`width`) +
+            FfiConverterFloat.allocationSize(value.`height`)
+    )
+
+    override fun write(value: AndroidNormalizedRect, buf: ByteBuffer) {
+            FfiConverterFloat.write(value.`x`, buf)
+            FfiConverterFloat.write(value.`y`, buf)
+            FfiConverterFloat.write(value.`width`, buf)
+            FfiConverterFloat.write(value.`height`, buf)
     }
 }
 
@@ -3944,6 +4014,38 @@ public object FfiConverterOptionalTypeAndroidConnectivityInfo: FfiConverterRustB
         } else {
             buf.put(1)
             FfiConverterTypeAndroidConnectivityInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAndroidNormalizedRect: FfiConverterRustBuffer<AndroidNormalizedRect?> {
+    override fun read(buf: ByteBuffer): AndroidNormalizedRect? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAndroidNormalizedRect.read(buf)
+    }
+
+    override fun allocationSize(value: AndroidNormalizedRect?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAndroidNormalizedRect.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AndroidNormalizedRect?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAndroidNormalizedRect.write(value, buf)
         }
     }
 }

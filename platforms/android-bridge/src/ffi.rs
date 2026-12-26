@@ -1,4 +1,4 @@
-use live_session::{ConnectionPhase, SessionUiSnapshot};
+use live_session::{ConnectionPhase, NormalizedRect, SessionUiSnapshot};
 use platform_ports::{
     BatteryInfo, BrightnessInfo, ClickNodeResult, ConnectivityInfo, InstalledAppInfo,
     LaunchedAppInfo, SystemStatus, UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
@@ -396,6 +396,25 @@ impl From<AndroidClickNodeResult> for ClickNodeResult {
             label: v.label,
             center_x: v.center_x,
             center_y: v.center_y,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct AndroidNormalizedRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl From<AndroidNormalizedRect> for NormalizedRect {
+    fn from(v: AndroidNormalizedRect) -> Self {
+        Self {
+            x: v.x,
+            y: v.y,
+            width: v.width,
+            height: v.height,
         }
     }
 }

@@ -7,6 +7,7 @@ import com.gehihiwibu.android.bridge.NativeBridge
 import com.gehihiwibu.android.config.AgentConfig
 import com.gehihiwibu.android.system.AndroidSystemController
 import com.gehihiwibu.android.uniffi.AndroidBridgeEvent
+import com.gehihiwibu.android.uniffi.AndroidNormalizedRect
 import com.gehihiwibu.android.uniffi.AndroidRuntime
 import com.gehihiwibu.android.vlm.LiteRtVlmGrounder
 import com.gehihiwibu.android.vlm.VlmModelManager
@@ -32,6 +33,9 @@ object AgentRuntimeHub {
 
     @Volatile
     private var overlayVisibilityHook: ((Boolean) -> Unit)? = null
+
+    @Volatile
+    private var latestVideoExclusionRect: AndroidNormalizedRect? = null
 
     fun attachOverlayVisibilityHook(hook: ((Boolean) -> Unit)?) {
         overlayVisibilityHook = hook
@@ -111,6 +115,11 @@ object AgentRuntimeHub {
             }
 
             try {
+                try {
+                    rt.setVideoExclusionRect(latestVideoExclusionRect)
+                } catch (_: Throwable) {
+                    // Best-effort sync before session start.
+                }
                 rt.startSession(config.toBridgeConfig())
                 Result.success(Unit)
             } catch (t: Throwable) {
@@ -157,6 +166,15 @@ object AgentRuntimeHub {
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(t)
+        }
+    }
+
+    fun setVideoExclusionRect(rect: AndroidNormalizedRect?) {
+        latestVideoExclusionRect = rect
+        try {
+            runtime?.setVideoExclusionRect(rect)
+        } catch (_: Throwable) {
+            // Best-effort exclusion hint.
         }
     }
 

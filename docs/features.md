@@ -4,8 +4,9 @@
   - Thu âm micro và phát âm thanh phản hồi độ trễ thấp, hỗ trợ ngắt lời tự nhiên (barge-in).
   - **Chủ động chào hỏi theo khung giờ** ngay khi kết nối thành công lần đầu (và không chào lặp khi tự nối lại phiên qua Session Resumption).
 - **Chia sẻ toàn màn hình trực tiếp:**
-  - Gửi khung hình liên tục đúng chuẩn **1 FPS** (`1000 ms`) định dạng JPEG (kích thước tối đa `768 px`) để Gemini 4 Live xử lý chủ động (`proactiveVideo = true`); `live-session` giới hạn tốc độ tối đa 1 FPS và ưu tiên đi thẳng cho ảnh xác minh `post_action_frame` của tool.
-  - Hỗ trợ native trên **Linux Wayland** (`xdg-desktop-portal` + `PipeWire`, tự động lưu và xoay vòng `restore_token` để chỉ cần cấp quyền 1 lần) và **Windows** (`xcap`).
+  - Bật đồng bộ `proactiveAudio = true` và `proactiveVideo = true`, gửi khung hình định dạng JPEG (kích thước tối đa `768 px`, nhịp tối đa **1 FPS** / `1000 ms`) để Gemini 4 Live xử lý chủ động ngay cả khi tắt micro.
+  - Chống lặp lời nói bằng gating vòng đời (`awaiting_greeting`, `playback_active`, cooldown sau phản hồi `2000 ms`, trạng thái bận/tool/reconnect) kết hợp **`ProactiveVideoGate`** (lưới độ sáng `32×18`, vùng loại trừ tự động cho cửa sổ avatar/HUD Desktop và floating pill Android, on-demand context flush khi người dùng nói hoặc gửi văn bản).
+  - Ưu tiên đi thẳng ảnh xác minh `post_action_frame` kèm đồng bộ baseline; backend **Linux Wayland** (`xdg-desktop-portal` + `PipeWire`, tự động lưu và xoay vòng `restore_token` để chỉ cần cấp quyền 1 lần) và **Windows** (`xcap`) chỉ đẩy khung hình khi nội dung màn hình thực sự thay đổi (không bơm lại ảnh tĩnh).
 - **Xử lý âm thanh & Voice FX thuần Rust:**
   - Khử tiếng vọng WebRTC **AEC3 + lọc nhiễu NS + cân bằng âm lượng AGC2** qua `sonora` kết hợp `cpal` và `EchoGuard`, cho phép dùng loa ngoài mà không bị vọng tiếng và vẫn ngắt lời tự nhiên.
   - Bộ biến đổi giọng anime thời gian thực (`Voice FX`) tích hợp ngay trên luồng phát 24 kHz.
@@ -26,7 +27,7 @@
   - Bảo vệ bằng blacklist từ chối cứng **`DesktopToolPolicy`** (không có thẻ xác nhận tương tác trên HUD) và nút dừng khẩn **`CancelActiveTools`** hiển thị ngay trên status pill khi có tool đang chạy.
   - Tích hợp sẵn các công cụ: `web_search` (tra cứu web qua Tavily API khi có `TAVILY_API_KEY`), `type_text`, `press_hotkey`, `clipboard`, `click_screen` / `drag_screen` (khi cấu hình VLM), `scroll_screen`, `system_control`, `wait`, và `set_avatar_state` (điều khiển biểu cảm, cử chỉ và `.vrma` clip ở lịch phản hồi `Silent`, không ngắt lời nói).
 - **Ứng dụng Android (API 30+ / Android 11+):**
-  - Giao tiếp giọng nói 2 chiều với Gemini Live (kèm Voice FX), chia sẻ màn hình liên tục và hiển thị trạng thái qua **floating pill overlay** luôn nổi (tự động ẩn tạm thời khi chụp ảnh màn hình).
+  - Giao tiếp giọng nói 2 chiều với Gemini Live (kèm Voice FX), chia sẻ màn hình liên tục và hiển thị trạng thái qua **floating pill overlay** luôn nổi (tự động ẩn tạm thời khi tool chụp ảnh màn hình, tạm dừng chụp stream định kỳ khi đang phát âm thanh hoặc ở trạng thái `tool_running` / `thinking` / `reconnecting`, và đồng bộ vùng pill xuống `ProactiveVideoGate` để loại trừ tự biến đổi).
   - Điều khiển thiết bị qua **`AccessibilityService`** với công cụ riêng `device_control` (`open_app`, `list_apps`, `navigate`, `open_settings`, `inspect_ui`, `click_node`) và bộ công cụ dùng chung (`system_control`, `clipboard`, `type_text`, `scroll_screen`, `drag_screen`, `click_screen`, `wait`, `web_search`).
   - Hỗ trợ **VLM On-device Gemma 4 (`LiteRT-LM 0.21.0`)** để định vị giao diện trực tiếp trên điện thoại (WebView/Canvas/Game/icon không nhãn), tự động fallback backend GPU → CPU.
   - Kết nối lõi Rust qua **UniFFI 0.32** (`platforms/android-bridge` + Gradle module `:uniffi-bindings`), truyền thẳng byte ảnh thô (`Vec<u8>`) và đạt chuẩn căn chỉnh trang nhớ **16KB** cho Android 15+.

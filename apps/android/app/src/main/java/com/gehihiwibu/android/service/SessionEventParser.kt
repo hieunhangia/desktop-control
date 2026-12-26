@@ -99,3 +99,15 @@ fun reduceSessionState(
         is AndroidBridgeEvent.GoAway -> current
     }
 }
+
+/**
+ * Determines whether the periodic background screen stream should capture a frame.
+ * Deliberately ignores [AgentSessionUiState.micMuted] so proactive video remains active
+ * when the microphone is muted.
+ */
+internal fun shouldCapturePeriodicScreenFrame(state: AgentSessionUiState): Boolean {
+    return state.phase == SessionPhase.RUNNING &&
+        state.screenActive &&
+        !state.playing &&
+        state.activityState == "idle"
+}

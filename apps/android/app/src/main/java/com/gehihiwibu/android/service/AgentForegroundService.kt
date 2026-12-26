@@ -154,7 +154,8 @@ class AgentForegroundService : Service() {
                     AgentRuntimeHub.cancelActiveTools()
                 }
             },
-            onStop = { shutdownService(resetToIdle = true) }
+            onStop = { shutdownService(resetToIdle = true) },
+            onBoundsChanged = { rect -> AgentRuntimeHub.setVideoExclusionRect(rect) }
         ).also { pillOverlay = it }
         overlay.show()
         AgentRuntimeHub.attachOverlayVisibilityHook { hidden ->
@@ -210,12 +211,7 @@ class AgentForegroundService : Service() {
                 val tickStart = System.currentTimeMillis()
                 val current = AgentRuntimeHub.state.value
                 val acc = AgentAccessibilityService.instance
-                if (
-                    current.phase == SessionPhase.RUNNING &&
-                    current.screenActive &&
-                    current.activityState != "tool_running" &&
-                    acc != null
-                ) {
+                if (shouldCapturePeriodicScreenFrame(current) && acc != null) {
                     try {
                         val snap = acc.captureRawSnapshot(
                             maxDimension = STREAM_MAX_DIMENSION,

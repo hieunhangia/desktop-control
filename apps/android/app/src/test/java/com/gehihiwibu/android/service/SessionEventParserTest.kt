@@ -133,4 +133,25 @@ class SessionEventParserTest {
         assertEquals("Mất mạng", updated.statusText)
         assertTrue(updated.screenActive)
     }
+
+    @Test
+    fun shouldCapturePeriodicScreenFrame_gatesOnPhaseScreenPlaybackAndActivity() {
+        val base = AgentSessionUiState(
+            phase = SessionPhase.RUNNING,
+            screenActive = true,
+            playing = false,
+            activityState = "idle",
+            micMuted = false
+        )
+        assertTrue(shouldCapturePeriodicScreenFrame(base))
+        assertTrue(shouldCapturePeriodicScreenFrame(base.copy(micMuted = true)))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(playing = true)))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(activityState = "tool_running")))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(activityState = "thinking")))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(activityState = "reconnecting")))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(screenActive = false)))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(phase = SessionPhase.IDLE)))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(phase = SessionPhase.STARTING)))
+        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(phase = SessionPhase.ERROR)))
+    }
 }
