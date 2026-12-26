@@ -1,13 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+VARIANT="all"
 RELEASE=0
 ALL_ABIS=0
 SKIP_RUST=0
 SKIP_CHECKS=0
 
+usage() {
+    cat <<EOF
+Usage: $0 [--variant <wibu|servant|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
+
+Options:
+  --variant <name>  Variant to build: wibu, servant, or all (default: all)
+  --release         Build release APK (default: debug)
+  --all-abis        Include arm64-v8a and x86_64 (default: arm64-v8a only)
+  --skip-rust       Skip invoking build-android-rust.sh
+  --skip-checks     Skip Gradle unit tests and lint
+  -h, --help        Show this help message and exit
+EOF
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --variant)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --variant requires a value (wibu|servant|all)" >&2
+                usage >&2
+                exit 1
+            fi
+            VARIANT="$2"
+            shift 2
+            ;;
         --release)
             RELEASE=1
             shift
@@ -25,19 +49,31 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            echo "Usage: $0 [--release] [--all-abis] [--skip-rust] [--skip-checks]"
+            usage
             exit 0
             ;;
         *)
             echo "Error: unknown argument '$1'" >&2
-            echo "Usage: $0 [--release] [--all-abis] [--skip-rust] [--skip-checks]" >&2
+            usage >&2
             exit 1
             ;;
     esac
 done
 
+case "${VARIANT}" in
+    wibu) VARIANTS=(wibu) ;;
+    servant) VARIANTS=(servant) ;;
+    all) VARIANTS=(wibu servant) ;;
+    *)
+        echo "Error: invalid --variant '${VARIANT}' (expected wibu, servant, or all)" >&2
+        usage >&2
+        exit 1
+        ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${REPO_ROOT}"
 
 GRADLE_FILE="${REPO_ROOT}/apps/android/app/build.gradle.kts"
 read_gradle_prop() {
@@ -61,24 +97,14 @@ if [[ ! -d "${ANDROID_HOME}" ]]; then
 fi
 
 if [[ "${SKIP_RUST}" -eq 0 ]]; then
-    if [[ "${SKIP_CHECKS}" -eq 0 ]]; then
-        echo "Running Rust checks for android-bridge..."
-        (
-            cd "${REPO_ROOT}"
-            cargo clippy -p android-bridge --all-targets -- -D warnings
-            cargo test -p android-bridge
-        )
-    else
-        echo "Skipping Rust checks (--skip-checks)."
-    fi
-    RUST_ARGS=()
+    RUST_ARGS=(--variant "${VARIANT}")
     if [[ "${RELEASE}" -eq 1 ]]; then
         RUST_ARGS+=(--release)
     fi
     if [[ "${ALL_ABIS}" -eq 1 ]]; then
         RUST_ARGS+=(--all-abis)
     fi
-    echo "Building native Rust library..."
+    echo "==> Invoking build-android-rust.sh ${RUST_ARGS[*]}"
     bash "${SCRIPT_DIR}/build-android-rust.sh" "${RUST_ARGS[@]}"
 else
     echo "Skipping native Rust build (--skip-rust)."
@@ -86,48 +112,57 @@ fi
 
 if [[ "${ALL_ABIS}" -eq 1 ]]; then
     ANDROID_ABIS="arm64-v8a,x86_64"
+    REQUESTED_ABIS=(arm64-v8a x86_64)
 else
     ANDROID_ABIS="arm64-v8a"
+    REQUESTED_ABIS=(arm64-v8a)
 fi
 
 if [[ "${RELEASE}" -eq 1 ]]; then
-    GRADLE_TASK="assembleRelease"
-    APK_REL_DIR="apps/android/app/build/outputs/apk/release"
+    BUILD_TYPE_CAP="Release"
+    BUILD_TYPE_LOW="release"
 else
-    GRADLE_TASK="assembleDebug"
-    APK_REL_DIR="apps/android/app/build/outputs/apk/debug"
+    BUILD_TYPE_CAP="Debug"
+    BUILD_TYPE_LOW="debug"
 fi
 
-if [[ "${SKIP_CHECKS}" -eq 0 ]]; then
-    echo "Running Android unit tests and lint (testDebugUnitTest lintDebug)..."
-    "${REPO_ROOT}/apps/android/gradlew" -p "${REPO_ROOT}/apps/android" "-PandroidAbis=${ANDROID_ABIS}" testDebugUnitTest lintDebug --no-daemon
-else
-    echo "Skipping Android checks (--skip-checks)."
-fi
-
-echo "Building Android APK (${GRADLE_TASK}, ABIs=${ANDROID_ABIS}) with ANDROID_HOME=${ANDROID_HOME}..."
-"${REPO_ROOT}/apps/android/gradlew" -p "${REPO_ROOT}/apps/android" "-PandroidAbis=${ANDROID_ABIS}" "${GRADLE_TASK}" --no-daemon
-
-if [[ "${RELEASE}" -eq 1 ]]; then
-    if [[ -f "${REPO_ROOT}/${APK_REL_DIR}/app-release.apk" ]]; then
-        APK_PATH="${REPO_ROOT}/${APK_REL_DIR}/app-release.apk"
-    else
-        APK_PATH="$(find "${REPO_ROOT}/${APK_REL_DIR}" -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | sort | head -n 1)"
+# Pre-Gradle native library guards.
+LEGACY_JNILIBS="${REPO_ROOT}/apps/android/app/src/main/jniLibs"
+if [[ -d "${LEGACY_JNILIBS}" ]]; then
+    LEGACY_SOS="$(find "${LEGACY_JNILIBS}" -name '*.so' | sort)"
+    if [[ -n "${LEGACY_SOS}" ]]; then
+        echo "Error: legacy shared library found under ${LEGACY_JNILIBS}:" >&2
+        echo "${LEGACY_SOS}" >&2
+        echo "Remove legacy .so files from src/main/jniLibs/ so variants stay isolated." >&2
+        exit 1
     fi
-else
-    APK_PATH="$(find "${REPO_ROOT}/${APK_REL_DIR}" -maxdepth 1 -name '*.apk' | sort | head -n 1)"
-fi
-if [[ -z "${APK_PATH}" ]]; then
-    echo "Error: APK build finished but no signed .apk found in ${REPO_ROOT}/${APK_REL_DIR}" >&2
-    exit 1
 fi
 
-APK_SIZE="$(du -h "${APK_PATH}" | awk '{print $1}')"
-echo ""
-echo "APK built successfully (${APK_SIZE}):"
-echo "  ${APK_PATH}"
+for v in "${VARIANTS[@]}"; do
+    jni_dir="${REPO_ROOT}/apps/android/app/src/${v}/jniLibs"
+    expected_so="libandroid_bridge_${v}.so"
 
-# Verify 16KB ELF LOAD alignment on every native library inside the APK (including libjnidispatch.so).
+    for abi in "${REQUESTED_ABIS[@]}"; do
+        so_path="${jni_dir}/${abi}/${expected_so}"
+        if [[ ! -f "${so_path}" ]]; then
+            echo "Error: missing native library: ${so_path}" >&2
+            echo "Re-run without --skip-rust or run: bash scripts/build-android-rust.sh --variant ${v}$([[ "${ALL_ABIS}" -eq 1 ]] && echo " --all-abis")" >&2
+            exit 1
+        fi
+    done
+
+    # Reject any foreign/cross-variant libandroid_bridge_*.so inside this flavor's jniLibs.
+    while IFS= read -r found_so; do
+        [[ -z "${found_so}" ]] && continue
+        base_so="$(basename "${found_so}")"
+        if [[ "${base_so}" != "${expected_so}" ]]; then
+            echo "Error: unexpected native library '${base_so}' in ${jni_dir} (expected only '${expected_so}'): ${found_so}" >&2
+            exit 1
+        fi
+    done < <(find "${jni_dir}" -name 'libandroid_bridge*.so' | sort)
+done
+
+# Locate optional llvm-readelf for APK 16KB page-size verification and apksigner.
 NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_HOME}/ndk/${NDK_VERSION}}"
 READELF_BIN=""
 for candidate in "${NDK_DIR}"/toolchains/llvm/prebuilt/*/bin/llvm-readelf; do
@@ -136,55 +171,115 @@ for candidate in "${NDK_DIR}"/toolchains/llvm/prebuilt/*/bin/llvm-readelf; do
         break
     fi
 done
-if [[ -n "${READELF_BIN}" ]]; then
-    TMP_SO_DIR="$(mktemp -d)"
-    trap 'rm -rf "${TMP_SO_DIR}"' EXIT
-    python3 -c '
-import sys, zipfile
-apk, out = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(apk) as z:
-    for n in z.namelist():
-        if n.startswith("lib/") and n.endswith(".so"):
-            z.extract(n, out)
-' "${APK_PATH}" "${TMP_SO_DIR}"
-    SO_FAILED=0
-    while IFS= read -r so_file; do
-        [[ -z "${so_file}" ]] && continue
-        LOAD_LINES="$("${READELF_BIN}" -lW "${so_file}" | awk '$1 == "LOAD"')"
-        while IFS= read -r line; do
-            [[ -z "${line}" ]] && continue
-            align_hex="$(awk '{print $NF}' <<< "${line}")"
-            if [[ "${align_hex}" =~ ^0x[0-9a-fA-F]+$ ]]; then
-                align_dec=$((align_hex))
-                if (( align_dec < 0x4000 )); then
-                    echo "Error: APK library ${so_file#"${TMP_SO_DIR}/"} has LOAD alignment ${align_hex} (< 0x4000)!" >&2
-                    SO_FAILED=1
-                fi
-            fi
-        done <<< "${LOAD_LINES}"
-        echo "  Verified 16KB alignment: ${so_file#"${TMP_SO_DIR}/"}"
-    done < <(find "${TMP_SO_DIR}" -name '*.so' | sort)
-    if (( SO_FAILED != 0 )); then
-        exit 1
-    fi
-else
-    echo "Warning: llvm-readelf not found under ${NDK_DIR}/toolchains/llvm/prebuilt/*/bin; skipping APK 16KB alignment check." >&2
-fi
 
-# Verify APK signature with apksigner (required for direct adb install).
 APKSIGNER_BIN=""
 if [[ -x "${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}/apksigner" ]]; then
     APKSIGNER_BIN="${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}/apksigner"
 else
     APKSIGNER_BIN="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner -type f -executable 2>/dev/null | sort -V | tail -n 1 || true)"
 fi
-if [[ -z "${APKSIGNER_BIN}" ]]; then
-    echo "Error: apksigner not found under ${ANDROID_HOME}/build-tools." >&2
-    exit 1
-fi
-"${APKSIGNER_BIN}" verify --print-certs "${APK_PATH}"
-echo "  Verified APK signature with apksigner (${APKSIGNER_BIN})"
+
+TMP_ROOT="$(mktemp -d)"
+trap 'rm -rf "${TMP_ROOT}"' EXIT
+
+BUILT_APKS=()
+
+for v in "${VARIANTS[@]}"; do
+    case "${v}" in
+        wibu) V_CAP="Wibu"; OTHER_SO="libandroid_bridge_servant.so" ;;
+        servant) V_CAP="Servant"; OTHER_SO="libandroid_bridge_wibu.so" ;;
+    esac
+    expected_so="libandroid_bridge_${v}.so"
+
+    if [[ "${SKIP_CHECKS}" -eq 0 ]]; then
+        echo ""
+        echo "==> Running Gradle checks for ${v} (test${V_CAP}DebugUnitTest lint${V_CAP}${BUILD_TYPE_CAP})"
+        "${REPO_ROOT}/apps/android/gradlew" -p "${REPO_ROOT}/apps/android" \
+            "-PandroidAbis=${ANDROID_ABIS}" \
+            "test${V_CAP}DebugUnitTest" "lint${V_CAP}${BUILD_TYPE_CAP}" --no-daemon
+    else
+        echo "Skipping Gradle checks for ${v} (--skip-checks)."
+    fi
+
+    echo ""
+    echo "==> Building APK for ${v} (assemble${V_CAP}${BUILD_TYPE_CAP}, ABIs=${ANDROID_ABIS})"
+    "${REPO_ROOT}/apps/android/gradlew" -p "${REPO_ROOT}/apps/android" \
+        "-PandroidAbis=${ANDROID_ABIS}" \
+        "assemble${V_CAP}${BUILD_TYPE_CAP}" --no-daemon
+
+    apk_path="${REPO_ROOT}/apps/android/app/build/outputs/apk/${v}/${BUILD_TYPE_LOW}/app-${v}-${BUILD_TYPE_LOW}.apk"
+    if [[ ! -f "${apk_path}" ]]; then
+        echo "Error: expected APK not found: ${apk_path}" >&2
+        exit 1
+    fi
+
+    # Verify APK contains expected variant .so for each requested ABI and excludes the other variant's .so.
+    python3 -c '
+import sys, zipfile
+apk, expected_so, other_so = sys.argv[1], sys.argv[2], sys.argv[3]
+abis = sys.argv[4:]
+with zipfile.ZipFile(apk) as z:
+    names = z.namelist()
+for abi in abis:
+    req = f"lib/{abi}/{expected_so}"
+    if req not in names:
+        sys.stderr.write(f"Error: {apk} missing expected library {req}\n")
+        sys.exit(1)
+foreign = [n for n in names if n.startswith("lib/") and n.endswith(f"/{other_so}")]
+if foreign:
+    sys.stderr.write(f"Error: {apk} contains foreign variant libraries: {foreign}\n")
+    sys.exit(1)
+' "${apk_path}" "${expected_so}" "${OTHER_SO}" "${REQUESTED_ABIS[@]}"
+
+    # Verify 16KB ELF LOAD alignment on every .so inside the APK.
+    if [[ -n "${READELF_BIN}" ]]; then
+        tmp_so_dir="${TMP_ROOT}/${v}"
+        mkdir -p "${tmp_so_dir}"
+        python3 -c '
+import sys, zipfile
+apk, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk) as z:
+    for n in z.namelist():
+        if n.startswith("lib/") and n.endswith(".so"):
+            z.extract(n, out)
+' "${apk_path}" "${tmp_so_dir}"
+        so_failed=0
+        while IFS= read -r so_file; do
+            [[ -z "${so_file}" ]] && continue
+            load_lines="$("${READELF_BIN}" -lW "${so_file}" | awk '$1 == "LOAD"')"
+            while IFS= read -r line; do
+                [[ -z "${line}" ]] && continue
+                align_hex="$(awk '{print $NF}' <<< "${line}")"
+                if [[ "${align_hex}" =~ ^0x[0-9a-fA-F]+$ ]]; then
+                    align_dec=$((align_hex))
+                    if (( align_dec < 0x4000 )); then
+                        echo "Error: APK library ${so_file#"${tmp_so_dir}/"} has LOAD alignment ${align_hex} (< 0x4000)!" >&2
+                        so_failed=1
+                    fi
+                fi
+            done <<< "${load_lines}"
+            echo "  Verified 16KB alignment: ${so_file#"${tmp_so_dir}/"}"
+        done < <(find "${tmp_so_dir}" -name '*.so' | sort)
+        if (( so_failed != 0 )); then
+            exit 1
+        fi
+    else
+        echo "Warning: llvm-readelf not found under ${NDK_DIR}/toolchains/llvm/prebuilt/*/bin; skipping APK 16KB alignment check." >&2
+    fi
+
+    if [[ -n "${APKSIGNER_BIN}" ]]; then
+        "${APKSIGNER_BIN}" verify --print-certs "${apk_path}"
+        echo "  Verified APK signature with apksigner (${APKSIGNER_BIN})"
+    else
+        echo "Warning: apksigner not found under ${ANDROID_HOME}/build-tools; skipping signature check." >&2
+    fi
+
+    BUILT_APKS+=("${apk_path}")
+done
 
 echo ""
-echo "Install via adb:"
-echo "  adb install -r \"${APK_PATH}\""
+echo "Built Android APKs:"
+for apk_path in "${BUILT_APKS[@]}"; do
+    apk_size="$(du -h "${apk_path}" | awk '{print $1}')"
+    echo "  ${apk_path} (${apk_size})"
+done

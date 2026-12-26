@@ -1,11 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+VARIANT="all"
 RELEASE=0
 ALL_ABIS=0
+SKIP_BINDGEN=0
+
+usage() {
+    cat <<EOF
+Usage: $0 [--variant <wibu|servant|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
+
+Options:
+  --variant <name>  Variant to build: wibu, servant, or all (default: all)
+  --release         Build in release mode (default: debug)
+  --all-abis        Build both arm64-v8a and x86_64 (default: arm64-v8a only)
+  --skip-bindgen    Skip regenerating Kotlin UniFFI bindings
+  -h, --help        Show this help message and exit
+EOF
+}
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --variant)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --variant requires a value (wibu|servant|all)" >&2
+                usage >&2
+                exit 1
+            fi
+            VARIANT="$2"
+            shift 2
+            ;;
         --release)
             RELEASE=1
             shift
@@ -14,53 +38,86 @@ while [[ $# -gt 0 ]]; do
             ALL_ABIS=1
             shift
             ;;
+        --skip-bindgen)
+            SKIP_BINDGEN=1
+            shift
+            ;;
         -h|--help)
-            echo "Usage: $0 [--release] [--all-abis]"
+            usage
             exit 0
             ;;
         *)
             echo "Error: unknown argument '$1'" >&2
-            echo "Usage: $0 [--release] [--all-abis]" >&2
+            usage >&2
             exit 1
             ;;
     esac
 done
 
+case "${VARIANT}" in
+    wibu) VARIANTS=(wibu) ;;
+    servant) VARIANTS=(servant) ;;
+    all) VARIANTS=(wibu servant) ;;
+    *)
+        echo "Error: invalid --variant '${VARIANT}' (expected wibu, servant, or all)" >&2
+        usage >&2
+        exit 1
+        ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${REPO_ROOT}"
 
-if ! command -v cargo-ndk >/dev/null 2>&1; then
+# Pre-flight: cargo-ndk
+if ! cargo ndk --version >/dev/null 2>&1; then
     echo "Error: cargo-ndk is not installed or not on PATH." >&2
     echo "Install it with: cargo install cargo-ndk" >&2
     exit 1
 fi
 
-GRADLE_FILE="${REPO_ROOT}/apps/android/app/build.gradle.kts"
-read_gradle_prop() {
-    local prop="$1"
-    local val
-    val="$(sed -nE "s/^[[:space:]]*${prop}[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "${GRADLE_FILE}" | head -n 1)"
-    if [[ -z "${val}" ]]; then
-        echo "Error: failed to read ${prop} from ${GRADLE_FILE}" >&2
-        exit 1
-    fi
-    echo "${val}"
-}
+# Pre-flight: ANDROID_HOME
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+if [[ ! -d "${ANDROID_HOME}" ]]; then
+    echo "Error: ANDROID_HOME directory not found: ${ANDROID_HOME}" >&2
+    echo "Set ANDROID_HOME to your Android SDK path." >&2
+    exit 1
+fi
 
-NDK_VERSION="$(read_gradle_prop ndkVersion)"
+# Pre-flight: ANDROID_NDK_HOME
+GRADLE_FILE="${REPO_ROOT}/apps/android/app/build.gradle.kts"
+PREFERRED_NDK="$(sed -nE 's/^[[:space:]]*ndkVersion[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "${GRADLE_FILE}" | head -n 1 || true)"
 if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
-    if [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/ndk/${NDK_VERSION}" ]]; then
-        export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
-    elif [[ -d "${HOME}/Android/Sdk/ndk/${NDK_VERSION}" ]]; then
-        export ANDROID_NDK_HOME="${HOME}/Android/Sdk/ndk/${NDK_VERSION}"
+    if [[ -n "${PREFERRED_NDK}" && -d "${ANDROID_HOME}/ndk/${PREFERRED_NDK}" ]]; then
+        export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${PREFERRED_NDK}"
+    elif [[ -d "${ANDROID_HOME}/ndk" ]]; then
+        HIGHEST_NDK="$(find "${ANDROID_HOME}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)"
+        if [[ -n "${HIGHEST_NDK}" && -d "${HIGHEST_NDK}" ]]; then
+            export ANDROID_NDK_HOME="${HIGHEST_NDK}"
+        fi
     fi
 fi
 
 if [[ -z "${ANDROID_NDK_HOME:-}" || ! -d "${ANDROID_NDK_HOME}" ]]; then
-    echo "Error: ANDROID_NDK_HOME is not set and NDK ${NDK_VERSION} was not found." >&2
-    echo "Checked \$ANDROID_HOME/ndk/${NDK_VERSION} and \$HOME/Android/Sdk/ndk/${NDK_VERSION}." >&2
+    echo "Error: ANDROID_NDK_HOME is not set and no NDK was found under ${ANDROID_HOME}/ndk/." >&2
+    echo "Install NDK ${PREFERRED_NDK:-required by build.gradle.kts} via Android SDK Manager or export ANDROID_NDK_HOME." >&2
     exit 1
 fi
+export ANDROID_NDK_HOME
+
+# Pre-flight: rustup Android targets
+REQUIRED_TARGETS=(aarch64-linux-android)
+if [[ "${ALL_ABIS}" -eq 1 ]]; then
+    REQUIRED_TARGETS+=(x86_64-linux-android)
+fi
+INSTALLED_TARGETS="$(rustup target list --installed)"
+for target in "${REQUIRED_TARGETS[@]}"; do
+    if ! grep -qx "${target}" <<< "${INSTALLED_TARGETS}"; then
+        echo "Error: Rust target '${target}' is not installed." >&2
+        echo "Install it with: rustup target add ${target}" >&2
+        exit 1
+    fi
+done
 
 ensure_page_size_rustflags() {
     local var_name="$1"
@@ -98,11 +155,6 @@ verify_16kb_alignment() {
     local readelf_bin="$1"
     local so_path="$2"
 
-    if [[ ! -f "${so_path}" ]]; then
-        echo "Error: expected built library not found: ${so_path}" >&2
-        return 1
-    fi
-
     local load_lines
     load_lines="$("${readelf_bin}" -lW "${so_path}" | awk '$1 == "LOAD"')"
     if [[ -z "${load_lines}" ]]; then
@@ -131,7 +183,7 @@ verify_16kb_alignment() {
         return 1
     fi
 
-    echo "Verified 16KB page-size LOAD alignment (0x4000+): ${so_path}"
+    echo "  Verified 16KB alignment (0x4000+): ${so_path}"
 }
 
 TARGET_ARGS=(-t arm64-v8a)
@@ -143,64 +195,84 @@ if [[ "${ALL_ABIS}" -eq 1 ]]; then
     BUILT_ABIS+=(x86_64)
 fi
 
-BUILD_ARGS=(build -p android-bridge)
+CARGO_PROFILE_ARGS=()
 if [[ "${RELEASE}" -eq 1 ]]; then
-    BUILD_ARGS+=(--release)
+    CARGO_PROFILE_ARGS=(--release)
 fi
 
-OUT_DIR="${REPO_ROOT}/apps/android/app/src/main/jniLibs"
-mkdir -p "${OUT_DIR}"
-
-# Remove stale ABI directories from earlier builds not in BUILT_ABIS.
-for abi_dir in "${OUT_DIR}"/*; do
-    [[ -d "${abi_dir}" ]] || continue
-    abi_name="$(basename "${abi_dir}")"
-    keep_abi=0
-    for built_abi in "${BUILT_ABIS[@]}"; do
-        if [[ "${abi_name}" == "${built_abi}" ]]; then
-            keep_abi=1
-            break
-        fi
-    done
-    if [[ "${keep_abi}" -eq 0 ]]; then
-        echo "Removing stale jniLibs ABI directory: ${abi_dir}"
-        rm -rf "${abi_dir}"
-    fi
-done
-
-cd "${REPO_ROOT}"
-echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
-echo "Building android-bridge into ${OUT_DIR}..."
-cargo ndk -P 30 -o "${OUT_DIR}" "${TARGET_ARGS[@]}" "${BUILD_ARGS[@]}"
-
+READELF_BIN=""
 if READELF_BIN="$(find_llvm_readelf)"; then
-    echo "Checking 16KB ELF LOAD alignment with ${READELF_BIN}..."
-    for abi in "${BUILT_ABIS[@]}"; do
-        verify_16kb_alignment "${READELF_BIN}" "${OUT_DIR}/${abi}/libandroid_bridge.so"
-    done
+    :
 else
     echo "Warning: llvm-readelf not found under ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/*/bin; skipping 16KB alignment check." >&2
 fi
 
-BINDINGS_OUT="${REPO_ROOT}/apps/android/uniffi-bindings/src/main/java"
-mkdir -p "${BINDINGS_OUT}"
-BINDGEN_LIB="${OUT_DIR}/arm64-v8a/libandroid_bridge.so"
-if [[ "${RELEASE}" -eq 1 ]]; then
-    echo "Building unstripped host android-bridge library for UniFFI metadata extraction..."
-    cargo build --offline -p android-bridge --lib
-    if [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge.so" ]]; then
-        BINDGEN_LIB="${REPO_ROOT}/target/debug/libandroid_bridge.so"
-    elif [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge.dylib" ]]; then
-        BINDGEN_LIB="${REPO_ROOT}/target/debug/libandroid_bridge.dylib"
+echo "Using ANDROID_HOME=${ANDROID_HOME}"
+echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+
+for v in "${VARIANTS[@]}"; do
+    pkg="android-bridge-${v}"
+    so_name="libandroid_bridge_${v}.so"
+    out_dir="${REPO_ROOT}/apps/android/app/src/${v}/jniLibs"
+
+    echo ""
+    echo "==> Building ${pkg} into ${out_dir}"
+    rm -rf "${out_dir}"
+    mkdir -p "${out_dir}"
+
+    # Strictly isolated per-variant cargo-ndk invocation to prevent Cargo feature unification.
+    cargo ndk -P 30 "${TARGET_ARGS[@]}" -o "${out_dir}" build --locked -p "${pkg}" "${CARGO_PROFILE_ARGS[@]}"
+
+    for abi in "${BUILT_ABIS[@]}"; do
+        so_path="${out_dir}/${abi}/${so_name}"
+        if [[ ! -f "${so_path}" ]]; then
+            echo "Error: expected built library not found: ${so_path}" >&2
+            exit 1
+        fi
+        if [[ -n "${READELF_BIN}" ]]; then
+            verify_16kb_alignment "${READELF_BIN}" "${so_path}"
+        fi
+    done
+
+    if [[ "${SKIP_BINDGEN}" -eq 0 ]]; then
+        bindings_out="${REPO_ROOT}/apps/android/uniffi-bindings-${v}/src/main/java"
+        bindings_pkg_dir="${bindings_out}/com/gehihi/android/uniffi"
+        expected_kt="${bindings_pkg_dir}/android_bridge_${v}.kt"
+        config_path="${REPO_ROOT}/platforms/${pkg}/uniffi.toml"
+        bindgen_lib="${out_dir}/arm64-v8a/${so_name}"
+        if [[ "${RELEASE}" -eq 1 ]]; then
+            echo "==> Building unstripped host ${pkg} library for UniFFI metadata extraction"
+            cargo build --locked -p "${pkg}" --lib
+            if [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge_${v}.so" ]]; then
+                bindgen_lib="${REPO_ROOT}/target/debug/libandroid_bridge_${v}.so"
+            elif [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge_${v}.dylib" ]]; then
+                bindgen_lib="${REPO_ROOT}/target/debug/libandroid_bridge_${v}.dylib"
+            else
+                echo "Error: host libandroid_bridge_${v} library not found under ${REPO_ROOT}/target/debug" >&2
+                exit 1
+            fi
+        fi
+
+        echo "==> Generating UniFFI Kotlin bindings for ${v} into ${bindings_out}"
+        rm -f "${bindings_pkg_dir}"/*.kt
+        mkdir -p "${bindings_out}"
+
+        cargo run --locked -p android-bridge-core --features bindgen-cli --bin uniffi-bindgen -- generate \
+            --library "${bindgen_lib}" \
+            --language kotlin \
+            --no-format \
+            --config "${config_path}" \
+            --out-dir "${bindings_out}"
+
+        if [[ ! -f "${expected_kt}" ]]; then
+            echo "Error: expected generated Kotlin bindings not found: ${expected_kt}" >&2
+            exit 1
+        fi
+        echo "  Verified bindings: ${expected_kt}"
     else
-        echo "Error: host libandroid_bridge library not found under ${REPO_ROOT}/target/debug" >&2
-        exit 1
+        echo "Skipping UniFFI bindgen for ${v} (--skip-bindgen)."
     fi
-fi
-echo "Generating UniFFI Kotlin bindings into ${BINDINGS_OUT}..."
-cargo run --offline -p android-bridge --features bindgen-cli --bin uniffi-bindgen -- generate \
-    --library "${BINDGEN_LIB}" \
-    --language kotlin \
-    --no-format \
-    --config "${REPO_ROOT}/platforms/android-bridge/uniffi.toml" \
-    --out-dir "${BINDINGS_OUT}"
+done
+
+echo ""
+echo "Android Rust build completed for: ${VARIANTS[*]}"
