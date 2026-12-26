@@ -28,9 +28,9 @@ android {
 
     flavorDimensions += "variant"
     productFlavors {
-        create("wibu") {
+        create("gewibuVoiceDeviceControl") {
             dimension = "variant"
-            applicationId = "com.gehihiwibu.android"
+            applicationId = "com.gewibuvoicedevicecontrol.android"
         }
         create("voiceDeviceControl") {
             dimension = "variant"
@@ -99,7 +99,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 dependencies {
-    "wibuImplementation"(project(":uniffi-bindings-wibu"))
+    "gewibuVoiceDeviceControlImplementation"(project(":uniffi-bindings-gewibu-voice-device-control"))
     "voiceDeviceControlImplementation"(project(":uniffi-bindings-voice-device-control"))
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")

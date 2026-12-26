@@ -7,10 +7,10 @@ RELEASE=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <wibu|voice-device-control|all>] [--target <linux|windows|all>] [--release] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-device-control|voice-device-control|all>] [--target <linux|windows|all>] [--release] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: wibu, voice-device-control, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-device-control, voice-device-control, or all (default: all)
   --target <name>   Target OS to build: linux, windows, or all (default: linux)
   --release         Build in release mode (default: debug)
   -h, --help        Show this help message and exit
@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (wibu|voice-device-control|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-device-control|voice-device-control|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -54,11 +54,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${VARIANT}" in
-    wibu) VARIANTS=(wibu) ;;
+    gewibu-voice-device-control) VARIANTS=(gewibu-voice-device-control) ;;
     voice-device-control) VARIANTS=(voice-device-control) ;;
-    all) VARIANTS=(wibu voice-device-control) ;;
+    all) VARIANTS=(gewibu-voice-device-control voice-device-control) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected wibu, voice-device-control, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-device-control, voice-device-control, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -92,7 +92,10 @@ for tgt in "${TARGETS[@]}"; do
     case "${tgt}" in
         linux)
             for v in "${VARIANTS[@]}"; do
-                pkg="gehihi-${v}"
+                case "${v}" in
+                    gewibu-voice-device-control) pkg="gewibu-voice-device-control" ;;
+                    voice-device-control) pkg="gehihi-voice-device-control" ;;
+                esac
                 echo "==> Building ${pkg} (linux, ${PROFILE})"
                 cargo build --locked -p "${pkg}" "${CARGO_PROFILE_ARGS[@]}"
                 artifact="${REPO_ROOT}/target/${PROFILE}/${pkg}"
@@ -117,7 +120,10 @@ for tgt in "${TARGETS[@]}"; do
                 exit 1
             fi
             for v in "${VARIANTS[@]}"; do
-                pkg="gehihi-${v}"
+                case "${v}" in
+                    gewibu-voice-device-control) pkg="gewibu-voice-device-control" ;;
+                    voice-device-control) pkg="gehihi-voice-device-control" ;;
+                esac
                 echo "==> Building ${pkg} (windows x86_64-pc-windows-msvc, ${PROFILE})"
                 RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }-C target-feature=+crt-static" \
                     cargo xwin build --locked --target x86_64-pc-windows-msvc -p "${pkg}" "${CARGO_PROFILE_ARGS[@]}"

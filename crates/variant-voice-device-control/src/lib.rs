@@ -66,9 +66,9 @@ mod tests {
 
     use super::*;
 
-    fn assert_no_wibu_terms(text: &str) {
+    fn assert_no_gewibu_terms(text: &str) {
         let lower = text.to_lowercase();
-        for forbidden in ["senpai", "anime", "wibu", "hihi", "nè"] {
+        for forbidden in ["senpai", "anime", "gewibu", "wibu", "hihi", "nè"] {
             assert!(
                 !lower.contains(forbidden),
                 "Voice device control prompt must not contain '{forbidden}':\n{text}"
@@ -81,7 +81,7 @@ mod tests {
         let tools = ToolRegistry::new();
         let now = SystemTime::now().into();
 
-        assert_no_wibu_terms(PROMPT_PERSONA.initial_greeting_trigger);
+        assert_no_gewibu_terms(PROMPT_PERSONA.initial_greeting_trigger);
 
         let desktop = build_effective_system_instruction_with_profile(
             &tools,
@@ -92,7 +92,7 @@ mod tests {
         );
         assert!(desktop.contains("trung lập"));
         assert!(desktop.contains("người dùng"));
-        assert_no_wibu_terms(&desktop);
+        assert_no_gewibu_terms(&desktop);
 
         let android = build_effective_system_instruction_with_profile(
             &tools,
@@ -103,7 +103,7 @@ mod tests {
         );
         assert!(android.contains("trung lập"));
         assert!(android.contains("người dùng"));
-        assert_no_wibu_terms(&android);
+        assert_no_gewibu_terms(&android);
         assert!(!android.contains("máy tính"));
         assert!(!android.contains("press_hotkey"));
     }

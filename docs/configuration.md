@@ -6,14 +6,14 @@ Sao chép `.env.example` thành `.env` và điền thông tin phù hợp:
 cp .env.example .env
 ```
 
-## 1. Biến môi trường dùng chung (`gehihi-wibu` & `gehihi-voice-device-control`)
+## 1. Biến môi trường dùng chung (`gewibu-voice-device-control` & `gehihi-voice-device-control`)
 
-Áp dụng cho cả `apps/gehihi-wibu/src/config.rs` và `apps/gehihi-voice-device-control/src/config.rs` (cùng `ui/shell/`, `ui/hud/`, `ui/gpu.rs`, `main.rs`):
+Áp dụng cho cả `apps/gewibu-voice-device-control/src/config.rs` và `apps/gehihi-voice-device-control/src/config.rs` (cùng `ui/shell/`, `ui/hud/`, `ui/gpu.rs`, `main.rs`):
 
 | Biến | Bắt buộc | Mặc định | Mô tả |
 | :--- | :---: | :--- | :--- |
 | `GEMINI_API_KEY` | Có | — | API key Google Gemini. |
-| `GEMINI_VOICE` | Không | `ja-jp-assistant-7` (`wibu`) / `Aoede` (`voice-device-control`) | Tên giọng đọc (để trống sẽ tự dùng giá trị mặc định trong `crates/variant-{wibu,voice-device-control}`). |
+| `GEMINI_VOICE` | Không | `ja-jp-assistant-7` (`gewibu-voice-device-control`) / `Aoede` (`voice-device-control`) | Tên giọng đọc (để trống sẽ tự dùng giá trị mặc định trong `crates/variant-{gewibu-voice-device-control,voice-device-control}`). |
 | `GEMINI_THINKING_LEVEL` | Không | *(trống)* | Mức độ suy luận: `minimal`, `low`, `medium`, hoặc `high`. |
 | `GEMINI_MEDIA_RESOLUTION` | Không | `medium` | Độ phân giải media gửi lên Gemini Live (`low`, `medium`, `high`, hoặc `auto` để bỏ qua `mediaResolution` trong `setup`). Ánh xạ sang ngân sách token thị giác; ảnh chụp màn hình phía client luôn thu phóng tối đa `768 px`. |
 | `TAVILY_API_KEY` | Không | *(trống)* | API key Tavily; khi cấu hình sẽ tự động kích hoạt tool `web_search`. |
@@ -36,9 +36,9 @@ cp .env.example .env
 | `GEHIHI_HIDE_FROM_CAPTURE` | Không | `false` | *(Chỉ Windows)* Ẩn cửa sổ/thanh công cụ trợ lý khỏi ảnh chụp màn hình, quay màn hình và chia sẻ màn hình (`true`/`false`). |
 | `GEHIHI_CLICK_THROUGH` | Không | `true` | Bật/tắt chế độ cho phép chuột bấm xuyên qua vùng trong suốt bên ngoài các nút/thẻ HUD tương tác (`true`/`false`). |
 | `GEHIHI_GPU_MODE` | Không | `auto` | Ưu tiên chọn adapter GPU trên `wgpu`: `auto` (ưu tiên GPU rời hoạt động tốt, fallback iGPU), `discrete` (`high`/`dedicated`), hoặc `integrated` (`low`/`igpu`). |
-| `RUST_LOG` | Không | Release: `info`; Debug: `info` + `debug` cho các crate tương ứng của biến thể (`gehihi_wibu` kèm `avatar_core`/`avatar_wgpu`; `gehihi_voice_device_control` không có avatar) | Bộ lọc mức log cho `tracing-subscriber` (`DEFAULT_LOG_FILTER` trong `apps/gehihi-{wibu,voice-device-control}/src/main.rs`). |
+| `RUST_LOG` | Không | Release: `info`; Debug: `info` + `debug` cho các crate tương ứng của biến thể (`gewibu_voice_device_control` kèm `avatar_core`/`avatar_wgpu`; `gehihi_voice_device_control` không có avatar) | Bộ lọc mức log cho `tracing-subscriber` (`DEFAULT_LOG_FILTER` trong `apps/{gewibu|gehihi}-voice-device-control/src/main.rs`). |
 
-## 2. Biến môi trường chỉ dành cho `gehihi-wibu`
+## 2. Biến môi trường chỉ dành cho `gewibu-voice-device-control`
 
 Các biến dưới đây **không tồn tại** và bị bỏ qua hoàn toàn trong `gehihi-voice-device-control` (do tính năng `avatar` và `voice-fx` không được biên dịch vào `gehihi-voice-device-control`):
 
@@ -54,9 +54,9 @@ Các biến dưới đây **không tồn tại** và bị bỏ qua hoàn toàn t
 | `GEHIHI_VOICE_FORMANT_BRIGHTNESS` | Không | `0.0` | Tăng/giảm độ sáng và độ trong trẻo của giọng (`-1.0` .. `1.0`). |
 | `GEHIHI_VOICE_CHEST_CUT_DB` | Không | `0.0` | Cắt/tăng dải trầm giọng ngực ở ~180 Hz theo dB (`-12.0` .. `6.0`). |
 
-## 3. Biến đổi giọng nói Anime thời gian thực (Voice FX — chỉ `gehihi-wibu`)
+## 3. Biến đổi giọng nói Anime thời gian thực (Voice FX — chỉ `gewibu-voice-device-control`)
 
-Khi bật Cargo feature `voice-fx` (trong `gehihi-wibu` và `android-bridge-wibu`), `crates/voice-audio/src/voice_fx.rs` tích hợp bộ xử lý DSP thuần Rust gồm **WSOLA pitch-shifting** (giữ nguyên tốc độ nói 1:1), **Catmull-Rom cubic resampling**, **RBJ Biquad EQ 3 băng tần**, và **soft limiter** ngay trên luồng phát 24 kHz (tương thích hoàn toàn với AEC3 và lip-sync).
+Khi bật Cargo feature `voice-fx` (trong `gewibu-voice-device-control` và `android-bridge-gewibu-voice-device-control`), `crates/voice-audio/src/voice_fx.rs` tích hợp bộ xử lý DSP thuần Rust gồm **WSOLA pitch-shifting** (giữ nguyên tốc độ nói 1:1), **Catmull-Rom cubic resampling**, **RBJ Biquad EQ 3 băng tần**, và **soft limiter** ngay trên luồng phát 24 kHz (tương thích hoàn toàn với AEC3 và lip-sync).
 
 - **Bật nhanh bằng preset trong `.env`:**
   - `GEHIHI_VOICE_FX_PRESET=anime_soft`: Nhẹ nhàng, tự nhiên (`+1.8` semitones, brightness `0.25`, chest cut `-3.0 dB`).

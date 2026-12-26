@@ -1,7 +1,0 @@
-[package]
-name = "variant-wibu"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-live-session.workspace = true

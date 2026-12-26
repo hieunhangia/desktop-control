@@ -38,16 +38,16 @@ cargo test -p voice-audio -p session-runtime -p agent-tools -p platform-desktop-
 
 echo "==> [3/6] Isolated Per-Variant Clippy & Tests"
 cargo clippy -p gehihi-voice-device-control --all-targets -- -D warnings
-cargo clippy -p gehihi-wibu --all-targets -- -D warnings
+cargo clippy -p gewibu-voice-device-control --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --features bindgen-cli --all-targets -- -D warnings
 cargo clippy -p android-bridge-voice-device-control --all-targets -- -D warnings
-cargo clippy -p android-bridge-wibu --all-targets -- -D warnings
+cargo clippy -p android-bridge-gewibu-voice-device-control --all-targets -- -D warnings
 cargo test -p gehihi-voice-device-control
-cargo test -p gehihi-wibu
+cargo test -p gewibu-voice-device-control
 cargo test -p android-bridge-core
 cargo test -p android-bridge-voice-device-control
-cargo test -p android-bridge-wibu
+cargo test -p android-bridge-gewibu-voice-device-control
 
 echo "==> [4/6] Full Workspace Clippy & Tests"
 cargo clippy --workspace --all-targets -- -D warnings
@@ -59,7 +59,7 @@ if [[ "${SKIP_WINDOWS}" -eq 0 ]]; then
     cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --features platform-windows/cursor-tracking
     if cargo xwin --version >/dev/null 2>&1; then
         cargo xwin check --target x86_64-pc-windows-msvc -p gehihi-voice-device-control
-        cargo xwin check --target x86_64-pc-windows-msvc -p gehihi-wibu
+        cargo xwin check --target x86_64-pc-windows-msvc -p gewibu-voice-device-control
     fi
 else
     echo "==> [5/6] Skipping Windows cross-check (--skip-windows)"
@@ -71,7 +71,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     if [[ -d "${ANDROID_HOME}" ]]; then
         ANDROID_HOME="${ANDROID_HOME}" "${REPO_ROOT}/apps/android/gradlew" \
             -p "${REPO_ROOT}/apps/android" \
-            testWibuDebugUnitTest testVoiceDeviceControlDebugUnitTest lintWibuDebug lintVoiceDeviceControlDebug --no-daemon
+            testGewibuVoiceDeviceControlDebugUnitTest testVoiceDeviceControlDebugUnitTest lintGewibuVoiceDeviceControlDebug lintVoiceDeviceControlDebug --no-daemon
     else
         echo "Warning: ANDROID_HOME not found at ${ANDROID_HOME}; skipping Gradle checks."
     fi

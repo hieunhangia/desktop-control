@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">gewibu voice device control</string>
+    <string name="config_summary_secondary">Voice FX: %1$s · VLM API: %2$s</string>
+    <string name="section_settings_voice_fx">Hiệu ứng giọng nói (Voice FX)</string>
+    <string name="hint_voice">Giọng nói (mặc định: ja-jp-assistant-7)</string>
+    <string name="hint_voice_fx_preset">Preset Voice FX</string>
+    <string name="hint_voice_pitch">Pitch semitones (-12.0 .. 12.0, tùy chọn)</string>
+    <string name="hint_voice_formant">Formant brightness (-1.0 .. 1.0, tùy chọn)</string>
+    <string name="hint_voice_chest_cut">Chest cut dB (-12.0 .. 6.0, tùy chọn)</string>
+    <string name="notification_channel_name">Phiên trợ lý gewibu voice device control</string>
+</resources>

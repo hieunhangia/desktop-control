@@ -21,7 +21,7 @@ Options:
   --tree-only        Run ONLY Cargo dependency tree + source isolation checks
   --skip-desktop     Skip Desktop binary byte-level scan
   --skip-android     Skip Android APK and .so deep scan
-  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/gehihi-{wibu,voice-device-control}.exe
+  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/{gewibu,gehihi}-voice-device-control.exe
   --all-abis         Require both arm64-v8a and x86_64 .so entries in APKs (default: arm64-v8a)
   -h, --help         Show this help message and exit
 EOF
@@ -94,15 +94,15 @@ check_cargo_tree() {
 }
 
 check_cargo_tree "gehihi-voice-device-control" \
-    'variant-wibu|avatar-core|avatar-wgpu|voice-fx|playback-reference|cursor-tracking|\bglam\b|\bgltf\b|\bzip\b|agent-tools feature "avatar"'
-check_cargo_tree "gehihi-wibu" \
+    'variant-gewibu-voice-device-control|avatar-core|avatar-wgpu|voice-fx|playback-reference|cursor-tracking|\bglam\b|\bgltf\b|\bzip\b|agent-tools feature "avatar"'
+check_cargo_tree "gewibu-voice-device-control" \
     'variant-voice-device-control'
 check_cargo_tree "android-bridge-voice-device-control" \
-    'variant-wibu|voice-fx|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
-check_cargo_tree "android-bridge-wibu" \
+    'variant-gewibu-voice-device-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
+check_cargo_tree "android-bridge-gewibu-voice-device-control" \
     'variant-voice-device-control|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
 check_cargo_tree "android-bridge-core" \
-    'variant-wibu|variant-voice-device-control|voice-fx|playback-reference|\buniffi\b'
+    'variant-gewibu-voice-device-control|variant-voice-device-control|voice-fx|playback-reference|\buniffi\b'
 
 # ---------------------------------------------------------------------------
 # 2. Source-tree isolation (always runs)
@@ -128,7 +128,7 @@ CHECKS = [
             "platforms/windows",
             "platforms/desktop-common",
         ],
-        r"gehihi-wibu|gehihi-voice-device-control|gehihi voice device control|variant_wibu|variant_voice_device_control|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
+        r"gewibu-voice-device-control|gewibu voice device control|gehihi-voice-device-control|gehihi voice device control|variant_gewibu_voice_device_control|variant_voice_device_control|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
     ),
     (
         "voice-device-control Rust crates",
@@ -136,7 +136,7 @@ CHECKS = [
             "apps/gehihi-voice-device-control",
             "platforms/android-bridge-voice-device-control",
         ],
-        r"wibu|avatar[-_ ]?(core|wgpu|state|dir|model)|voice[-_ ]?fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|mtoon\.wgsl|springbone",
+        r"gewibu|wibu|avatar[-_ ]?(core|wgpu|state|dir|model)|voice[-_ ]?fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|mtoon\.wgsl|springbone",
     ),
     (
         "android shared main & proguard",
@@ -144,7 +144,7 @@ CHECKS = [
             "apps/android/app/src/main",
             "apps/android/app/proguard-rules.pro",
         ],
-        r"gehihi-wibu|gehihi_wibu|gehihi-voice-device-control|gehihi_voice_device_control|gehihi voice device control|com\.gehihiwibu|com\.gehihivoicedevicecontrol|android_bridge_wibu|android_bridge_voice_device_control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
+        r"gewibu-voice-device-control|gewibu_voice_device_control|gewibu voice device control|gehihi-voice-device-control|gehihi_voice_device_control|gehihi voice device control|com\.gewibuvoicedevicecontrol|com\.gehihivoicedevicecontrol|android_bridge_gewibu_voice_device_control|android_bridge_voice_device_control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
     ),
     (
         "android voiceDeviceControl flavor & bindings",
@@ -152,15 +152,15 @@ CHECKS = [
             "apps/android/app/src/voiceDeviceControl",
             "apps/android/uniffi-bindings-voice-device-control",
         ],
-        r"wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides",
+        r"gewibu|wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides",
     ),
     (
-        "android wibu flavor & bindings",
+        "android gewibuVoiceDeviceControl flavor & bindings",
         [
-            "apps/android/app/src/wibu",
-            "apps/android/uniffi-bindings-wibu",
+            "apps/android/app/src/gewibuVoiceDeviceControl",
+            "apps/android/uniffi-bindings-gewibu-voice-device-control",
         ],
-        r"voice-device-control|voice_device_control|voicedevicecontrol|voice device control|giọng điệu trung lập",
+        r"gehihi-voice-device-control|gehihi_voice_device_control|gehihivoicedevicecontrol|gehihi voice device control|variant_voice_device_control|android_bridge_voice_device_control|com\.gehihivoicedevicecontrol|giọng điệu trung lập",
     ),
 ]
 
@@ -221,12 +221,12 @@ if [[ "${SKIP_DESKTOP}" -eq 0 ]]; then
 
     DESKTOP_TARGETS=(
         "voice-device-control:${REPO_ROOT}/target/${PROFILE}/gehihi-voice-device-control:linux"
-        "wibu:${REPO_ROOT}/target/${PROFILE}/gehihi-wibu:linux"
+        "gewibu-voice-device-control:${REPO_ROOT}/target/${PROFILE}/gewibu-voice-device-control:linux"
     )
     if [[ "${INCLUDE_WINDOWS}" -eq 1 ]]; then
         DESKTOP_TARGETS+=(
             "voice-device-control:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-voice-device-control.exe:windows"
-            "wibu:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-wibu.exe:windows"
+            "gewibu-voice-device-control:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gewibu-voice-device-control.exe:windows"
         )
     fi
 
@@ -272,10 +272,11 @@ RULES = {
             "giọng điệu trung lập",
         ],
         "forbidden": [
-            "gehihi-wibu",
-            "gehihi_wibu",
-            "variant_wibu",
-            "com.gehihiwibu.android",
+            "gewibu-voice-device-control",
+            "gewibu_voice_device_control",
+            "gewibu voice device control",
+            "variant_gewibu_voice_device_control",
+            "com.gewibuvoicedevicecontrol.android",
             "ja-jp-assistant-7",
             "anime_cute",
             "anime_soft",
@@ -296,9 +297,10 @@ RULES = {
             "SpringBone",
         ],
     },
-    "wibu": {
+    "gewibu-voice-device-control": {
         "required": [
-            "gehihi-wibu",
+            "gewibu voice device control",
+            "gewibu-voice-device-control",
             "ja-jp-assistant-7",
             "cô gái anime",
             "anime_cute",
@@ -334,7 +336,7 @@ for entry in entries:
     # In release builds, third-party build scripts (e.g. glutin) may still embed OUT_DIR
     # ("<REPO_ROOT>/target/<triple>/release/build/..."). Mask ONLY exact path prefixes
     # so checkout names do not cause false positives while standalone strings and
-    # "<REPO_ROOT>/apps/gehihi-wibu/..." remain strictly caught.
+    # "<REPO_ROOT>/apps/gewibu-voice-device-control/..." remain strictly caught.
     scan_data = raw
     masked_count = 0
     if profile == "debug":
@@ -398,7 +400,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     echo "==> [4/4] Android APK & .so deep isolation scan (${PROFILE})"
 
     VDC_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/voiceDeviceControl/${PROFILE}/app-voiceDeviceControl-${PROFILE}.apk"
-    WIBU_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/wibu/${PROFILE}/app-wibu-${PROFILE}.apk"
+    GEWIBU_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/gewibuVoiceDeviceControl/${PROFILE}/app-gewibuVoiceDeviceControl-${PROFILE}.apk"
 
     RELEASE_HINT=""
     if [[ "${RELEASE}" -eq 1 ]]; then
@@ -410,9 +412,9 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     fi
 
     MISSING_APK=0
-    if [[ ! -f "${WIBU_APK}" ]]; then
-        echo "Error: missing Android APK: ${WIBU_APK}" >&2
-        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant wibu${RELEASE_HINT}${ABIS_HINT}" >&2
+    if [[ ! -f "${GEWIBU_APK}" ]]; then
+        echo "Error: missing Android APK: ${GEWIBU_APK}" >&2
+        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant gewibu-voice-device-control${RELEASE_HINT}${ABIS_HINT}" >&2
         MISSING_APK=1
     fi
     if [[ ! -f "${VDC_APK}" ]]; then
@@ -440,7 +442,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
         REQUESTED_ABIS=(arm64-v8a x86_64)
     fi
 
-    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${WIBU_APK}" "${VDC_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
+    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${GEWIBU_APK}" "${VDC_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
 import re
 import subprocess
 import sys
@@ -449,7 +451,7 @@ import zipfile
 repo_root = sys.argv[1]
 profile = sys.argv[2]
 aapt2_bin = sys.argv[3]
-wibu_apk = sys.argv[4]
+gewibu_apk = sys.argv[4]
 vdc_apk = sys.argv[5]
 abis = sys.argv[6:]
 
@@ -457,7 +459,7 @@ APK_RULES = {
     "voice-device-control": {
         "path": vdc_apk,
         "expected_so": "libandroid_bridge_voice_device_control.so",
-        "forbidden_sos": ["libandroid_bridge_wibu.so", "libandroid_bridge.so"],
+        "forbidden_sos": ["libandroid_bridge_gewibu_voice_device_control.so", "libandroid_bridge.so"],
         "package": "com.gehihivoicedevicecontrol.android",
         "label": "gehihi voice device control",
         "required_so": [
@@ -475,10 +477,11 @@ APK_RULES = {
             "gehihi voice device control",
         ],
         "forbidden": [
-            "gehihi-wibu",
-            "gehihi_wibu",
-            "com.gehihiwibu.android",
-            "android_bridge_wibu",
+            "gewibu-voice-device-control",
+            "gewibu_voice_device_control",
+            "gewibu voice device control",
+            "com.gewibuvoicedevicecontrol.android",
+            "android_bridge_gewibu_voice_device_control",
             "AndroidVoiceFxConfig",
             "VoiceFxProcessor",
             "VoiceFxSettings",
@@ -496,25 +499,26 @@ APK_RULES = {
             "containerVoiceFxOverrides",
         ],
     },
-    "wibu": {
-        "path": wibu_apk,
-        "expected_so": "libandroid_bridge_wibu.so",
+    "gewibu-voice-device-control": {
+        "path": gewibu_apk,
+        "expected_so": "libandroid_bridge_gewibu_voice_device_control.so",
         "forbidden_sos": ["libandroid_bridge_voice_device_control.so", "libandroid_bridge.so"],
-        "package": "com.gehihiwibu.android",
-        "label": "gehihi-wibu",
+        "package": "com.gewibuvoicedevicecontrol.android",
+        "label": "gewibu voice device control",
         "required_so": [
-            "android_bridge_wibu",
-            "gehihi-wibu",
+            "android_bridge_gewibu_voice_device_control",
+            "gewibu-voice-device-control",
             "ja-jp-assistant-7",
             "cô gái anime",
             "anime_cute",
         ],
         "required_dex_arsc": [
-            "gehihi_wibu_config",
-            "gehihi_wibu_agent",
-            "com.gehihiwibu.android",
-            "android_bridge_wibu",
-            "gehihi-wibu",
+            "gewibu_voice_device_control_config",
+            "gewibu_voice_device_control_agent",
+            "com.gewibuvoicedevicecontrol.android",
+            "android_bridge_gewibu_voice_device_control",
+            "gewibu-voice-device-control",
+            "gewibu voice device control",
             "AndroidVoiceFxConfig",
         ],
         "forbidden": [

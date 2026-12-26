@@ -8,10 +8,10 @@ SKIP_BINDGEN=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <wibu|voice-device-control|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-device-control|voice-device-control|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: wibu, voice-device-control, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-device-control, voice-device-control, or all (default: all)
   --release         Build in release mode (default: debug)
   --all-abis        Build both arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-bindgen    Skip regenerating Kotlin UniFFI bindings
@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (wibu|voice-device-control|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-device-control|voice-device-control|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -55,11 +55,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${VARIANT}" in
-    wibu) VARIANTS=(wibu) ;;
+    gewibu-voice-device-control) VARIANTS=(gewibu-voice-device-control) ;;
     voice-device-control) VARIANTS=(voice-device-control) ;;
-    all) VARIANTS=(wibu voice-device-control) ;;
+    all) VARIANTS=(gewibu-voice-device-control voice-device-control) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected wibu, voice-device-control, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-device-control, voice-device-control, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -212,9 +212,9 @@ echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
 
 for v in "${VARIANTS[@]}"; do
     case "${v}" in
-        wibu)
-            flavor_dir="wibu"
-            lib_slug="wibu"
+        gewibu-voice-device-control)
+            flavor_dir="gewibuVoiceDeviceControl"
+            lib_slug="gewibu_voice_device_control"
             ;;
         voice-device-control)
             flavor_dir="voiceDeviceControl"
