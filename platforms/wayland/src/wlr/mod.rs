@@ -54,7 +54,10 @@ use platform_ports::{
     validate_scroll_ticks,
 };
 use platform_desktop_common::screen_frame::encode_frame_jpeg;
-use platform_desktop_common::token_store::{clear_restore_token, load_restore_token, save_restore_token};
+use crate::token_store::{
+    clear_restore_token_async, load_restore_token_async, restore_token_path,
+    save_restore_token_async,
+};
 use crate::portal::{
     ADVERTISED_TEXT_MIMES, DEFAULT_CLIPBOARD_TIMEOUT, MAX_CLIPBOARD_BYTES,
     TRANSFER_WRITE_TIMEOUT, decode_clipboard_bytes, encode_clipboard_bytes,
@@ -62,8 +65,8 @@ use crate::portal::{
 };
 use crate::eis::PortalStreamInfo;
 use crate::portal::{
-    DEFAULT_PORTAL_START_TIMEOUT, HANDSHAKE_TIMEOUT, close_portal_session,
-    is_portal_cancelled_error, restore_token_path,
+    DEFAULT_PORTAL_START_TIMEOUT, HANDSHAKE_TIMEOUT, SESSION_CLOSE_TIMEOUT, close_portal_session,
+    is_portal_cancelled_error,
 };
 use platform_desktop_common::keys::{key_code_to_evdev, send_key_combo_with};
 use platform_ports::{ClipboardPort, KeyCombo, KeyboardPort};
@@ -1108,6 +1111,7 @@ async fn run_wlr_loop(
     let mut depressed_mods: u32 = 0;
     let screencast: Arc<tokio::sync::Mutex<Option<WlrScreenCastState>>> =
         Arc::new(tokio::sync::Mutex::new(None));
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
     let result: Result<()> = loop {
         if let Err(err) = event_queue.dispatch_pending(&mut state) {
@@ -1291,8 +1295,10 @@ async fn run_wlr_loop(
                     WlrCommand::AcquireSnapshotReceiver { reply } => {
                         let sc_slot = Arc::clone(&screencast);
                         let tx_clone = cmd_tx.clone();
+                        let sc_shutdown = shutdown_rx.clone();
                         tokio::spawn(async move {
-                            let res = acquire_screencast_receiver(&sc_slot, &tx_clone).await;
+                            let res =
+                                acquire_screencast_receiver(&sc_slot, &tx_clone, sc_shutdown).await;
                             let _ = reply.send(res);
                         });
                     }
@@ -1382,12 +1388,19 @@ async fn run_wlr_loop(
     if let Some(src) = state.active_source.take() {
         src.destroy();
     }
+    let _ = shutdown_tx.send(true);
     vk.destroy();
     vp.destroy();
-    let taken = screencast.lock().await.take();
-    if let Some(sc) = taken {
-        sc.pw_receiver.stop();
-        close_portal_session(&sc.session).await;
+    match tokio::time::timeout(SESSION_CLOSE_TIMEOUT, screencast.lock()).await {
+        Ok(mut guard) => {
+            if let Some(sc) = guard.take() {
+                sc.pw_receiver.stop();
+                close_portal_session(&sc.session).await;
+            }
+        }
+        Err(_) => {
+            tracing::warn!("timed out acquiring wlroots ScreenCast lock during shutdown");
+        }
     }
     let _ = conn.flush();
     alive.store(false, Ordering::Release);
@@ -1415,15 +1428,47 @@ fn take_matching_entry<T, R>(
     }
 }
 
+fn is_shutdown(shutdown_rx: &tokio::sync::watch::Receiver<bool>) -> bool {
+    *shutdown_rx.borrow() || shutdown_rx.has_changed().is_err()
+}
+
+async fn wait_for_shutdown(shutdown_rx: &mut tokio::sync::watch::Receiver<bool>) {
+    if is_shutdown(shutdown_rx) {
+        return;
+    }
+    let _ = shutdown_rx.wait_for(|shutting_down| *shutting_down).await;
+}
+
 async fn acquire_screencast_receiver(
     slot: &tokio::sync::Mutex<Option<WlrScreenCastState>>,
     cmd_tx: &mpsc::UnboundedSender<WlrCommand>,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<Arc<PipeWireSnapshotReceiver>> {
-    let mut guard = slot.lock().await;
+    if is_shutdown(&shutdown_rx) {
+        bail!("Wayland wlroots session is shutting down");
+    }
+
+    let mut guard = tokio::select! {
+        biased;
+        _ = wait_for_shutdown(&mut shutdown_rx) => {
+            bail!("Wayland wlroots session is shutting down");
+        }
+        guard = slot.lock() => guard,
+    };
+    if is_shutdown(&shutdown_rx) {
+        bail!("Wayland wlroots session is shutting down");
+    }
     if let Some(ref sc) = *guard {
         return Ok(Arc::clone(&sc.pw_receiver));
     }
-    let sc = connect_wlr_screencast().await?;
+
+    let sc = connect_wlr_screencast(shutdown_rx.clone()).await?;
+    if is_shutdown(&shutdown_rx) {
+        sc.pw_receiver.stop();
+        close_portal_session(&sc.session).await;
+        bail!("Wayland wlroots session is shutting down");
+    }
+
     let rx = Arc::clone(&sc.pw_receiver);
     let _ = cmd_tx.send(WlrCommand::BindPointerOutput {
         stream_info: sc.stream_info.clone(),
@@ -1446,123 +1491,166 @@ async fn invalidate_screencast_receiver(
     }
 }
 
-async fn connect_wlr_screencast() -> Result<WlrScreenCastState> {
-    let token_path = restore_token_path(WLR_SCREENCAST_TOKEN_FILE);
-    let saved_token = token_path.as_ref().and_then(|p| load_restore_token(p));
+async fn connect_wlr_screencast(
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> Result<WlrScreenCastState> {
+    if is_shutdown(&shutdown_rx) {
+        bail!("Wayland wlroots session is shutting down");
+    }
 
-    match try_connect_wlr_screencast(saved_token.as_deref()).await {
+    let token_path = restore_token_path(WLR_SCREENCAST_TOKEN_FILE);
+    let saved_token = match token_path.clone() {
+        Some(p) => load_restore_token_async(p).await,
+        None => None,
+    };
+
+    match try_connect_wlr_screencast(saved_token.as_deref(), shutdown_rx.clone()).await {
         Ok(sc) => Ok(sc),
         Err(err) => {
-            if saved_token.is_some() && !is_portal_cancelled_error(&err) {
-                if let Some(ref path) = token_path {
-                    clear_restore_token(path);
+            if saved_token.is_some()
+                && !is_shutdown(&shutdown_rx)
+                && !is_portal_cancelled_error(&err)
+            {
+                if let Some(path) = token_path {
+                    clear_restore_token_async(path).await;
                 }
                 tracing::warn!(
                     error = %err,
                     "wlroots ScreenCast portal handshake with restore token failed; cleared stale token and retrying once"
                 );
-                return try_connect_wlr_screencast(None).await;
+                return try_connect_wlr_screencast(None, shutdown_rx).await;
             }
             Err(err)
         }
     }
 }
 
-async fn try_connect_wlr_screencast(saved_token: Option<&str>) -> Result<WlrScreenCastState> {
-    let conn = tokio::time::timeout(HANDSHAKE_TIMEOUT, ashpd::zbus::Connection::session())
-        .await
-        .context("timed out connecting to D-Bus session bus for ScreenCast")?
-        .context("failed to connect to D-Bus session bus for ScreenCast")?;
-
-    let sc = tokio::time::timeout(HANDSHAKE_TIMEOUT, Screencast::with_connection(conn))
-        .await
-        .context("timed out creating ScreenCast portal proxy")?
-        .context("failed to create ScreenCast portal proxy")?;
-
-    let session = tokio::time::timeout(HANDSHAKE_TIMEOUT, sc.create_session(Default::default()))
-        .await
-        .context("timed out calling ScreenCast.CreateSession")?
-        .context("ScreenCast.CreateSession failed")?;
-
-    let init_res: Result<(PipeWireSnapshotReceiver, PortalStreamInfo)> = async {
-        let select_sources_req = tokio::time::timeout(
-            HANDSHAKE_TIMEOUT,
-            sc.select_sources(
-                &session,
-                SelectSourcesOptions::default()
-                    .set_sources(SourceType::MONITOR)
-                    .set_multiple(false)
-                    .set_cursor_mode(CursorMode::EMBEDDED)
-                    .set_persist_mode(PersistMode::ExplicitlyRevoked)
-                    .set_restore_token(saved_token),
-            ),
-        )
-        .await
-        .context("timed out calling ScreenCast.SelectSources")?
-        .context("ScreenCast.SelectSources failed")?;
-        select_sources_req
-            .response()
-            .context("ScreenCast.SelectSources response failed")?;
-
-        let start_req = tokio::time::timeout(
-            DEFAULT_PORTAL_START_TIMEOUT,
-            sc.start(&session, None, Default::default()),
-        )
-        .await
-        .context("timed out waiting for ScreenCast.Start portal dialog")?
-        .context("ScreenCast.Start request failed")?;
-
-        let start_response = start_req
-            .response()
-            .context("ScreenCast.Start response failed")?;
-
-        if let Some(new_token) = start_response
-            .restore_token()
-            .filter(|t| !t.trim().is_empty())
-            && let Some(path) = restore_token_path(WLR_SCREENCAST_TOKEN_FILE)
-            && let Err(err) = save_restore_token(&path, new_token)
-        {
-            tracing::debug!(error = %err, "failed to persist wlroots ScreenCast restore token");
-        }
-
-        let first_stream = start_response
-            .streams()
-            .first()
-            .context("ScreenCast.Start did not return any streams")?;
-        let info = PortalStreamInfo {
-            node_id: first_stream.pipe_wire_node_id(),
-            logical_size: first_stream.size().and_then(|(w, h)| {
-                if w > 0 && h > 0 {
-                    Some((w as u32, h as u32))
-                } else {
-                    None
-                }
-            }),
-            position: first_stream.position(),
-            mapping_id: first_stream
-                .mapping_id()
-                .filter(|s| !s.is_empty())
-                .map(str::to_string),
-        };
-
-        let pw_fd: OwnedFd = tokio::time::timeout(
-            HANDSHAKE_TIMEOUT,
-            sc.open_pipe_wire_remote(&session, OpenPipeWireRemoteOptions::default()),
-        )
-        .await
-        .context("timed out calling ScreenCast.OpenPipeWireRemote")?
-        .context("ScreenCast.OpenPipeWireRemote failed")?;
-        let pw_receiver = PipeWireSnapshotReceiver::start(pw_fd, info.node_id)?;
-        Ok((pw_receiver, info))
+async fn try_connect_wlr_screencast(
+    saved_token: Option<&str>,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> Result<WlrScreenCastState> {
+    if is_shutdown(&shutdown_rx) {
+        bail!("Wayland wlroots session is shutting down");
     }
-    .await;
+
+    let mut pre_shutdown_rx = shutdown_rx.clone();
+    let (sc, session) = tokio::select! {
+        biased;
+        _ = wait_for_shutdown(&mut pre_shutdown_rx) => {
+            bail!("Wayland wlroots session is shutting down");
+        }
+        res = async {
+            let conn = tokio::time::timeout(HANDSHAKE_TIMEOUT, ashpd::zbus::Connection::session())
+                .await
+                .context("timed out connecting to D-Bus session bus for ScreenCast")?
+                .context("failed to connect to D-Bus session bus for ScreenCast")?;
+
+            let sc = tokio::time::timeout(HANDSHAKE_TIMEOUT, Screencast::with_connection(conn))
+                .await
+                .context("timed out creating ScreenCast portal proxy")?
+                .context("failed to create ScreenCast portal proxy")?;
+
+            let session =
+                tokio::time::timeout(HANDSHAKE_TIMEOUT, sc.create_session(Default::default()))
+                    .await
+                    .context("timed out calling ScreenCast.CreateSession")?
+                    .context("ScreenCast.CreateSession failed")?;
+
+            Ok::<_, anyhow::Error>((sc, session))
+        } => res?,
+    };
+
+    let init_res: Result<(PipeWireSnapshotReceiver, PortalStreamInfo)> = tokio::select! {
+        biased;
+        _ = wait_for_shutdown(&mut shutdown_rx) => {
+            Err(anyhow!("Wayland wlroots session is shutting down"))
+        }
+        res = async {
+            let select_sources_req = tokio::time::timeout(
+                HANDSHAKE_TIMEOUT,
+                sc.select_sources(
+                    &session,
+                    SelectSourcesOptions::default()
+                        .set_sources(SourceType::MONITOR)
+                        .set_multiple(false)
+                        .set_cursor_mode(CursorMode::EMBEDDED)
+                        .set_persist_mode(PersistMode::ExplicitlyRevoked)
+                        .set_restore_token(saved_token),
+                ),
+            )
+            .await
+            .context("timed out calling ScreenCast.SelectSources")?
+            .context("ScreenCast.SelectSources failed")?;
+            select_sources_req
+                .response()
+                .context("ScreenCast.SelectSources response failed")?;
+
+            let start_req = tokio::time::timeout(
+                DEFAULT_PORTAL_START_TIMEOUT,
+                sc.start(&session, None, Default::default()),
+            )
+            .await
+            .context("timed out waiting for ScreenCast.Start portal dialog")?
+            .context("ScreenCast.Start request failed")?;
+
+            let start_response = start_req
+                .response()
+                .context("ScreenCast.Start response failed")?;
+
+            if let Some(new_token) = start_response
+                .restore_token()
+                .filter(|t| !t.trim().is_empty())
+                && let Some(path) = restore_token_path(WLR_SCREENCAST_TOKEN_FILE)
+                && let Err(err) = save_restore_token_async(path, new_token.to_string()).await
+            {
+                tracing::debug!(error = %err, "failed to persist wlroots ScreenCast restore token");
+            }
+
+            let first_stream = start_response
+                .streams()
+                .first()
+                .context("ScreenCast.Start did not return any streams")?;
+            let info = PortalStreamInfo {
+                node_id: first_stream.pipe_wire_node_id(),
+                logical_size: first_stream.size().and_then(|(w, h)| {
+                    if w > 0 && h > 0 {
+                        Some((w as u32, h as u32))
+                    } else {
+                        None
+                    }
+                }),
+                position: first_stream.position(),
+                mapping_id: first_stream
+                    .mapping_id()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+            };
+
+            let pw_fd: OwnedFd = tokio::time::timeout(
+                HANDSHAKE_TIMEOUT,
+                sc.open_pipe_wire_remote(&session, OpenPipeWireRemoteOptions::default()),
+            )
+            .await
+            .context("timed out calling ScreenCast.OpenPipeWireRemote")?
+            .context("ScreenCast.OpenPipeWireRemote failed")?;
+            let pw_receiver = PipeWireSnapshotReceiver::start(pw_fd, info.node_id)?;
+            Ok((pw_receiver, info))
+        } => res,
+    };
 
     match init_res {
-        Ok((pw_receiver, stream_info)) => Ok(WlrScreenCastState {
-            session,
-            pw_receiver: Arc::new(pw_receiver),
-            stream_info,
-        }),
+        Ok((pw_receiver, stream_info)) => {
+            if is_shutdown(&shutdown_rx) {
+                pw_receiver.stop();
+                close_portal_session(&session).await;
+                bail!("Wayland wlroots session is shutting down");
+            }
+            Ok(WlrScreenCastState {
+                session,
+                pw_receiver: Arc::new(pw_receiver),
+                stream_info,
+            })
+        }
         Err(err) => {
             close_portal_session(&session).await;
             Err(err)

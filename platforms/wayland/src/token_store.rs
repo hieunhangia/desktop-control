@@ -7,17 +7,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 const APP_STATE_DIR: &str = "gehihi-wibu";
-const TOKEN_FILE_NAME: &str = "wayland_restore_token";
+const DEFAULT_TOKEN_FILE_NAME: &str = "wayland_restore_token";
 
-pub fn default_restore_token_path() -> Option<PathBuf> {
+pub(crate) fn restore_token_path(file_name: &str) -> Option<PathBuf> {
     if let Some(xdg_state) = env::var_os("XDG_STATE_HOME")
         && !xdg_state.is_empty()
     {
-        return Some(
-            PathBuf::from(xdg_state)
-                .join(APP_STATE_DIR)
-                .join(TOKEN_FILE_NAME),
-        );
+        return Some(PathBuf::from(xdg_state).join(APP_STATE_DIR).join(file_name));
     }
 
     env::var_os("HOME")
@@ -27,11 +23,15 @@ pub fn default_restore_token_path() -> Option<PathBuf> {
                 .join(".local")
                 .join("state")
                 .join(APP_STATE_DIR)
-                .join(TOKEN_FILE_NAME)
+                .join(file_name)
         })
 }
 
-pub fn load_restore_token(path: &Path) -> Option<String> {
+pub(crate) fn default_restore_token_path() -> Option<PathBuf> {
+    restore_token_path(DEFAULT_TOKEN_FILE_NAME)
+}
+
+fn load_restore_token(path: &Path) -> Option<String> {
     let raw = fs::read_to_string(path).ok()?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -41,7 +41,7 @@ pub fn load_restore_token(path: &Path) -> Option<String> {
     }
 }
 
-pub fn save_restore_token(path: &Path, token: &str) -> Result<()> {
+fn save_restore_token(path: &Path, token: &str) -> Result<()> {
     let trimmed = token.trim();
     if trimmed.is_empty() {
         return Ok(());
@@ -60,7 +60,7 @@ pub fn save_restore_token(path: &Path, token: &str) -> Result<()> {
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or(TOKEN_FILE_NAME);
+        .unwrap_or(DEFAULT_TOKEN_FILE_NAME);
     let tmp_path = parent.join(format!(".{file_name}.tmp.{}.{nonce}", std::process::id()));
 
     {
@@ -98,11 +98,32 @@ pub fn save_restore_token(path: &Path, token: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn clear_restore_token(path: &Path) {
+fn clear_restore_token(path: &Path) {
     if let Err(err) = fs::remove_file(path)
         && err.kind() != ErrorKind::NotFound
     {
         tracing::warn!(path = %path.display(), error = %err, "failed to clear Wayland restore token");
+    }
+}
+
+pub(crate) async fn load_restore_token_async(path: PathBuf) -> Option<String> {
+    tokio::task::spawn_blocking(move || load_restore_token(&path))
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "restore token load task panicked");
+            None
+        })
+}
+
+pub(crate) async fn save_restore_token_async(path: PathBuf, token: String) -> Result<()> {
+    tokio::task::spawn_blocking(move || save_restore_token(&path, &token))
+        .await
+        .context("restore token save task panicked")?
+}
+
+pub(crate) async fn clear_restore_token_async(path: PathBuf) {
+    if let Err(err) = tokio::task::spawn_blocking(move || clear_restore_token(&path)).await {
+        tracing::warn!(error = %err, "restore token clear task panicked");
     }
 }
 

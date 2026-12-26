@@ -21,7 +21,10 @@ use futures_util::{Stream as FuturesStream, StreamExt};
 use tokio::runtime::Builder;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 
-use platform_desktop_common::token_store::{clear_restore_token, load_restore_token, save_restore_token};
+use crate::token_store::{
+    clear_restore_token_async, load_restore_token_async, restore_token_path,
+    save_restore_token_async,
+};
 use crate::eis::{EisClient, PortalStreamInfo};
 use crate::wlr::{
     WaylandBackendKind, WaylandWlrSession, probe_wayland_protocols, select_wayland_backend,
@@ -53,7 +56,7 @@ pub(crate) const MAX_CLIPBOARD_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const DEFAULT_CLIPBOARD_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const DEFAULT_PORTAL_START_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-const SESSION_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const SESSION_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const TRANSFER_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const SELECTION_WRITE_DONE_TIMEOUT: Duration = Duration::from_secs(2);
 const KEY_HOLD_DELAY: Duration = Duration::from_millis(10);
@@ -65,7 +68,6 @@ const DOUBLE_CLICK_GAP: Duration = Duration::from_millis(50);
 const DRAG_STEP_DELAY: Duration = Duration::from_millis(15);
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(3);
 
-const APP_STATE_DIR: &str = "gehihi-wibu";
 const CONTROL_TOKEN_FILE_NAME: &str = "wayland_control_restore_token";
 
 fn is_wayland_env(xdg_session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
@@ -80,28 +82,6 @@ pub fn is_native_wayland() -> bool {
     let xdg = env::var("XDG_SESSION_TYPE").ok();
     let wayland_display = env::var("WAYLAND_DISPLAY").ok();
     is_wayland_env(xdg.as_deref(), wayland_display.as_deref())
-}
-
-pub(crate) fn restore_token_path(file_name: &str) -> Option<PathBuf> {
-    if let Some(xdg_state) = env::var_os("XDG_STATE_HOME")
-        && !xdg_state.is_empty()
-    {
-        return Some(
-            PathBuf::from(xdg_state)
-                .join(APP_STATE_DIR)
-                .join(file_name),
-        );
-    }
-
-    env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(|home| {
-            PathBuf::from(home)
-                .join(".local")
-                .join("state")
-                .join(APP_STATE_DIR)
-                .join(file_name)
-        })
 }
 
 fn control_restore_token_path() -> Option<PathBuf> {
@@ -314,7 +294,10 @@ async fn run_portal_worker(
 ) {
     let token_path = control_restore_token_path();
 
-    let saved_token = token_path.as_ref().and_then(|p| load_restore_token(p));
+    let saved_token = match token_path.clone() {
+        Some(p) => load_restore_token_async(p).await,
+        None => None,
+    };
     let retry_cmd_rx = match try_connect_and_run_portal(
         saved_token.as_deref(),
         &ready_tx,
@@ -326,8 +309,8 @@ async fn run_portal_worker(
         Ok(()) => return,
         Err((err, cmd_rx)) => {
             if saved_token.is_some() && !is_portal_cancelled_error(&err) {
-                if let Some(ref path) = token_path {
-                    clear_restore_token(path);
+                if let Some(path) = token_path.clone() {
+                    clear_restore_token_async(path).await;
                 }
                 tracing::warn!(
                     error = %err,
@@ -607,7 +590,7 @@ async fn try_connect_and_run_portal(
         let token_path = control_restore_token_path();
 
         if let Some(path) = token_path
-            && let Err(err) = save_restore_token(&path, new_token)
+            && let Err(err) = save_restore_token_async(path, new_token.to_string()).await
         {
             tracing::debug!(error = %err, "failed to persist Wayland restore token");
         }

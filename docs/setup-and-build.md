@@ -66,7 +66,7 @@ cargo build --release --locked
 ```
 
 - File đầu ra: `target/release/gehihi-wibu`
-- **Cách chạy:** Đặt file `.env` cùng thư mục (hoặc tại thư mục làm việc hiện tại) rồi chạy:
+- **Cách chạy:** `dotenvy::dotenv()` tìm tệp `.env` từ thư mục làm việc hiện tại và các thư mục cha (không tự động tìm theo thư mục chứa tệp thực thi), nên hãy chạy từ thư mục chứa `.env`:
   ```bash
   ./gehihi-wibu
   ```
@@ -86,7 +86,7 @@ Tạo ra 1 file `.exe` duy nhất liên kết tĩnh CRT (không cần cài VC++ 
    RUSTFLAGS="-C target-feature=+crt-static" cargo xwin build --release --locked --target x86_64-pc-windows-msvc
    ```
 3. **File đầu ra:** `target/x86_64-pc-windows-msvc/release/gehihi-wibu.exe`
-   - Chỉ cần copy đúng file `.exe` này kèm file `.env` đặt cùng thư mục trên máy Windows là mở chạy ngay, không hiện cửa sổ đen console.
+   - Copy file `.exe` này kèm file `.env` rồi khởi chạy từ thư mục chứa `.env` (hoặc đặt `.env` ở thư mục cha — `dotenvy::dotenv()` tìm theo thư mục làm việc hiện tại và các thư mục cha, không theo thư mục chứa file thực thi), không hiện cửa sổ đen console.
 
 ---
 
@@ -113,5 +113,5 @@ bash scripts/build-android-apk.sh --skip-checks
 
 - **File đầu ra:**
   - Debug: `apps/android/app/build/outputs/apk/debug/app-debug.apk` (tự ký debug, cài trực tiếp qua `adb install -r`)
-  - Release: `apps/android/app/build/outputs/apk/release/app-release-unsigned.apk` (cần ký bằng `apksigner` hoặc cấu hình `signingConfigs` trước khi cài lên máy thật)
+  - Release: `apps/android/app/build/outputs/apk/release/app-release.apk` — hiện tại `assembleRelease` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload tiện lợi qua `adb install`; cần cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
 - Xem hướng dẫn chi tiết về kiến trúc **UniFFI 0.32**, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).

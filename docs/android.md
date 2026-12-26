@@ -40,7 +40,7 @@ bash scripts/build-android-apk.sh --skip-checks
 
 Đầu ra APK:
 - **Debug:** `apps/android/app/build/outputs/apk/debug/app-debug.apk` (tự ký debug, có thể cài thẳng bằng `adb`).
-- **Release:** `apps/android/app/build/outputs/apk/release/app-release-unsigned.apk` (cần ký bằng `apksigner` hoặc cấu hình `signingConfigs` trong Gradle trước khi cài lên thiết bị thật).
+- **Release:** `apps/android/app/build/outputs/apk/release/app-release.apk` — hiện tại `assembleRelease` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và được xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`; bắt buộc phải cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
 
 Script tự động:
 1. Chạy `cargo clippy -p android-bridge --all-targets -- -D warnings` và `cargo test -p android-bridge`.

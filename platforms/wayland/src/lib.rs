@@ -17,6 +17,8 @@ mod screen;
 #[cfg(target_os = "linux")]
 mod system;
 #[cfg(target_os = "linux")]
+pub(crate) mod token_store;
+#[cfg(target_os = "linux")]
 mod wlr;
 
 #[cfg(target_os = "linux")]

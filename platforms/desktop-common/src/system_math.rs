@@ -1,8 +1,5 @@
 //! Pure parsing and scaling math shared by desktop system controls.
 
-//! OS-independent system controls (brightness, volume, mute, media, battery/status).
-
-
 /// Convert a normalized `0.0..=1.0` audio scalar to a rounded `0..=100` percentage.
 pub fn scalar_to_percent(scalar: f32) -> Option<u8> {
     if !scalar.is_finite() || scalar < 0.0 {

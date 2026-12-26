@@ -39,6 +39,21 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+GRADLE_FILE="${REPO_ROOT}/apps/android/app/build.gradle.kts"
+read_gradle_prop() {
+    local prop="$1"
+    local val
+    val="$(sed -nE "s/^[[:space:]]*${prop}[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "${GRADLE_FILE}" | head -n 1)"
+    if [[ -z "${val}" ]]; then
+        echo "Error: failed to read ${prop} from ${GRADLE_FILE}" >&2
+        exit 1
+    fi
+    echo "${val}"
+}
+
+NDK_VERSION="$(read_gradle_prop ndkVersion)"
+BUILD_TOOLS_VERSION="$(read_gradle_prop buildToolsVersion)"
+
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 if [[ ! -d "${ANDROID_HOME}" ]]; then
     echo "Error: ANDROID_HOME directory not found: ${ANDROID_HOME}" >&2
@@ -78,7 +93,6 @@ fi
 if [[ "${RELEASE}" -eq 1 ]]; then
     GRADLE_TASK="assembleRelease"
     APK_REL_DIR="apps/android/app/build/outputs/apk/release"
-    rm -f "${REPO_ROOT}/${APK_REL_DIR}/app-release-unsigned.apk"
 else
     GRADLE_TASK="assembleDebug"
     APK_REL_DIR="apps/android/app/build/outputs/apk/debug"
@@ -114,7 +128,7 @@ echo "APK built successfully (${APK_SIZE}):"
 echo "  ${APK_PATH}"
 
 # Verify 16KB ELF LOAD alignment on every native library inside the APK (including libjnidispatch.so).
-NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_HOME}/ndk/30.0.16248370}"
+NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_HOME}/ndk/${NDK_VERSION}}"
 READELF_BIN=""
 for candidate in "${NDK_DIR}"/toolchains/llvm/prebuilt/*/bin/llvm-readelf; do
     if [[ -x "${candidate}" ]]; then
@@ -159,8 +173,8 @@ fi
 
 # Verify APK signature with apksigner (required for direct adb install).
 APKSIGNER_BIN=""
-if [[ -x "${ANDROID_HOME}/build-tools/37.0.0/apksigner" ]]; then
-    APKSIGNER_BIN="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
+if [[ -x "${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}/apksigner" ]]; then
+    APKSIGNER_BIN="${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}/apksigner"
 else
     APKSIGNER_BIN="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner -type f -executable 2>/dev/null | sort -V | tail -n 1 || true)"
 fi

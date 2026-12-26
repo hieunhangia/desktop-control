@@ -35,7 +35,19 @@ if ! command -v cargo-ndk >/dev/null 2>&1; then
     exit 1
 fi
 
-NDK_VERSION="30.0.16248370"
+GRADLE_FILE="${REPO_ROOT}/apps/android/app/build.gradle.kts"
+read_gradle_prop() {
+    local prop="$1"
+    local val
+    val="$(sed -nE "s/^[[:space:]]*${prop}[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "${GRADLE_FILE}" | head -n 1)"
+    if [[ -z "${val}" ]]; then
+        echo "Error: failed to read ${prop} from ${GRADLE_FILE}" >&2
+        exit 1
+    fi
+    echo "${val}"
+}
+
+NDK_VERSION="$(read_gradle_prop ndkVersion)"
 if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
     if [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/ndk/${NDK_VERSION}" ]]; then
         export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
@@ -125,8 +137,8 @@ verify_16kb_alignment() {
 TARGET_ARGS=(-t arm64-v8a)
 BUILT_ABIS=(arm64-v8a)
 ensure_page_size_rustflags CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS
-ensure_page_size_rustflags CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS
 if [[ "${ALL_ABIS}" -eq 1 ]]; then
+    ensure_page_size_rustflags CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS
     TARGET_ARGS+=(-t x86_64)
     BUILT_ABIS+=(x86_64)
 fi

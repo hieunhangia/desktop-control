@@ -45,7 +45,7 @@ Tổng hợp toàn bộ biến môi trường được hỗ trợ trong `apps/ge
 | `GEHIHI_VOICE_PITCH_SEMITONES` | Không | `0.0` | Dịch cao độ giọng theo nửa cung (`-12.0` .. `12.0`), không làm thay đổi tốc độ nói. |
 | `GEHIHI_VOICE_FORMANT_BRIGHTNESS` | Không | `0.0` | Tăng/giảm độ sáng và độ trong trẻo của giọng (`-1.0` .. `1.0`). |
 | `GEHIHI_VOICE_CHEST_CUT_DB` | Không | `0.0` | Cắt/tăng dải trầm giọng ngực ở ~180 Hz theo dB (`-12.0` .. `6.0`). |
-| `RUST_LOG` | Không | `info` + `debug` cho các crate/target nội bộ của workspace (`DEFAULT_LOG_FILTER` trong `apps/gehihi-wibu/src/main.rs`) | Bộ lọc mức log cho `tracing-subscriber`. |
+| `RUST_LOG` | Không | Debug: `info` + `debug` cho `gehihi_wibu`, `agent_tools`, `avatar_core`, `avatar_wgpu`, `gemini_live`, `live_session`, `platform_desktop_common`, `platform_wayland`, `platform_windows`, `session_runtime`, `tavily_client`, `vlm_client`, `voice_audio`; Release: `info` (`DEFAULT_LOG_FILTER` trong `apps/gehihi-wibu/src/main.rs`) | Bộ lọc mức log cho `tracing-subscriber`. |
 
 ## Biến đổi giọng nói Anime thời gian thực (Voice FX)
 

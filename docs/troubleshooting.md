@@ -12,8 +12,8 @@
   - Trên **GNOME Wayland hoặc Windows**, ứng dụng tự động dùng cửa sổ `winit` chuẩn luôn nổi (`AlwaysOnTop`).
 - **Tối ưu GPU / hiệu năng hiển thị 3D VRM:**
   - Trên máy có GPU yếu hoặc laptop dùng iGPU muốn giảm tải render, đặt `GEHIHI_VRM_SSAA=1` trong `.env` (hoặc chọn `GEHIHI_GPU_MODE=discrete` / `integrated` để ép loại GPU sử dụng).
-- **Lỗi thiếu `idle.vrma` hoặc nạp hoạt ảnh `.vrma` trên model 3D VRM:**
-  - Nếu mở ứng dụng với model `.vrm` và nhận thông báo lỗi thiếu `idle.vrma`, hãy đặt tối thiểu 1 file `idle.vrma` chuẩn VRM Animation 1.0 vào `<avatar_dir>/animations/` (mặc định `avatars/animations/`) rồi mở lại ứng dụng.
+- **Lỗi thiếu `idle.vrma` hoặc nạp hoạt ảnh `.vrma` trên model 3D VRM / PMX:**
+  - Nếu mở ứng dụng với model `.vrm` hoặc model PMX (thư mục hoặc gói `.zip`) và nhận thông báo lỗi thiếu `idle.vrma`, hãy đặt tối thiểu 1 file `idle.vrma` chuẩn VRM Animation 1.0 vào `<avatar_dir>/animations/` (mặc định `avatars/animations/`) rồi mở lại ứng dụng.
   - Nếu tay nhân vật bị chạm nhẹ vào váy xòe hoặc tay áo rộng khi phát clip `.vrma`, hãy tăng dần `GEHIHI_VRM_ARM_CLEARANCE` (ví dụ `5` .. `12` độ) trong `.env`.
   - Khi mới thêm hoặc đổi tên file `.vrma` trong `avatars/animations/`, cần khởi động lại ứng dụng để cả bộ render và tool `set_avatar_state` của AI nhận danh sách clip mới.
 - **Focus bàn phím và dừng khẩn tool:**
@@ -23,4 +23,4 @@
   - **Không bật được `AccessibilityService` trên Android 13+ (APK sideload):** Mở *Thông tin ứng dụng* → menu góc trên → chọn **Cho phép cài đặt bị hạn chế (Allow restricted settings)** trước khi quay lại bật Dịch vụ trợ năng.
   - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge.so`, `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
   - **Lỗi VLM API fallback (`click_screen` / `drag_screen`):** Khi dùng fallback trực quan, Android gọi cùng luồng HTTP VLM API tương thích OpenAI như Desktop (`crates/vlm-client`). Hãy kiểm tra `Profile` (`lfm3-vl` hoặc `holo3.1`), `Base URL` hợp lệ (`http://` hoặc `https://`), tùy chọn `Model`, `API Key` và `Timeout ms` (> 0) trong Cài đặt Android, hoặc chọn `off` nếu chỉ muốn dùng UI tree của `AccessibilityService`.
-  - **Không cài được APK Release:** Bản `app-release-unsigned.apk` chưa được ký số nên `adb install` sẽ từ chối. Hãy dùng APK Debug (`app-debug.apk`) để cài sideload nhanh, hoặc ký APK Release bằng `apksigner` / cấu hình `signingConfigs` trong Gradle trước khi cài.
+  - **Ký số APK Release:** Hiện tại `assembleRelease` / `bash scripts/build-android-apk.sh --release` mặc định ký `app-release.apk` bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`. Trước khi phân phối công khai lên store, hãy cấu hình release keystore riêng trong `signingConfigs` của Gradle.

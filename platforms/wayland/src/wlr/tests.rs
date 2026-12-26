@@ -333,3 +333,58 @@
         // Dropping a dead session inside an active Tokio runtime must not panic.
         drop(session);
     }
+
+    #[tokio::test]
+    async fn shutdown_cancels_wait_and_releases_screencast_mutex_without_deadlock() {
+        // Already-sent shutdown returns immediately.
+        let (tx_pre, mut rx_pre) = tokio::sync::watch::channel(false);
+        let _ = tx_pre.send(true);
+        tokio::time::timeout(Duration::from_millis(200), wait_for_shutdown(&mut rx_pre))
+            .await
+            .expect("pre-signaled shutdown must return immediately");
+
+        // Dropped sender also returns immediately.
+        let (tx_drop, mut rx_drop) = tokio::sync::watch::channel(false);
+        drop(tx_drop);
+        tokio::time::timeout(Duration::from_millis(200), wait_for_shutdown(&mut rx_drop))
+            .await
+            .expect("dropped shutdown sender must return immediately");
+
+        // In-flight screencast wait holding the mutex is cancelled promptly on shutdown_tx.send(true).
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let slot: Arc<tokio::sync::Mutex<Option<WlrScreenCastState>>> =
+            Arc::new(tokio::sync::Mutex::new(None));
+        let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
+
+        // Pre-signaled shutdown causes acquire_screencast_receiver to bail before touching D-Bus.
+        let res = acquire_screencast_receiver(&slot, &cmd_tx, rx_pre).await;
+        assert!(res.is_err());
+
+        let slot_task = Arc::clone(&slot);
+        let mut rx_task = shutdown_rx.clone();
+        let task = tokio::spawn(async move {
+            let _guard = slot_task.lock().await;
+            let cancelled = tokio::select! {
+                biased;
+                _ = wait_for_shutdown(&mut rx_task) => true,
+                _ = std::future::pending::<()>() => false,
+            };
+            cancelled
+        });
+
+        // Give the spawned task a moment to acquire the mutex and enter select!.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let _ = shutdown_tx.send(true);
+
+        let cancelled = tokio::time::timeout(Duration::from_millis(500), task)
+            .await
+            .expect("shutdown must cancel in-flight wait promptly")
+            .expect("spawned task must not panic");
+        assert!(cancelled);
+
+        // Mutex must be immediately acquirable after cancellation (no deadlock).
+        let guard = tokio::time::timeout(Duration::from_millis(200), slot.lock())
+            .await
+            .expect("mutex must not deadlock after shutdown cancellation");
+        assert!(guard.is_none());
+    }

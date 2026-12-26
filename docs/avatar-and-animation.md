@@ -56,6 +56,6 @@
 
 ## Tối ưu Hiệu năng CPU / GPU
 
-- Đánh giá khung xương 1-pass không cấp phát heap trong vòng lặp 60 Hz (`AvatarPoseEngine` / `VrmPoseEngine`).
+- Đánh giá khung xương 1-pass không cấp phát heap trong vòng lặp 60 Hz (`AvatarPoseEngine`).
 - Nén **`SparseMorphTarget`** chỉ tính toán và upload đúng dải đỉnh biến dạng bị bẩn (per-span dirty upload) của từng primitive thay đổi.
 - Cache camera uniforms trên GPU, dùng **SSAA thích ứng (`GEHIHI_VRM_SSAA=1|2`)** kết hợp **4× MSAA** và khử các lần chuyển trạng thái pipeline/material thừa trên `wgpu`.

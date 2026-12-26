@@ -6,5 +6,4 @@ pub mod keys;
 pub mod screen;
 pub mod screen_frame;
 pub mod system_math;
-pub mod token_store;
 pub mod typing;

@@ -24,8 +24,9 @@ use crate::pipewire_common::{
     StreamVideoFormat, build_buffers_param_pod, build_enum_format_pod, extract_raw_frame,
     parse_raw_video_format,
 };
-use platform_desktop_common::token_store::{
-    clear_restore_token, default_restore_token_path, load_restore_token, save_restore_token,
+use crate::token_store::{
+    clear_restore_token_async, default_restore_token_path, load_restore_token_async,
+    save_restore_token_async,
 };
 use platform_desktop_common::screen::{
     ScreenCaptureConfig, ScreenEvent, encode_and_emit_frame, format_screen_error_vietnamese,
@@ -329,7 +330,10 @@ struct PortalNegotiation {
 async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiation> {
     tracing::debug!("negotiate_portal: start");
     let token_path = default_restore_token_path();
-    let saved_token = token_path.as_deref().and_then(load_restore_token);
+    let saved_token = match token_path.clone() {
+        Some(p) => load_restore_token_async(p).await,
+        None => None,
+    };
 
     let connection = tokio::time::timeout(
         PORTAL_RPC_TIMEOUT,
@@ -370,8 +374,8 @@ async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiatio
 
     match try_portal_handshake(&proxy, saved_token.as_deref(), cursor_mode).await {
         Ok((session, node_id, fd, new_token)) => {
-            if let (Some(path), Some(token)) = (token_path.as_deref(), new_token.as_deref())
-                && let Err(err) = save_restore_token(path, token)
+            if let (Some(path), Some(token)) = (token_path.clone(), new_token.as_ref())
+                && let Err(err) = save_restore_token_async(path, token.clone()).await
             {
                 tracing::warn!(error = %err, "failed to persist Wayland restore token");
             }
@@ -393,14 +397,14 @@ async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiatio
                     error = %err,
                     "Wayland screencast handshake with restore token failed; clearing token and retrying once"
                 );
-                if let Some(path) = token_path.as_deref() {
-                    clear_restore_token(path);
+                if let Some(path) = token_path.clone() {
+                    clear_restore_token_async(path).await;
                 }
 
                 let (session, node_id, fd, new_token) =
                     try_portal_handshake(&proxy, None, cursor_mode).await?;
-                if let (Some(path), Some(token)) = (token_path.as_deref(), new_token.as_deref())
-                    && let Err(save_err) = save_restore_token(path, token)
+                if let (Some(path), Some(token)) = (token_path, new_token)
+                    && let Err(save_err) = save_restore_token_async(path, token).await
                 {
                     tracing::warn!(error = %save_err, "failed to persist new Wayland restore token");
                 }
