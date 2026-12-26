@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use bytes::Bytes;
@@ -22,6 +22,9 @@ use crate::prompt::{
 };
 use crate::state::{GoAwayDecision, ServerActivity, SessionState, ToolRunId};
 use crate::tool::{ToolObservation, ToolRegistry, ToolVisualFrame};
+use crate::video_gate::{
+    DEFAULT_PROACTIVE_MIN_INTERVAL, NormalizedRect, PeriodicVideoDecision, ProactiveVideoGate,
+};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -29,12 +32,31 @@ const RECONNECT_CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
 const CMD_CHANNEL_CAPACITY: usize = 64;
 const EVENT_CHANNEL_CAPACITY: usize = 128;
 pub const MAX_VIDEO_FRAME_BYTES: usize = 1024 * 1024;
-const PERIODIC_VIDEO_MIN_INTERVAL: Duration = Duration::from_millis(1000);
+pub const GREETING_GATE_TIMEOUT: Duration = Duration::from_secs(12);
+pub const POST_RESPONSE_VIDEO_COOLDOWN: Duration = Duration::from_millis(2000);
+const SPEECH_FLUSH_RMS_THRESHOLD: f32 = 0.02;
 const RECONNECT_BACKOFFS: [Duration; 3] = [
     Duration::from_millis(200),
     Duration::from_millis(600),
     Duration::from_millis(1500),
 ];
+
+#[derive(Debug, Clone, Copy)]
+struct SessionTimings {
+    greeting_gate_timeout: Duration,
+    post_response_video_cooldown: Duration,
+    proactive_video_min_interval: Duration,
+}
+
+impl Default for SessionTimings {
+    fn default() -> Self {
+        Self {
+            greeting_gate_timeout: GREETING_GATE_TIMEOUT,
+            post_response_video_cooldown: POST_RESPONSE_VIDEO_COOLDOWN,
+            proactive_video_min_interval: DEFAULT_PROACTIVE_MIN_INTERVAL,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct StartSessionOptions {
@@ -72,13 +94,17 @@ impl Default for StartSessionOptions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SessionCommand {
     AudioPcm(Bytes),
     VideoFrame {
         mime_type: &'static str,
         data: Bytes,
     },
+    PlaybackState {
+        playing: bool,
+    },
+    VideoExclusionRect(Option<NormalizedRect>),
     AudioStreamEnd,
     Text(String),
     ScreenState {
@@ -134,6 +160,20 @@ impl SessionHandle {
     pub fn try_send_video_frame(&self, mime_type: &'static str, data: Bytes) -> bool {
         self.cmd_tx
             .try_send(SessionCommand::VideoFrame { mime_type, data })
+            .is_ok()
+    }
+
+    /// Non-blocking speaker playback state notification for proactive video gating.
+    pub fn try_send_playback_state(&self, playing: bool) -> bool {
+        self.cmd_tx
+            .try_send(SessionCommand::PlaybackState { playing })
+            .is_ok()
+    }
+
+    /// Non-blocking overlay exclusion rect update for proactive video filtering.
+    pub fn try_send_video_exclusion_rect(&self, rect: Option<NormalizedRect>) -> bool {
+        self.cmd_tx
+            .try_send(SessionCommand::VideoExclusionRect(rect))
             .is_ok()
     }
 
@@ -200,6 +240,15 @@ pub fn spawn_session(
     tools: Arc<ToolRegistry>,
     opts: StartSessionOptions,
 ) -> (SessionHandle, mpsc::Receiver<SessionEvent>, JoinHandle<()>) {
+    spawn_session_with_timings(session_cfg, tools, opts, SessionTimings::default())
+}
+
+fn spawn_session_with_timings(
+    session_cfg: GeminiSessionConfig,
+    tools: Arc<ToolRegistry>,
+    opts: StartSessionOptions,
+    timings: SessionTimings,
+) -> (SessionHandle, mpsc::Receiver<SessionEvent>, JoinHandle<()>) {
     let (cmd_tx, cmd_rx) = mpsc::channel(CMD_CHANNEL_CAPACITY);
     let (event_tx, event_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -212,6 +261,7 @@ pub fn spawn_session(
         session_cfg,
         tools,
         opts,
+        timings,
         cmd_rx,
         event_tx,
         shutdown_rx,
@@ -403,21 +453,48 @@ fn annotate_verification_frame_sent(response: &mut serde_json::Value, sent: bool
     }
 }
 
+fn pcm16_le_rms(pcm_bytes: &[u8]) -> f32 {
+    let sample_count = pcm_bytes.len() / 2;
+    if sample_count == 0 {
+        return 0.0;
+    }
+    let mut sum_sq = 0.0f64;
+    for &pair in pcm_bytes.as_chunks::<2>().0 {
+        let sample = i16::from_le_bytes(pair) as f64 / 32768.0;
+        sum_sq += sample * sample;
+    }
+    (sum_sq / sample_count as f64).sqrt() as f32
+}
+
+fn maybe_expire_greeting_gate(
+    session_state: &mut SessionState,
+    greeting_sent_at: &mut Option<Instant>,
+    timeout: Duration,
+) {
+    if session_state.is_awaiting_greeting()
+        && greeting_sent_at.is_some_and(|t| t.elapsed() >= timeout)
+    {
+        tracing::debug!("Greeting gate timed out; resuming normal audio/proactive video flow");
+        session_state.clear_awaiting_greeting();
+        *greeting_sent_at = None;
+    }
+}
+
 async fn send_post_action_frame_if_allowed(
     tx: &mut GeminiSender,
     screen_active: bool,
     frame: Option<ToolVisualFrame>,
-) -> Result<bool> {
+) -> Result<Option<(&'static str, Bytes)>> {
     if !screen_active {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(frame) = frame else {
-        return Ok(false);
+        return Ok(None);
     };
     match validate_video_frame_bytes(frame.mime_type, &frame.data) {
         Ok(norm_mime) => {
             send_with_timeout(tx.send_video_frame(norm_mime, &frame.data)).await?;
-            Ok(true)
+            Ok(Some((norm_mime, frame.data)))
         }
         Err(reason) => {
             tracing::debug!(
@@ -425,7 +502,7 @@ async fn send_post_action_frame_if_allowed(
                 size = frame.data.len(),
                 "Skipping invalid post-action video frame"
             );
-            Ok(false)
+            Ok(None)
         }
     }
 }
@@ -447,6 +524,7 @@ async fn run_session(
     session_cfg: GeminiSessionConfig,
     tools: Arc<ToolRegistry>,
     opts: StartSessionOptions,
+    timings: SessionTimings,
     mut cmd_rx: mpsc::Receiver<SessionCommand>,
     event_tx: mpsc::Sender<SessionEvent>,
     mut shutdown_rx: watch::Receiver<bool>,
@@ -459,6 +537,7 @@ async fn run_session(
         session_cfg,
         &tools,
         &opts,
+        timings,
         &mut cmd_rx,
         &event_tx,
         &mut shutdown_rx,
@@ -510,6 +589,7 @@ async fn run_session_inner(
     mut session_cfg: GeminiSessionConfig,
     tools: &Arc<ToolRegistry>,
     opts: &StartSessionOptions,
+    timings: SessionTimings,
     cmd_rx: &mut mpsc::Receiver<SessionCommand>,
     event_tx: &mpsc::Sender<SessionEvent>,
     shutdown_rx: &mut watch::Receiver<bool>,
@@ -538,6 +618,8 @@ async fn run_session_inner(
     );
 
     let mut latest_screen_active = opts.initial_screen_active;
+    let mut initial_exclusion_rect: Option<NormalizedRect> = None;
+    let mut initial_playback_active = false;
     let (mut tx, mut gemini_rx) = {
         let connect_fut = client::connect_session(&session_cfg);
         tokio::pin!(connect_fut);
@@ -553,6 +635,12 @@ async fn run_session_inner(
                         None | Some(SessionCommand::Stop) => return,
                         Some(SessionCommand::ScreenState { active }) => {
                             latest_screen_active = active;
+                        }
+                        Some(SessionCommand::VideoExclusionRect(rect)) => {
+                            initial_exclusion_rect = rect;
+                        }
+                        Some(SessionCommand::PlaybackState { playing }) => {
+                            initial_playback_active = playing;
                         }
                         Some(_) => {}
                     }
@@ -597,6 +685,8 @@ async fn run_session_inner(
         session_cfg.enable_session_resumption,
         latest_screen_active,
     );
+    session_state.set_playback_active(initial_playback_active);
+    let mut greeting_sent_at: Option<Instant> = None;
 
     if opts.greet_on_connect
         && let Some(tx) = active_tx.as_mut()
@@ -618,6 +708,8 @@ async fn run_session_inner(
             .await;
             return;
         }
+        session_state.on_greeting_sent();
+        greeting_sent_at = Some(Instant::now());
     }
 
     if !emit_event(
@@ -637,7 +729,9 @@ async fn run_session_inner(
     let mut session_guard = SessionGuard::new(opts.guard_config);
     let mut active_tool_meta: HashMap<ToolRunId, ActiveToolMeta> = HashMap::new();
     let mut next_silent_run_id: u64 = 1;
-    let mut last_video_sent_at: Option<tokio::time::Instant> = None;
+    let mut last_activity_ended_at: Option<Instant> = None;
+    let mut video_gate = ProactiveVideoGate::with_min_interval(timings.proactive_video_min_interval);
+    video_gate.set_exclusion_rect(initial_exclusion_rect);
 
     loop {
         let step = tokio::select! {
@@ -661,6 +755,8 @@ async fn run_session_inner(
                             silent_tool_handles,
                             &mut next_silent_run_id,
                             &mut active_tool_meta,
+                            &mut greeting_sent_at,
+                            &mut last_activity_ended_at,
                             &tool_done_tx,
                             event_tx,
                         )
@@ -714,10 +810,15 @@ async fn run_session_inner(
                                 )
                                 .await
                                 {
-                                    Ok(sent) => {
-                                        if sent {
-                                            last_video_sent_at = Some(tokio::time::Instant::now());
-                                        }
+                                    Ok(sent_frame) => {
+                                        let sent = if let Some((norm_mime, frame_bytes)) = sent_frame {
+                                            let now = Instant::now();
+                                            video_gate.record_sent_frame(norm_mime, frame_bytes, now);
+                                            last_activity_ended_at = Some(now);
+                                            true
+                                        } else {
+                                            false
+                                        };
                                         annotate_verification_frame_sent(
                                             &mut msg.payload.response,
                                             sent,
@@ -735,6 +836,7 @@ async fn run_session_inner(
                                 Ok(()) => {
                                     session_state.on_tool_response_sent(followup);
                                     if is_busy {
+                                        last_activity_ended_at = Some(Instant::now());
                                         if let Some(message) = msg.error_notice
                                             && !emit_event(
                                                 event_tx,
@@ -792,13 +894,16 @@ async fn run_session_inner(
                     tools,
                     &mut session_cfg,
                     opts.prompt_profile.as_ref(),
+                    timings,
                     &mut session_state,
                     &mut session_guard,
                     active_tx,
                     tool_handles,
                     silent_tool_handles,
                     &mut active_tool_meta,
-                    &mut last_video_sent_at,
+                    &mut video_gate,
+                    &mut greeting_sent_at,
+                    &mut last_activity_ended_at,
                     event_tx,
                 )
                 .await
@@ -831,6 +936,7 @@ async fn run_session_inner(
                     &mut session_cfg,
                     opts.prompt_profile.as_ref(),
                     &mut session_state,
+                    &mut video_gate,
                     active_tx,
                     tool_handles,
                     silent_tool_handles,
@@ -844,7 +950,9 @@ async fn run_session_inner(
                     ReconnectOutcome::Reconnected((new_tx, new_rx)) => {
                         *active_tx = Some(new_tx);
                         gemini_rx = new_rx;
-                        last_video_sent_at = None;
+                        video_gate.reset();
+                        greeting_sent_at = None;
+                        last_activity_ended_at = None;
                     }
                     ReconnectOutcome::Aborted => break,
                 }
@@ -859,13 +967,16 @@ async fn handle_command(
     tools: &Arc<ToolRegistry>,
     session_cfg: &mut GeminiSessionConfig,
     prompt_profile: Option<&PlatformPromptProfile>,
+    timings: SessionTimings,
     session_state: &mut SessionState,
     session_guard: &mut SessionGuard,
     active_tx: &mut Option<GeminiSender>,
     tool_handles: &mut HashMap<ToolRunId, JoinHandle<()>>,
     silent_tool_handles: &mut HashMap<u64, (Option<String>, JoinHandle<()>)>,
     active_tool_meta: &mut HashMap<ToolRunId, ActiveToolMeta>,
-    last_video_sent_at: &mut Option<tokio::time::Instant>,
+    video_gate: &mut ProactiveVideoGate,
+    greeting_sent_at: &mut Option<Instant>,
+    last_activity_ended_at: &mut Option<Instant>,
     event_tx: &mpsc::Sender<SessionEvent>,
 ) -> LoopStep {
     let Some(cmd) = cmd else {
@@ -882,48 +993,120 @@ async fn handle_command(
             return LoopStep::Break;
         }
         SessionCommand::AudioPcm(pcm) => {
-            if pcm.is_empty() {
+            maybe_expire_greeting_gate(
+                session_state,
+                greeting_sent_at,
+                timings.greeting_gate_timeout,
+            );
+            if pcm.is_empty() || session_state.is_awaiting_greeting() {
                 Ok(())
             } else {
-                send_with_timeout(tx.send_audio_pcm(&pcm)).await
-            }
-        }
-        SessionCommand::VideoFrame { mime_type, data } => {
-            let throttled = session_state.screen_active()
-                && last_video_sent_at.is_some_and(|t| t.elapsed() < PERIODIC_VIDEO_MIN_INTERVAL);
-
-            if throttled {
-                tracing::debug!("Dropping video frame arriving faster than 1 FPS");
-                Ok(())
-            } else {
-                match validate_video_frame_bytes(mime_type, &data) {
-                    Ok(norm_mime) => {
-                        let res = send_with_timeout(tx.send_video_frame(norm_mime, &data)).await;
-                        if res.is_ok() && session_state.screen_active() {
-                            *last_video_sent_at = Some(tokio::time::Instant::now());
-                        }
-                        res
-                    }
-                    Err(reason) => {
-                        tracing::debug!(reason, size = data.len(), "Ignoring invalid video frame");
-                        Ok(())
-                    }
+                let mut res = Ok(());
+                if session_state.screen_active()
+                    && pcm16_le_rms(&pcm) >= SPEECH_FLUSH_RMS_THRESHOLD
+                    && let Some((mime, frame_data)) =
+                        video_gate.take_context_flush_frame(Instant::now())
+                {
+                    res = send_with_timeout(tx.send_video_frame(mime, &frame_data)).await;
+                }
+                if res.is_ok() {
+                    send_with_timeout(tx.send_audio_pcm(&pcm)).await
+                } else {
+                    res
                 }
             }
         }
-        SessionCommand::AudioStreamEnd => send_with_timeout(tx.send_audio_stream_end()).await,
+        SessionCommand::VideoFrame { mime_type, data } => {
+            match validate_video_frame_bytes(mime_type, &data) {
+                Ok(norm_mime) => {
+                    maybe_expire_greeting_gate(
+                        session_state,
+                        greeting_sent_at,
+                        timings.greeting_gate_timeout,
+                    );
+                    if !session_state.screen_active() {
+                        let res = send_with_timeout(tx.send_video_frame(norm_mime, &data)).await;
+                        if res.is_ok() {
+                            video_gate.reset();
+                        }
+                        res
+                    } else {
+                        let busy = session_state.is_busy_for_periodic_video();
+                        let in_cooldown = last_activity_ended_at
+                            .is_some_and(|t| t.elapsed() < timings.post_response_video_cooldown);
+                        if busy || in_cooldown {
+                            video_gate.cache_frame(norm_mime, data);
+                            Ok(())
+                        } else {
+                            match video_gate.evaluate_periodic(
+                                norm_mime,
+                                data.clone(),
+                                Instant::now(),
+                            ) {
+                                PeriodicVideoDecision::SendNow => {
+                                    send_with_timeout(tx.send_video_frame(norm_mime, &data)).await
+                                }
+                                PeriodicVideoDecision::AnchoredSilently
+                                | PeriodicVideoDecision::Suppress => Ok(()),
+                            }
+                        }
+                    }
+                }
+                Err(reason) => {
+                    tracing::debug!(reason, size = data.len(), "Ignoring invalid video frame");
+                    Ok(())
+                }
+            }
+        }
+        SessionCommand::PlaybackState { playing } => {
+            let changed = session_state.set_playback_active(playing);
+            if changed && !playing {
+                *last_activity_ended_at = Some(Instant::now());
+            }
+            Ok(())
+        }
+        SessionCommand::VideoExclusionRect(rect) => {
+            video_gate.set_exclusion_rect(rect);
+            Ok(())
+        }
+        SessionCommand::AudioStreamEnd => {
+            maybe_expire_greeting_gate(
+                session_state,
+                greeting_sent_at,
+                timings.greeting_gate_timeout,
+            );
+            if session_state.is_awaiting_greeting() {
+                Ok(())
+            } else {
+                send_with_timeout(tx.send_audio_stream_end()).await
+            }
+        }
         SessionCommand::Text(text) => {
             let trimmed = text.trim();
             if trimmed.is_empty() {
                 Ok(())
             } else {
+                session_state.clear_awaiting_greeting();
+                *greeting_sent_at = None;
                 session_state.clear_pending_tool_followup();
                 session_guard.on_user_input();
-                send_with_timeout(tx.send_text(trimmed)).await
+                let mut res = Ok(());
+                if session_state.screen_active()
+                    && let Some((mime, frame_data)) =
+                        video_gate.take_context_flush_frame(Instant::now())
+                {
+                    res = send_with_timeout(tx.send_video_frame(mime, &frame_data)).await;
+                }
+                if res.is_ok() {
+                    send_with_timeout(tx.send_text(trimmed)).await
+                } else {
+                    res
+                }
             }
         }
         SessionCommand::ScreenState { active } => {
             if session_state.set_screen_active(active) {
+                video_gate.reset();
                 let non_blocking_tools = session_cfg
                     .thinking_level
                     .is_some_and(ThinkingLevel::is_background_thinking);
@@ -996,6 +1179,8 @@ async fn handle_gemini_events(
     silent_tool_handles: &mut HashMap<u64, (Option<String>, JoinHandle<()>)>,
     next_silent_run_id: &mut u64,
     active_tool_meta: &mut HashMap<ToolRunId, ActiveToolMeta>,
+    greeting_sent_at: &mut Option<Instant>,
+    last_activity_ended_at: &mut Option<Instant>,
     tool_done_tx: &mpsc::Sender<ToolFinishedMsg>,
     event_tx: &mpsc::Sender<SessionEvent>,
 ) -> LoopStep {
@@ -1022,6 +1207,7 @@ async fn handle_gemini_events(
                 pcm_data,
             } => {
                 session_state.on_model_output();
+                *greeting_sent_at = None;
                 if !emit_event(
                     event_tx,
                     SessionEvent::AudioOutput {
@@ -1036,15 +1222,20 @@ async fn handle_gemini_events(
             }
             GeminiEvent::OutputTranscript { .. } | GeminiEvent::TextDelta { .. } => {
                 session_state.on_model_output();
+                *greeting_sent_at = None;
             }
             GeminiEvent::InputTranscript { text } => {
                 if !text.trim().is_empty() {
+                    session_state.clear_awaiting_greeting();
+                    *greeting_sent_at = None;
                     session_state.clear_pending_tool_followup();
                     session_guard.on_user_input();
                 }
             }
             GeminiEvent::Interrupted => {
                 session_state.on_interrupted();
+                *greeting_sent_at = None;
+                *last_activity_ended_at = Some(Instant::now());
                 session_guard.on_user_input();
                 if !emit_event(event_tx, SessionEvent::Interrupted).await {
                     return LoopStep::Break;
@@ -1052,6 +1243,8 @@ async fn handle_gemini_events(
             }
             GeminiEvent::TurnComplete => {
                 session_state.on_turn_complete();
+                *greeting_sent_at = None;
+                *last_activity_ended_at = Some(Instant::now());
                 if !session_state.has_pending_tool_followup() {
                     session_guard.on_turn_complete(session_state.active_tool_count());
                 }
@@ -1193,6 +1386,7 @@ async fn attempt_upstream_reconnect(
     session_cfg: &mut GeminiSessionConfig,
     prompt_profile: Option<&PlatformPromptProfile>,
     session_state: &mut SessionState,
+    video_gate: &mut ProactiveVideoGate,
     active_tx: &mut Option<GeminiSender>,
     tool_handles: &mut HashMap<ToolRunId, JoinHandle<()>>,
     silent_tool_handles: &mut HashMap<u64, (Option<String>, JoinHandle<()>)>,
@@ -1228,6 +1422,12 @@ async fn attempt_upstream_reconnect(
                             Some(SessionCommand::ScreenState { active }) => {
                                 session_state.set_screen_active(active);
                             }
+                            Some(SessionCommand::VideoExclusionRect(rect)) => {
+                                video_gate.set_exclusion_rect(rect);
+                            }
+                            Some(SessionCommand::PlaybackState { playing }) => {
+                                session_state.set_playback_active(playing);
+                            }
                             Some(_) => {}
                         }
                     }
@@ -1262,6 +1462,12 @@ async fn attempt_upstream_reconnect(
                         None | Some(SessionCommand::Stop) => return ReconnectOutcome::Aborted,
                         Some(SessionCommand::ScreenState { active }) => {
                             session_state.set_screen_active(active);
+                        }
+                        Some(SessionCommand::VideoExclusionRect(rect)) => {
+                            video_gate.set_exclusion_rect(rect);
+                        }
+                        Some(SessionCommand::PlaybackState { playing }) => {
+                            session_state.set_playback_active(playing);
                         }
                         Some(_) => {}
                     }
