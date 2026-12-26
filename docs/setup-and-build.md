@@ -35,83 +35,111 @@ Cần cài đặt Rust toolchain cùng các thư viện phát triển cho PipeWi
 
 ```bash
 cp .env.example .env
-cargo run
+
+# Chạy biến thể gehihi-wibu (cần avatars/animations/idle.vrma nếu dùng model 3D)
+cargo run -p gehihi-wibu
+
+# Chạy biến thể gehihi-servant (thanh công cụ gọn nhẹ, không cần avatars/)
+cargo run -p gehihi-servant
 ```
 
-Nhờ cấu hình `default-members = ["apps/gehihi-wibu"]`, lệnh `cargo run` tại thư mục gốc sẽ khởi chạy trực tiếp ứng dụng `gehihi-wibu`.
-
-Chạy kiểm tra mã nguồn và unit/integration test trên toàn bộ 15 crates của Cargo workspace 3 tầng (`crates/`, `platforms/`, `apps/`):
+Chạy kiểm tra đầy đủ trên toàn bộ **20 crates** của Cargo workspace 3 tầng (`crates/`, `platforms/`, `apps/`):
 
 ```bash
-# Chạy tất cả kiểm tra (Linux clippy/test, Windows cross-check, Android Rust & Gradle)
+# Full check suite: isolation (--tree-only), feature-off, per-variant clippy/test,
+# workspace clippy/test, Windows cross-check, Android Gradle unit tests & lint
 bash scripts/check-all.sh
 
-# Hoặc chạy từng phần:
-cargo check --workspace --all-targets
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common
+# Tùy chọn bỏ qua Windows hoặc Android khi không cần:
+bash scripts/check-all.sh --skip-windows
+bash scripts/check-all.sh --skip-android
+```
+
+Kiểm chứng cô lập artifact (Cargo dep-tree, source-tree, Desktop binaries, Android APKs/`.so`):
+
+```bash
+# Kiểm tra nhanh không cần build binary/APK (tích hợp sẵn ở Stage 1 của check-all.sh)
+bash scripts/verify-artifact-isolation.sh --tree-only
+
+# Quét sâu artifact debug (Desktop Linux + Android APKs)
+bash scripts/verify-artifact-isolation.sh
+
+# Quét sâu artifact release (Desktop Linux + Android APKs)
+bash scripts/verify-artifact-isolation.sh --release
+
+# Quét thêm file .exe Windows đã cross-compile
+bash scripts/verify-artifact-isolation.sh --release --include-windows
 ```
 
 ---
 
-## 3. Build 1 file thực thi tối ưu (trực tiếp trên Linux)
+## 3. Build Desktop qua `scripts/build-desktop.sh`
 
-`Cargo.toml` đã cấu hình sẵn `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`).
+`Cargo.toml` đã cấu hình sẵn `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`). Script `scripts/build-desktop.sh` luôn gọi `cargo build --locked -p gehihi-{wibu|servant}` riêng rẽ để ngăn Cargo feature unification.
 
-### Cho Linux (1 file binary)
+### Cho Linux
 
 ```bash
-cargo build --release --locked
+# Debug cả hai biến thể
+bash scripts/build-desktop.sh --variant all --target linux
+
+# Release cả hai biến thể (hoặc chọn --variant wibu / --variant servant)
+bash scripts/build-desktop.sh --variant all --target linux --release
 ```
 
-- File đầu ra: `target/release/gehihi-wibu`
-- **Cách chạy:** `dotenvy::dotenv()` tìm tệp `.env` từ thư mục làm việc hiện tại và các thư mục cha (không tự động tìm theo thư mục chứa tệp thực thi), nên hãy chạy từ thư mục chứa `.env`:
-  ```bash
-  ./gehihi-wibu
-  ```
+- File đầu ra:
+  - `target/{debug,release}/gehihi-wibu`
+  - `target/{debug,release}/gehihi-servant`
+- **Cách chạy:** `dotenvy::dotenv()` tìm tệp `.env` từ thư mục làm việc hiện tại và các thư mục cha (không tự động tìm theo thư mục chứa tệp thực thi), nên hãy chạy từ thư mục chứa `.env`.
 - **Lưu ý:** Bản binary Linux vẫn liên kết động với các thư viện hệ thống chuẩn có sẵn trên desktop Linux như `pipewire`, `alsa`, `wayland`, `glibc`.
 
 ### Cross-compile từ Linux sang Windows (1 file `.exe` độc lập)
 
-Tạo ra 1 file `.exe` duy nhất liên kết tĩnh CRT (không cần cài VC++ Redistributable hay kèm DLL MinGW), đồng thời tự động ẩn cửa sổ console đen ở bản release.
+Tạo file `.exe` liên kết tĩnh CRT (`-C target-feature=+crt-static`, không cần VC++ Redistributable), tự động ẩn cửa sổ console đen ở bản release.
 
 1. **Cài đặt 1 lần trên Linux** (đã cài `clang`, `lld`, `llvm` ở mục Yêu cầu hệ thống):
    ```bash
    rustup target add x86_64-pc-windows-msvc
    cargo install --locked cargo-xwin
    ```
-2. **Build 1 file `.exe` tối ưu:**
+2. **Build qua script:**
    ```bash
-   RUSTFLAGS="-C target-feature=+crt-static" cargo xwin build --release --locked --target x86_64-pc-windows-msvc
+   bash scripts/build-desktop.sh --variant all --target windows --release
+   # Hoặc build cả Linux + Windows cùng lúc:
+   bash scripts/build-desktop.sh --variant all --target all --release
    ```
-3. **File đầu ra:** `target/x86_64-pc-windows-msvc/release/gehihi-wibu.exe`
-   - Copy file `.exe` này kèm file `.env` rồi khởi chạy từ thư mục chứa `.env` (hoặc đặt `.env` ở thư mục cha — `dotenvy::dotenv()` tìm theo thư mục làm việc hiện tại và các thư mục cha, không theo thư mục chứa file thực thi), không hiện cửa sổ đen console.
+3. **File đầu ra:**
+   - `target/x86_64-pc-windows-msvc/release/gehihi-wibu.exe`
+   - `target/x86_64-pc-windows-msvc/release/gehihi-servant.exe`
 
 ---
 
-## 4. Build Android APK
+## 4. Build Android APK (`wibu` & `servant`)
 
 Yêu cầu môi trường: **JDK 17**, **Android SDK 37**, **Android NDK `30.0.16248370`**, **`cargo-ndk`** (`cargo install cargo-ndk`) và Rust target `aarch64-linux-android` (thêm `x86_64-linux-android` nếu build cho emulator).
 
 ```bash
-# Build APK Debug (mặc định ABI arm64-v8a)
-bash scripts/build-android-apk.sh
+# Build APK Debug cả hai flavor (mặc định ABI arm64-v8a)
+bash scripts/build-android-apk.sh --variant all
 
-# Build APK Release
-bash scripts/build-android-apk.sh --release
+# Build APK Release cả hai flavor
+bash scripts/build-android-apk.sh --variant all --release
+
+# Build riêng từng flavor
+bash scripts/build-android-apk.sh --variant wibu --release
+bash scripts/build-android-apk.sh --variant servant --release
 
 # Build kèm ABI x86_64 cho máy ảo emulator
-bash scripts/build-android-apk.sh --all-abis
+bash scripts/build-android-apk.sh --variant all --all-abis
 
-# Build lại nhanh phần Kotlin/Gradle (bỏ qua bước compile Rust)
-bash scripts/build-android-apk.sh --skip-rust
+# Build lại nhanh phần Kotlin/Gradle (bỏ qua compile Rust)
+bash scripts/build-android-apk.sh --variant all --skip-rust
 
-# Bỏ qua bước clippy / unit test / lint để build nhanh
-bash scripts/build-android-apk.sh --skip-checks
+# Bỏ qua Gradle unit test / lint để build nhanh
+bash scripts/build-android-apk.sh --variant all --skip-checks
 ```
 
 - **File đầu ra:**
-  - Debug: `apps/android/app/build/outputs/apk/debug/app-debug.apk` (tự ký debug, cài trực tiếp qua `adb install -r`)
-  - Release: `apps/android/app/build/outputs/apk/release/app-release.apk` — hiện tại `assembleRelease` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload tiện lợi qua `adb install`; cần cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
-- Xem hướng dẫn chi tiết về kiến trúc **UniFFI 0.32**, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).
+  - `apps/android/app/build/outputs/apk/wibu/{debug,release}/app-wibu-{debug,release}.apk`
+  - `apps/android/app/build/outputs/apk/servant/{debug,release}/app-servant-{debug,release}.apk`
+- Xem hướng dẫn chi tiết về kiến trúc multi-flavor, **UniFFI 0.32**, `android-bridge-{core,wibu,servant}`, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).

@@ -29,11 +29,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
-echo "==> [1/5] Isolated Feature-OFF Checks (--no-default-features)"
+echo "==> [1/6] Static Artifact & Source Isolation (--tree-only)"
+bash "${SCRIPT_DIR}/verify-artifact-isolation.sh" --tree-only
+
+echo "==> [2/6] Isolated Feature-OFF Checks (--no-default-features)"
 cargo clippy -p voice-audio -p session-runtime -p agent-tools -p platform-desktop-common -p platform-wayland --no-default-features --all-targets -- -D warnings
 cargo test -p voice-audio -p session-runtime -p agent-tools -p platform-desktop-common -p platform-wayland --no-default-features
 
-echo "==> [2/5] Isolated Per-Variant Clippy & Tests"
+echo "==> [3/6] Isolated Per-Variant Clippy & Tests"
 cargo clippy -p gehihi-servant --all-targets -- -D warnings
 cargo clippy -p gehihi-wibu --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --all-targets -- -D warnings
@@ -46,12 +49,12 @@ cargo test -p android-bridge-core
 cargo test -p android-bridge-servant
 cargo test -p android-bridge-wibu
 
-echo "==> [3/5] Full Workspace Clippy & Tests"
+echo "==> [4/6] Full Workspace Clippy & Tests"
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 if [[ "${SKIP_WINDOWS}" -eq 0 ]]; then
-    echo "==> [4/5] Windows Platform Cross-Check (x86_64-pc-windows-msvc)"
+    echo "==> [5/6] Windows Platform Cross-Check (x86_64-pc-windows-msvc)"
     cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --no-default-features
     cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --features platform-windows/cursor-tracking
     if cargo xwin --version >/dev/null 2>&1; then
@@ -59,11 +62,11 @@ if [[ "${SKIP_WINDOWS}" -eq 0 ]]; then
         cargo xwin check --target x86_64-pc-windows-msvc -p gehihi-wibu
     fi
 else
-    echo "==> [4/5] Skipping Windows cross-check (--skip-windows)"
+    echo "==> [5/6] Skipping Windows cross-check (--skip-windows)"
 fi
 
 if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
-    echo "==> [5/5] Android Kotlin Checks"
+    echo "==> [6/6] Android Kotlin Checks"
     ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
     if [[ -d "${ANDROID_HOME}" ]]; then
         ANDROID_HOME="${ANDROID_HOME}" "${REPO_ROOT}/apps/android/gradlew" \
@@ -73,7 +76,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
         echo "Warning: ANDROID_HOME not found at ${ANDROID_HOME}; skipping Gradle checks."
     fi
 else
-    echo "==> [5/5] Skipping Android checks (--skip-android)"
+    echo "==> [6/6] Skipping Android checks (--skip-android)"
 fi
 
 echo ""

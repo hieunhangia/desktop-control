@@ -1,26 +1,29 @@
 # Lưu ý vận hành & Xử lý sự cố thường gặp
 
 - **Cấp quyền chia sẻ màn hình & điều khiển 1 lần trên Wayland (`restore_token`):**
-  - Khi bấm **"Bắt đầu"** lần đầu trên Wayland, hệ thống mở hộp thoại `xdg-desktop-portal` để bạn chọn màn hình/cửa sổ. Thẻ trợ lý đặt ở `Layer::Top` để hộp thoại cấp quyền luôn hiển thị rõ ràng phía trên.
-  - Các token khôi phục được lưu tự động (quyền `0600`) trong `$XDG_STATE_HOME/gehihi-wibu/` (hoặc `~/.local/state/gehihi-wibu/` nếu chưa đặt `XDG_STATE_HOME`):
+  - Khi bấm **"Bắt đầu"** lần đầu trên Wayland, hệ thống mở hộp thoại `xdg-desktop-portal` để bạn chọn màn hình/cửa sổ. Cửa sổ/thanh công cụ trợ lý đặt ở `Layer::Top` để hộp thoại cấp quyền luôn hiển thị rõ ràng phía trên.
+  - Các token khôi phục được lưu tự động (quyền `0600`) trong thư mục riêng của từng biến thể — `$XDG_STATE_HOME/gehihi-wibu/` hoặc `$XDG_STATE_HOME/gehihi-servant/` (mặc định `~/.local/state/gehihi-{wibu|servant}/` nếu chưa đặt `XDG_STATE_HOME`):
     - `wayland_restore_token` — quyền chia sẻ màn hình chính (`ScreenCast`).
     - `wayland_control_restore_token` — quyền điều khiển `RemoteDesktop` / EIS (`Portal`).
     - `wayland_wlr_screencast_restore_token` — quyền chụp ảnh xác minh fallback trên wlroots.
-  - **Muốn chọn lại màn hình hoặc cấp lại quyền:** Chỉ cần xóa tệp token tương ứng trên rồi bấm **"Bắt đầu"** lại.
+  - **Muốn chọn lại màn hình hoặc cấp lại quyền:** Chỉ cần xóa tệp token tương ứng rồi bấm **"Bắt đầu"** lại.
 - **Chế độ cửa sổ trên các môi trường desktop:**
-  - Trên **KDE Plasma, Hyprland, Sway, COSMIC, River, LabWC...** hỗ trợ `zwlr_layer_shell_v1`, ứng dụng chạy dạng lớp phủ nổi kèm nút **`Góc`**, nút đổi tỷ lệ (`1x`...) và **`×`**.
+  - Trên **KDE Plasma, Hyprland, Sway, COSMIC, River, LabWC...** hỗ trợ `zwlr_layer_shell_v1`, ứng dụng chạy dạng lớp phủ/thanh công cụ nổi kèm nút đổi góc màn hình, nút đổi tỷ lệ và **`×`**.
   - Trên **GNOME Wayland hoặc Windows**, ứng dụng tự động dùng cửa sổ `winit` chuẩn luôn nổi (`AlwaysOnTop`).
-- **Tối ưu GPU / hiệu năng hiển thị 3D VRM:**
+- **Tối ưu GPU / hiệu năng hiển thị 3D VRM *(chỉ `gehihi-wibu`)*:**
   - Trên máy có GPU yếu hoặc laptop dùng iGPU muốn giảm tải render, đặt `GEHIHI_VRM_SSAA=1` trong `.env` (hoặc chọn `GEHIHI_GPU_MODE=discrete` / `integrated` để ép loại GPU sử dụng).
-- **Lỗi thiếu `idle.vrma` hoặc nạp hoạt ảnh `.vrma` trên model 3D VRM / PMX:**
-  - Nếu mở ứng dụng với model `.vrm` hoặc model PMX (thư mục hoặc gói `.zip`) và nhận thông báo lỗi thiếu `idle.vrma`, hãy đặt tối thiểu 1 file `idle.vrma` chuẩn VRM Animation 1.0 vào `<avatar_dir>/animations/` (mặc định `avatars/animations/`) rồi mở lại ứng dụng.
+- **Lỗi thiếu `idle.vrma` hoặc nạp hoạt ảnh `.vrma` *(chỉ `gehihi-wibu`)*:**
+  - Nếu mở `gehihi-wibu` với model `.vrm` hoặc model PMX (thư mục hoặc gói `.zip`) và nhận thông báo lỗi thiếu `idle.vrma`, hãy đặt tối thiểu 1 file `idle.vrma` chuẩn VRM Animation 1.0 vào `<avatar_dir>/animations/` (mặc định `avatars/animations/`) rồi mở lại ứng dụng.
   - Nếu tay nhân vật bị chạm nhẹ vào váy xòe hoặc tay áo rộng khi phát clip `.vrma`, hãy tăng dần `GEHIHI_VRM_ARM_CLEARANCE` (ví dụ `5` .. `12` độ) trong `.env`.
   - Khi mới thêm hoặc đổi tên file `.vrma` trong `avatars/animations/`, cần khởi động lại ứng dụng để cả bộ render và tool `set_avatar_state` của AI nhận danh sách clip mới.
 - **Focus bàn phím và dừng khẩn tool:**
-  - Bấm các nút trên HUD (Mic, `CancelActiveTools`, đổi tỷ lệ, đổi góc) mặc định không chiếm focus từ ứng dụng khác. Nếu cần gõ văn bản/IME, hãy mở khung nhập văn bản (composer) để ứng dụng tạm cấp focus bàn phím (`KeyboardInteractivity::OnDemand` trên Wayland / gỡ `WS_EX_NOACTIVATE` và gọi `focus_window()` trên Windows).
-  - Khi cần hủy gấp tool đang chạy, bấm biểu tượng dừng (`CancelActiveTools`) ngay trên thanh trạng thái của HUD.
+  - Bấm các nút trên HUD/thanh công cụ (Mic, `CancelActiveTools`, đổi tỷ lệ, đổi góc) mặc định không chiếm focus từ ứng dụng khác. Nếu cần gõ văn bản/IME, hãy mở khung nhập văn bản (composer) để ứng dụng tạm cấp focus bàn phím (`KeyboardInteractivity::OnDemand` trên Wayland / gỡ `WS_EX_NOACTIVATE` và gọi `focus_window()` trên Windows).
+  - Khi cần hủy gấp tool đang chạy, bấm biểu tượng dừng (`CancelActiveTools`) ngay trên thanh trạng thái.
+- **Lỗi rò rỉ dependency hoặc tính năng chéo giữa `wibu` và `servant`:**
+  - Tránh chạy chung nhiều app trong một lệnh `cargo build` (gây Cargo feature unification); luôn dùng `bash scripts/build-desktop.sh`, `bash scripts/build-android-apk.sh`, hoặc truyền `-p <crate>` riêng rẽ.
+  - Chạy `bash scripts/verify-artifact-isolation.sh` (hoặc `--release`) để phát hiện sớm rò rỉ dependency/chuỗi/resource.
 - **Lưu ý riêng cho ứng dụng Android:**
   - **Không bật được `AccessibilityService` trên Android 13+ (APK sideload):** Mở *Thông tin ứng dụng* → menu góc trên → chọn **Cho phép cài đặt bị hạn chế (Allow restricted settings)** trước khi quay lại bật Dịch vụ trợ năng.
-  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge.so`, `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
+  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge_wibu.so` hoặc `libandroid_bridge_servant.so`, và `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
   - **Lỗi VLM API fallback (`click_screen` / `drag_screen`):** Khi dùng fallback trực quan, Android gọi cùng luồng HTTP VLM API tương thích OpenAI như Desktop (`crates/vlm-client`). Hãy kiểm tra `Profile` (`lfm3-vl` hoặc `holo3.1`), `Base URL` hợp lệ (`http://` hoặc `https://`), tùy chọn `Model`, `API Key` và `Timeout ms` (> 0) trong Cài đặt Android, hoặc chọn `off` nếu chỉ muốn dùng UI tree của `AccessibilityService`.
-  - **Ký số APK Release:** Hiện tại `assembleRelease` / `bash scripts/build-android-apk.sh --release` mặc định ký `app-release.apk` bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`. Trước khi phân phối công khai lên store, hãy cấu hình release keystore riêng trong `signingConfigs` của Gradle.
+  - **Ký số APK Release:** Hiện tại `assemble{Wibu,Servant}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký `app-{wibu,servant}-release.apk` bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`. Trước khi phân phối công khai lên store, hãy cấu hình release keystore riêng trong `signingConfigs` của Gradle.

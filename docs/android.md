@@ -1,6 +1,11 @@
-# Hướng dẫn Build & Sử dụng Android (`gehihi-wibu`)
+# Hướng dẫn Build & Sử dụng Android (`wibu` & `servant`)
 
-Ứng dụng Android cho phép chạy trợ lý giọng nói Gemini Live trực tiếp trên điện thoại, kết nối với lõi Rust qua **UniFFI 0.32** (`platforms/android-bridge` + Gradle module `:uniffi-bindings`) và điều khiển thiết bị thông qua Dịch vụ trợ năng (`AccessibilityService`).
+Ứng dụng Android (`apps/android`) dùng một dự án Gradle đa flavor (**`wibu`** và **`servant`**) trên nhánh `main` duy nhất, kết nối với lõi Rust qua **UniFFI 0.32** bằng các crate cầu nối tách biệt (`platforms/android-bridge-core`, `platforms/android-bridge-wibu`, `platforms/android-bridge-servant`) và 2 Gradle binding module riêng (`:uniffi-bindings-wibu`, `:uniffi-bindings-servant`).
+
+| Flavor | `applicationId` | Nhãn ứng dụng | Native library | Binding module | Tính năng riêng |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`wibu`** | `com.gehihiwibu.android` | `gehihi-wibu` | `libandroid_bridge_wibu.so` | `:uniffi-bindings-wibu` | Persona anime (`ja-jp-assistant-7`), **Voice FX** (`session-runtime/voice-fx`) |
+| **`servant`** | `com.gehihiservant.android` | `gehihi-servant` | `libandroid_bridge_servant.so` | `:uniffi-bindings-servant` | Persona trung lập (`Aoede`), không có Voice FX |
 
 ## Yêu cầu hệ thống
 
@@ -19,54 +24,85 @@
 
 ## Build APK
 
-Chạy script một lệnh từ thư mục gốc repository:
+Chạy script từ thư mục gốc repository:
 
 ```bash
-# Build debug (mặc định, ABI arm64-v8a)
+# Build debug cả hai flavor (mặc định: --variant all, ABI arm64-v8a)
 bash scripts/build-android-apk.sh
 
-# Build release
-bash scripts/build-android-apk.sh --release
+# Build riêng từng flavor
+bash scripts/build-android-apk.sh --variant wibu
+bash scripts/build-android-apk.sh --variant servant
 
-# Build kèm ABI x86_64 cho máy ảo
-bash scripts/build-android-apk.sh --all-abis
+# Build release cả hai flavor (R8 minify + shrink resources)
+bash scripts/build-android-apk.sh --variant all --release
+
+# Build kèm ABI x86_64 cho máy ảo emulator
+bash scripts/build-android-apk.sh --variant all --all-abis
 
 # Build lại nhanh phần Kotlin (bỏ qua compile Rust)
-bash scripts/build-android-apk.sh --skip-rust
+bash scripts/build-android-apk.sh --variant all --skip-rust
 
-# Bỏ qua bước clippy / unit test / lint khi cần build nhanh
-bash scripts/build-android-apk.sh --skip-checks
+# Bỏ qua bước Gradle unit test / lint khi cần build nhanh
+bash scripts/build-android-apk.sh --variant all --skip-checks
+```
+
+Hoặc chỉ build native `.so` + sinh UniFFI bindings qua `scripts/build-android-rust.sh`:
+
+```bash
+bash scripts/build-android-rust.sh --variant all
+bash scripts/build-android-rust.sh --variant servant --release --all-abis
 ```
 
 Đầu ra APK:
-- **Debug:** `apps/android/app/build/outputs/apk/debug/app-debug.apk` (tự ký debug, có thể cài thẳng bằng `adb`).
-- **Release:** `apps/android/app/build/outputs/apk/release/app-release.apk` — hiện tại `assembleRelease` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và được xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`; bắt buộc phải cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
+- **Wibu Debug / Release:**
+  - `apps/android/app/build/outputs/apk/wibu/debug/app-wibu-debug.apk`
+  - `apps/android/app/build/outputs/apk/wibu/release/app-wibu-release.apk`
+- **Servant Debug / Release:**
+  - `apps/android/app/build/outputs/apk/servant/debug/app-servant-debug.apk`
+  - `apps/android/app/build/outputs/apk/servant/release/app-servant-release.apk`
 
-Script tự động:
-1. Chạy `cargo clippy -p android-bridge --all-targets -- -D warnings` và `cargo test -p android-bridge`.
-2. Gọi `scripts/build-android-rust.sh` để build `libandroid_bridge.so` (căn chỉnh trang nhớ 16KB), kiểm tra bằng `llvm-readelf`, và sinh code Kotlin type-safe bằng `uniffi-bindgen` vào `apps/android/uniffi-bindings/src/main/java/`.
-3. Chạy Gradle `testDebugUnitTest lintDebug` và `assembleDebug`/`assembleRelease`.
-4. Kiểm tra **mọi file `.so` bên trong APK** (`libandroid_bridge.so` và `libjnidispatch.so` từ JNA `5.17.0@aar`) đều đạt alignment `>= 0x4000` (16KB page-size cho Android 15+ / Google Play).
+> **Lưu ý ký số:** Hiện tại `assemble{Wibu,Servant}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`; bắt buộc cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
 
-## Kiến trúc cầu nối UniFFI
+Script `build-android-apk.sh` tự động:
+1. Gọi `scripts/build-android-rust.sh` để build riêng từng crate `android-bridge-wibu` / `android-bridge-servant` bằng lệnh `cargo-ndk` độc lập (tránh feature unification), kiểm tra căn chỉnh 16KB bằng `llvm-readelf`, và sinh code Kotlin type-safe bằng `cargo run --locked -p android-bridge-core --features bindgen-cli --bin uniffi-bindgen` vào `apps/android/uniffi-bindings-{wibu,servant}/src/main/java/`.
+2. Chặn mọi file `.so` legacy dưới `apps/android/app/src/main/jniLibs/` hoặc `.so` chéo flavor dưới `src/{wibu,servant}/jniLibs/`.
+3. Chạy Gradle `test{Wibu,Servant}DebugUnitTest`, `lint{Wibu,Servant}{Debug,Release}` và `assemble{Wibu,Servant}{Debug,Release}` với `-PandroidAbis=...`.
+4. Xác minh mỗi APK chỉ chứa đúng `lib/<abi>/libandroid_bridge_{wibu|servant}.so` tương ứng và **mọi file `.so` bên trong APK** (kể cả `libjnidispatch.so` từ JNA `5.17.0@aar`) đạt alignment `>= 0x4000` (16KB page-size cho Android 15+ / Google Play).
+5. Kiểm tra chữ ký APK bằng `apksigner` (nếu có trong `ANDROID_HOME/build-tools`).
 
-- **`platforms/android-bridge`**:
-  - `ffi.rs`: Định nghĩa contract type-safe (`AndroidSessionConfig`, `AndroidSnapshotData` với `jpeg_bytes: Vec<u8>` thô, `AndroidGroundingResult`, `AndroidUiStatus`, `AndroidBridgeEvent`, `AndroidHostCallback`). Không còn JSON-over-JNI, không Base64, không cache `snapshot_id` 2 phía.
-  - `ports.rs`: `AndroidPlatformAdapter` nối trực tiếp vào `AndroidHostCallback`.
-  - `runtime.rs`: `AndroidRuntime` bọc `session-runtime::LiveVoiceSession` (dùng chung `SessionUiState` và `CoreSessionConfig` với Desktop; sẵn sàng bật `emit_playback_reference = true` khi tích hợp nhân vật 3D lên Android).
-  - `jni_init.rs`: Giữ đúng 1 hàm JNI siêu mỏng `nativeInitAndroidContext` để khởi tạo `ndk_context` (phục vụ `cpal`/Oboe) và `tracing-android`.
-- **`apps/android/uniffi-bindings`**: Module chứa code Kotlin sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
-- **`apps/android/app`**: Giữ nguyên kiểm tra nghiêm ngặt `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
+## Kiểm chứng cô lập APK & `.so`
+
+```bash
+# Kiểm tra APK debug (mặc định ABI arm64-v8a)
+bash scripts/verify-artifact-isolation.sh --skip-desktop
+
+# Kiểm tra APK release (cả hai ABI nếu thêm --all-abis)
+bash scripts/verify-artifact-isolation.sh --release --skip-desktop
+```
+
+## Kiến trúc cầu nối UniFFI & Gradle multi-flavor
+
+- **`platforms/android-bridge-core`**: Lõi dùng chung không chứa `uniffi` hay nhận diện biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs` dùng `session-runtime::LiveVoiceSession` + `PlatformPromptProfile::android()`, `jni_init.rs` giữ đúng 1 hàm JNI mỏng `nativeInitAndroidContext` cho `ndk_context`/`tracing-android`, cùng `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs` và bin `uniffi-bindgen` sau feature `bindgen-cli`).
+- **`platforms/android-bridge-wibu`**: Gắn `variant-wibu`, bật `session-runtime/voice-fx`, export UniFFI `libandroid_bridge_wibu.so` (kèm `AndroidVoiceFxConfig`).
+- **`platforms/android-bridge-servant`**: Gắn `variant-servant`, **không** bật `voice-fx`, export UniFFI `libandroid_bridge_servant.so`.
+- **`apps/android/uniffi-bindings-wibu`** & **`apps/android/uniffi-bindings-servant`**: Hai Gradle library module độc lập chứa Kotlin binding sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
+- **`apps/android/app`**:
+  - `namespace = "com.gehihi.android"` dùng chung cho mã nguồn Kotlin/resources nền tảng dưới `src/main/`.
+  - `productFlavors` đặt `applicationId` riêng cho từng biến thể (`com.gehihiwibu.android` vs `com.gehihiservant.android`) và nối dependency cô lập (`"wibuImplementation"(project(":uniffi-bindings-wibu"))`, `"servantImplementation"(project(":uniffi-bindings-servant"))`).
+  - Mã nguồn, layout và strings riêng đặt tại `src/wibu/` và `src/servant/` (bao gồm `gehihi_{wibu|servant}_config`, `gehihi_{wibu|servant}_agent`, và các trường Voice FX chỉ tồn tại ở `src/wibu/`).
+  - Giữ nguyên kiểm tra nghiêm ngặt `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
 
 ## Cài đặt sideload qua `adb`
 
 ```bash
-adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r apps/android/app/build/outputs/apk/wibu/debug/app-wibu-debug.apk
+adb install -r apps/android/app/build/outputs/apk/servant/debug/app-servant-debug.apk
 ```
 
 ## Cấu hình & 5 quyền cần cấp
 
-Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Voice FX, Tavily Search, **VLM API** tương thích OpenAI (`crates/vlm-client` trong `android-bridge`: `Profile` `off` / `lfm3-vl` / `holo3.1`, `Base URL`, tùy chọn `Model`, `API Key`, `Timeout ms`) và 9 nhóm công cụ.
+Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Tavily Search, **VLM API** tương thích OpenAI (`crates/vlm-client`: `Profile` `off` / `lfm3-vl` / `holo3.1`, `Base URL`, tùy chọn `Model`, `API Key`, `Timeout ms`) và các nhóm công cụ. Riêng flavor **`wibu`** có thêm mục **Hiệu ứng giọng nói (Voice FX)**.
 
 Android dùng cùng luồng HTTP VLM API như Desktop: điều khiển giao diện luôn ưu tiên UI tree của `AccessibilityService` và chỉ gọi VLM API làm fallback trực quan khi được cấu hình — không tải model cục bộ hay suy luận trên thiết bị.
 

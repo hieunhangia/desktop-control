@@ -1,6 +1,8 @@
-# Nhân vật 3D VRM / PMX & Hệ thống Hoạt ảnh VRMA
+# Nhân vật 3D VRM / PMX & Hệ thống Hoạt ảnh VRMA *(chỉ `gehihi-wibu`)*
 
-Ứng dụng hiển thị trợ lý dưới dạng nhân vật 3D nổi trong suốt kích thước cơ sở `260×320` (phóng/thu linh hoạt `0.5x`, `1x`, `1.3x`, `1.6x`, `2x`) từ thư mục `avatars/` nằm cùng cấp với tệp chạy ứng dụng (tự động tạo thư mục này khi khởi động nếu chưa có):
+> **Phạm vi:** Toàn bộ tính năng nhân vật 3D (`crates/avatar-core`, `crates/avatar-wgpu`, `agent-tools/avatar`, `cursor-tracking`) chỉ thuộc về biến thể **`gehihi-wibu`**. Biến thể **`gehihi-servant`** sử dụng thanh công cụ gọn nhẹ và loại bỏ hoàn toàn các dependency/module 3D.
+
+Ứng dụng `gehihi-wibu` hiển thị trợ lý dưới dạng nhân vật 3D nổi trong suốt kích thước cơ sở `260×320` (phóng/thu linh hoạt `0.5x`, `1x`, `1.3x`, `1.6x`, `2x`) từ thư mục `avatars/` nằm cùng cấp với tệp chạy ứng dụng (tự động tạo thư mục này khi khởi động nếu chưa có):
 
 - **Định dạng được hỗ trợ (3 nguồn model đầy đủ asset):**
   - **3D VRM 0.0 / 1.0 (`.vrm`):** Nạp trực tiếp file `.vrm` xuất từ VRoid Studio / VRoid Hub bằng bộ giải mã glTF/VRM & shader `wgpu` MToon thuần Rust.
@@ -11,7 +13,7 @@
   - **Chỉ có 1 model trong thư mục:** App tự động chọn và nạp ngay model đó mà không cần cấu hình thêm (hỗ trợ file `.vrm`, thư mục model PMX hoặc gói `.zip` chứa 1 model PMX).
   - **Có từ 2 model trở lên (hoặc muốn chỉ định rõ):** Bắt buộc đặt `GEHIHI_AVATAR_MODEL=<tên_model>` trong `.env` (khớp tên thư mục như `miku`, `<thư_mục>/<variant>`, tên gói `.zip` hoặc `<gói_zip>/<variant>`, hoặc tên file `.vrm` có/không có đuôi). Nếu thiếu hoặc nhập sai tên, app sẽ hiển thị thông báo hướng dẫn chi tiết.
 
-- **Theo dõi ánh mắt toàn màn hình (Global Cursor Eye-Tracking):**
+- **Theo dõi ánh mắt toàn màn hình (Global Cursor Eye-Tracking, feature `cursor-tracking`):**
   - Nhân vật tự động liếc mắt và xoay nhẹ đầu theo vị trí con trỏ chuột toàn hệ thống trên **Windows** (`GetCursorPos`), **Linux Hyprland**, và **Wayland** (`PipeWire` `MetaCursor`).
 
 ## Yêu cầu bắt buộc đối với model 3D (`avatars/animations/idle.vrma`)
@@ -43,7 +45,7 @@
   - Chuyển tiếp crossfade mượt **`0.30s`** giữa các vòng lặp trạng thái (`idle` / `listening` / `thinking` / `speaking`, tự động giữ `idle.vrma` nếu thiếu clip trạng thái tùy chọn), và crossfade **`0.18s`** fade-in / **`0.22s`** fade-out khi phát clip hành động 1 lần.
   - Hỗ trợ biến môi trường `GEHIHI_VRM_ARM_CLEARANCE` (`0.0` .. `30.0` độ, mặc định `0.0`) để nới nhẹ góc mở vai ra ngoài nếu trang phục hoặc tay áo quá rộng.
 - **Tầng 2 (Phản xạ thời gian thực):**
-  - Luôn hoạt động sống động trên mọi clip `.vrma`: ánh mắt & xoay nhẹ đầu/cổ dõi theo con trỏ chuột toàn màn hình, chớp mắt tự động, lip-sync 5 nguyên âm (`aa`, `ih`, `ou`, `ee`, `oh`) + xương `Jaw`.
+  - Luôn hoạt động sống động trên mọi clip `.vrma`: ánh mắt & xoay nhẹ đầu/cổ dõi theo con trỏ chuột toàn màn hình, chớp mắt tự động, lip-sync 5 nguyên âm (`aa`, `ih`, `ou`, `ee`, `oh`, cấp dữ liệu bởi feature `playback-reference`) + xương `Jaw`.
   - Hỗ trợ **10 cảm xúc khuôn mặt**: `neutral`, `happy`, `excited`, `thinking`, `confused`, `surprised`, `concerned`, `sad`, `playful`, `focused`.
   - Hỗ trợ **6 biến thể `AvatarGesture`**: `none`, `nod`, `shake_head`, `tilt_head`, `wave`, `shrug` — trong đó các cử chỉ đầu (`nod`, `shake_head`, `tilt_head`) hoạt động cộng thêm trực tiếp trên đầu/cổ của model 3D VRM; `wave` và `shrug` tự động kích hoạt `wave.vrma` / `shrug.vrma` nếu có trong thư mục `animations/`.
   - **Vật lý SpringBone có va chạm:** Hỗ trợ đầy đủ **Sphere** và **Capsule** colliders, bán kính `hitRadius`, không gian `center` node, truyền lực trực tiếp theo chuỗi cha-con và sub-stepping cố định `1/60s` trên cả VRM 0.0 và VRM 1.0 — giúp tóc, tai, phụ kiện và quần áo chuyển động tự nhiên, hạn chế xuyên thân.
