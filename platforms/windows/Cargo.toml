@@ -3,6 +3,10 @@ name = "platform-windows"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+cursor-tracking = ["platform-desktop-common/cursor-tracking", "windows-sys/Win32_Graphics_Dwm"]
+
 [target.'cfg(target_os = "windows")'.dependencies]
 anyhow.workspace = true
 platform-desktop-common.workspace = true
@@ -23,7 +27,6 @@ windows = { workspace = true, features = [
 windows-sys = { workspace = true, features = [
     "Win32_Devices_Display",
     "Win32_Foundation",
-    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_System_DataExchange",
     "Win32_System_Memory",

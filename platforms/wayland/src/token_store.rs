@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -6,29 +7,37 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 
-const APP_STATE_DIR: &str = "gehihi-wibu";
 const DEFAULT_TOKEN_FILE_NAME: &str = "wayland_restore_token";
 
-pub(crate) fn restore_token_path(file_name: &str) -> Option<PathBuf> {
-    if let Some(xdg_state) = env::var_os("XDG_STATE_HOME")
-        && !xdg_state.is_empty()
-    {
-        return Some(PathBuf::from(xdg_state).join(APP_STATE_DIR).join(file_name));
+fn restore_token_path_with(
+    state_dir: &str,
+    file_name: &str,
+    xdg_state: Option<&OsStr>,
+    home: Option<&OsStr>,
+) -> Option<PathBuf> {
+    let dir = state_dir.trim();
+    if dir.is_empty() {
+        return None;
     }
 
-    env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(|home| {
-            PathBuf::from(home)
-                .join(".local")
-                .join("state")
-                .join(APP_STATE_DIR)
-                .join(file_name)
-        })
+    if let Some(xdg_state) = xdg_state
+        && !xdg_state.is_empty()
+    {
+        return Some(PathBuf::from(xdg_state).join(dir).join(file_name));
+    }
+
+    home.filter(|home| !home.is_empty())
+        .map(|home| PathBuf::from(home).join(".local").join("state").join(dir).join(file_name))
 }
 
-pub(crate) fn default_restore_token_path() -> Option<PathBuf> {
-    restore_token_path(DEFAULT_TOKEN_FILE_NAME)
+pub(crate) fn restore_token_path(state_dir: &str, file_name: &str) -> Option<PathBuf> {
+    let xdg_state = env::var_os("XDG_STATE_HOME");
+    let home = env::var_os("HOME");
+    restore_token_path_with(state_dir, file_name, xdg_state.as_deref(), home.as_deref())
+}
+
+pub(crate) fn default_restore_token_path(state_dir: &str) -> Option<PathBuf> {
+    restore_token_path(state_dir, DEFAULT_TOKEN_FILE_NAME)
 }
 
 fn load_restore_token(path: &Path) -> Option<String> {
@@ -184,5 +193,32 @@ mod tests {
         assert!(!missing.exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_token_path_uses_injected_state_dir_and_rejects_blank() {
+        let xdg = OsStr::new("/tmp/custom-xdg-state");
+        let home = OsStr::new("/tmp/custom-home");
+
+        assert_eq!(
+            restore_token_path_with("test-app", DEFAULT_TOKEN_FILE_NAME, Some(xdg), Some(home)),
+            Some(PathBuf::from("/tmp/custom-xdg-state/test-app/wayland_restore_token"))
+        );
+        assert_eq!(
+            restore_token_path_with("test-app", DEFAULT_TOKEN_FILE_NAME, None, Some(home)),
+            Some(PathBuf::from("/tmp/custom-home/.local/state/test-app/wayland_restore_token"))
+        );
+        assert_eq!(
+            restore_token_path_with("test-app", DEFAULT_TOKEN_FILE_NAME, Some(OsStr::new("")), Some(home)),
+            Some(PathBuf::from("/tmp/custom-home/.local/state/test-app/wayland_restore_token"))
+        );
+        assert_eq!(
+            restore_token_path_with("", DEFAULT_TOKEN_FILE_NAME, Some(xdg), Some(home)),
+            None
+        );
+        assert_eq!(
+            restore_token_path_with("   \t  ", DEFAULT_TOKEN_FILE_NAME, Some(xdg), Some(home)),
+            None
+        );
     }
 }

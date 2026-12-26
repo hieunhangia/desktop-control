@@ -36,9 +36,32 @@ pub struct LiveVoiceSessionOptions {
     pub enable_audio: bool,
     pub initial_mic_muted: bool,
     /// When `true`, forwards `PlaybackReferenceChunk` for lip-sync analysis (Desktop now; Android 3D Avatar later).
+    #[cfg(feature = "playback-reference")]
     pub emit_playback_reference: bool,
     pub session_options: StartSessionOptions,
     pub tools: Arc<ToolRegistry>,
+}
+
+impl LiveVoiceSessionOptions {
+    pub fn new(
+        gemini: GeminiSessionConfig,
+        audio: AudioEngineConfig,
+        enable_audio: bool,
+        initial_mic_muted: bool,
+        session_options: StartSessionOptions,
+        tools: Arc<ToolRegistry>,
+    ) -> Self {
+        Self {
+            gemini,
+            audio,
+            enable_audio,
+            initial_mic_muted,
+            #[cfg(feature = "playback-reference")]
+            emit_playback_reference: false,
+            session_options,
+            tools,
+        }
+    }
 }
 
 /// Unified event stream emitted by [`LiveVoiceSession`].
@@ -57,6 +80,7 @@ pub enum LiveVoiceSessionEvent {
     },
     PlaybackChanged(bool),
     BargeInChanged(bool),
+    #[cfg(feature = "playback-reference")]
     PlaybackReferenceChunk {
         sample_rate: u32,
         samples: Vec<f32>,
@@ -96,8 +120,14 @@ impl LiveVoiceSession {
             let (capture_tx, capture_rx) = mpsc::channel::<CaptureEvent>(AUDIO_CHANNEL_CAPACITY);
             let (audio_event_tx, audio_event_rx) =
                 mpsc::channel::<AudioEvent>(AUDIO_CHANNEL_CAPACITY);
+            #[cfg(feature = "playback-reference")]
             let mut audio_cfg = opts.audio.clone();
-            audio_cfg.emit_playback_reference = opts.emit_playback_reference;
+            #[cfg(not(feature = "playback-reference"))]
+            let audio_cfg = opts.audio.clone();
+            #[cfg(feature = "playback-reference")]
+            {
+                audio_cfg.emit_playback_reference = opts.emit_playback_reference;
+            }
             let engine = VoiceAudioEngine::start(audio_cfg, capture_tx, audio_event_tx)?;
             Some(PrestartedAudio {
                 engine,
@@ -171,10 +201,12 @@ impl LiveVoiceSession {
         let audio_event_task = audio_event_rx.map(|mut rx| {
             let ev_tx = out_tx.clone();
             let ev_ui = Arc::clone(&ui_state);
+            #[cfg(feature = "playback-reference")]
             let emit_ref = opts.emit_playback_reference;
             tokio::spawn(async move {
                 while let Some(ev) = rx.recv().await {
                     match ev {
+                        #[cfg(feature = "playback-reference")]
                         AudioEvent::PlaybackReferenceChunk {
                             sample_rate,
                             samples,
@@ -290,6 +322,7 @@ impl LiveVoiceSession {
                         }
                     }
                     SessionEvent::TurnComplete => {
+                        #[cfg(feature = "voice-fx")]
                         if let Ok(guard) = pump_audio.lock()
                             && let Some(engine) = guard.as_ref()
                         {

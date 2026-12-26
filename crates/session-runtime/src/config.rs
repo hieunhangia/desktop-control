@@ -8,14 +8,17 @@ use live_session::{
     DEFAULT_MAX_TOOL_CALLS_PER_TURN, MAX_MAX_TOOL_CALLS_PER_TURN, MIN_MAX_TOOL_CALLS_PER_TURN,
     SessionGuardConfig,
 };
+#[cfg(feature = "voice-fx")]
 use serde::{Deserialize, Serialize};
 use vlm_client::VlmClientConfig;
 use voice_audio::AudioEngineConfig;
+#[cfg(feature = "voice-fx")]
 use voice_audio::voice_fx::{
     MAX_CHEST_CUT_DB, MAX_FORMANT_BRIGHTNESS, MAX_PITCH_SEMITONES, MIN_CHEST_CUT_DB,
     MIN_FORMANT_BRIGHTNESS, MIN_PITCH_SEMITONES, VoiceFxConfig, VoiceFxPreset, parse_preset,
 };
 
+#[cfg(feature = "voice-fx")]
 pub const DEFAULT_VOICE_FX_PRESET: &str = "anime_cute";
 pub use tavily_client::DEFAULT_TAVILY_API_URL;
 
@@ -23,10 +26,12 @@ fn default_true() -> bool {
     true
 }
 
+#[cfg(feature = "voice-fx")]
 fn default_voice_fx_preset() -> String {
     DEFAULT_VOICE_FX_PRESET.to_string()
 }
 
+#[cfg(feature = "voice-fx")]
 fn validate_voice_fx_override(name: &str, value: f32, min: f32, max: f32) -> Result<f32> {
     if !value.is_finite() || !(min..=max).contains(&value) {
         bail!("invalid voice_fx.{name} '{value}': expected finite number in {min}..={max}");
@@ -34,6 +39,7 @@ fn validate_voice_fx_override(name: &str, value: f32, min: f32, max: f32) -> Res
     Ok(value)
 }
 
+#[cfg(feature = "voice-fx")]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VoiceFxSettings {
     #[serde(default = "default_voice_fx_preset")]
@@ -46,6 +52,7 @@ pub struct VoiceFxSettings {
     pub chest_cut_db: Option<f32>,
 }
 
+#[cfg(feature = "voice-fx")]
 impl Default for VoiceFxSettings {
     fn default() -> Self {
         Self {
@@ -57,6 +64,7 @@ impl Default for VoiceFxSettings {
     }
 }
 
+#[cfg(feature = "voice-fx")]
 impl VoiceFxSettings {
     /// Convert and validate these settings into a [`VoiceFxConfig`].
     pub fn to_voice_fx_config(&self) -> Result<VoiceFxConfig> {
@@ -111,6 +119,7 @@ pub struct CoreSessionConfig {
     pub voice: Option<String>,
     pub thinking_level: Option<String>,
     pub media_resolution: Option<String>,
+    #[cfg(feature = "voice-fx")]
     pub voice_fx: VoiceFxSettings,
     pub max_tool_calls_per_turn: Option<usize>,
     pub enabled_tools: CommonToolEnableConfig,
@@ -126,14 +135,15 @@ pub struct CoreSessionConfig {
 
 impl fmt::Debug for CoreSessionConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CoreSessionConfig")
-            .field("gemini_api_key", &"[REDACTED]")
+        let mut s = f.debug_struct("CoreSessionConfig");
+        s.field("gemini_api_key", &"[REDACTED]")
             .field("gemini_ws_url", &self.gemini_ws_url)
             .field("voice", &self.voice)
             .field("thinking_level", &self.thinking_level)
-            .field("media_resolution", &self.media_resolution)
-            .field("voice_fx", &self.voice_fx)
-            .field("max_tool_calls_per_turn", &self.max_tool_calls_per_turn)
+            .field("media_resolution", &self.media_resolution);
+        #[cfg(feature = "voice-fx")]
+        s.field("voice_fx", &self.voice_fx);
+        s.field("max_tool_calls_per_turn", &self.max_tool_calls_per_turn)
             .field("enabled_tools", &self.enabled_tools)
             .field("enable_session_resumption", &self.enable_session_resumption)
             .field("initial_screen_active", &self.initial_screen_active)
@@ -161,6 +171,7 @@ impl Default for CoreSessionConfig {
             voice: None,
             thinking_level: Some("minimal".to_string()),
             media_resolution: Some("medium".to_string()),
+            #[cfg(feature = "voice-fx")]
             voice_fx: VoiceFxSettings::default(),
             max_tool_calls_per_turn: Some(DEFAULT_MAX_TOOL_CALLS_PER_TURN),
             enabled_tools: CommonToolEnableConfig::default(),
@@ -186,6 +197,7 @@ impl CoreSessionConfig {
         if let Err(err) = self.to_session_guard_config() {
             errors.push(err.to_string());
         }
+        #[cfg(feature = "voice-fx")]
         if let Err(err) = self.voice_fx.to_voice_fx_config() {
             errors.push(err.to_string());
         }
@@ -277,6 +289,7 @@ impl CoreSessionConfig {
 
     pub fn to_audio_engine_config(&self) -> Result<AudioEngineConfig> {
         Ok(AudioEngineConfig {
+            #[cfg(feature = "voice-fx")]
             voice_fx: self.voice_fx.to_voice_fx_config()?,
             ..AudioEngineConfig::default()
         })
@@ -369,6 +382,7 @@ mod tests {
             voice: Some("test-voice".to_string()),
             thinking_level: Some("low".to_string()),
             media_resolution: Some("high".to_string()),
+            #[cfg(feature = "voice-fx")]
             voice_fx: VoiceFxSettings {
                 preset: "anime_bright".to_string(),
                 pitch_semitones: Some(2.0),
@@ -387,7 +401,9 @@ mod tests {
         let guard = cfg.to_session_guard_config().unwrap();
         assert_eq!(guard.max_tool_calls_per_turn, 25);
         let audio = cfg.to_audio_engine_config().unwrap();
+        #[cfg(feature = "voice-fx")]
         assert!(audio.voice_fx.enabled);
+        let _ = audio;
         let tools = cfg.to_common_tools_config().unwrap();
         assert!(!tools.include_desktop_paste_hints);
     }
@@ -398,6 +414,7 @@ mod tests {
             gemini_api_key: "k".to_string(),
             voice: Some("test-voice".to_string()),
             max_tool_calls_per_turn: Some(0),
+            #[cfg(feature = "voice-fx")]
             voice_fx: VoiceFxSettings {
                 preset: "anime_cute".to_string(),
                 pitch_semitones: Some(99.0),
@@ -406,7 +423,10 @@ mod tests {
             ..CoreSessionConfig::default()
         };
         let errs = cfg.validate();
+        #[cfg(feature = "voice-fx")]
         assert_eq!(errs.len(), 2);
+        #[cfg(not(feature = "voice-fx"))]
+        assert_eq!(errs.len(), 1);
     }
 
     #[test]

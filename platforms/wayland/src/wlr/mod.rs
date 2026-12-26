@@ -1080,6 +1080,7 @@ fn flush_ignore_wouldblock(conn: &Connection) -> Result<()> {
 }
 
 async fn run_wlr_loop(
+    state_dir: &'static str,
     objs: WlrObjects,
     mut cmd_rx: mpsc::UnboundedReceiver<WlrCommand>,
     cmd_tx: mpsc::UnboundedSender<WlrCommand>,
@@ -1297,8 +1298,13 @@ async fn run_wlr_loop(
                         let tx_clone = cmd_tx.clone();
                         let sc_shutdown = shutdown_rx.clone();
                         tokio::spawn(async move {
-                            let res =
-                                acquire_screencast_receiver(&sc_slot, &tx_clone, sc_shutdown).await;
+                            let res = acquire_screencast_receiver(
+                                state_dir,
+                                &sc_slot,
+                                &tx_clone,
+                                sc_shutdown,
+                            )
+                            .await;
                             let _ = reply.send(res);
                         });
                     }
@@ -1440,6 +1446,7 @@ async fn wait_for_shutdown(shutdown_rx: &mut tokio::sync::watch::Receiver<bool>)
 }
 
 async fn acquire_screencast_receiver(
+    state_dir: &'static str,
     slot: &tokio::sync::Mutex<Option<WlrScreenCastState>>,
     cmd_tx: &mpsc::UnboundedSender<WlrCommand>,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
@@ -1462,7 +1469,7 @@ async fn acquire_screencast_receiver(
         return Ok(Arc::clone(&sc.pw_receiver));
     }
 
-    let sc = connect_wlr_screencast(shutdown_rx.clone()).await?;
+    let sc = connect_wlr_screencast(state_dir, shutdown_rx.clone()).await?;
     if is_shutdown(&shutdown_rx) {
         sc.pw_receiver.stop();
         close_portal_session(&sc.session).await;
@@ -1492,19 +1499,20 @@ async fn invalidate_screencast_receiver(
 }
 
 async fn connect_wlr_screencast(
+    state_dir: &'static str,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<WlrScreenCastState> {
     if is_shutdown(&shutdown_rx) {
         bail!("Wayland wlroots session is shutting down");
     }
 
-    let token_path = restore_token_path(WLR_SCREENCAST_TOKEN_FILE);
+    let token_path = restore_token_path(state_dir, WLR_SCREENCAST_TOKEN_FILE);
     let saved_token = match token_path.clone() {
         Some(p) => load_restore_token_async(p).await,
         None => None,
     };
 
-    match try_connect_wlr_screencast(saved_token.as_deref(), shutdown_rx.clone()).await {
+    match try_connect_wlr_screencast(state_dir, saved_token.as_deref(), shutdown_rx.clone()).await {
         Ok(sc) => Ok(sc),
         Err(err) => {
             if saved_token.is_some()
@@ -1518,7 +1526,7 @@ async fn connect_wlr_screencast(
                     error = %err,
                     "wlroots ScreenCast portal handshake with restore token failed; cleared stale token and retrying once"
                 );
-                return try_connect_wlr_screencast(None, shutdown_rx).await;
+                return try_connect_wlr_screencast(state_dir, None, shutdown_rx).await;
             }
             Err(err)
         }
@@ -1526,6 +1534,7 @@ async fn connect_wlr_screencast(
 }
 
 async fn try_connect_wlr_screencast(
+    state_dir: &'static str,
     saved_token: Option<&str>,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<WlrScreenCastState> {
@@ -1600,7 +1609,7 @@ async fn try_connect_wlr_screencast(
             if let Some(new_token) = start_response
                 .restore_token()
                 .filter(|t| !t.trim().is_empty())
-                && let Some(path) = restore_token_path(WLR_SCREENCAST_TOKEN_FILE)
+                && let Some(path) = restore_token_path(state_dir, WLR_SCREENCAST_TOKEN_FILE)
                 && let Err(err) = save_restore_token_async(path, new_token.to_string()).await
             {
                 tracing::debug!(error = %err, "failed to persist wlroots ScreenCast restore token");
@@ -1665,7 +1674,7 @@ pub(crate) struct WaylandWlrSession {
 }
 
 impl WaylandWlrSession {
-    pub(crate) fn connect_control() -> Result<Self> {
+    pub(crate) fn connect_control(state_dir: &'static str) -> Result<Self> {
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<()>>(1);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let cmd_tx_worker = cmd_tx.clone();
@@ -1695,6 +1704,7 @@ impl WaylandWlrSession {
 
                 let _ = ready_tx.send(Ok(()));
                 if let Err(err) = rt.block_on(run_wlr_loop(
+                    state_dir,
                     objs,
                     cmd_rx,
                     cmd_tx_worker,

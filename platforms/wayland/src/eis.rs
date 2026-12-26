@@ -14,8 +14,6 @@ use reis::tokio::EiConvertEventStream;
 
 use platform_ports::{NormalizedPoint, ScrollDirection};
 
-const EIS_CLIENT_NAME: &str = "gehihi-wibu";
-
 /// Stream metadata returned by `RemoteDesktop.Start` / `ScreenCast.Start`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PortalStreamInfo {
@@ -242,6 +240,7 @@ impl EisClient {
     /// bind required seat capabilities, and wait until required devices are resumed.
     pub(crate) async fn connect(
         fd: OwnedFd,
+        client_name: &str,
         stream_info: Option<PortalStreamInfo>,
         timeout: Duration,
     ) -> Result<Self> {
@@ -250,7 +249,7 @@ impl EisClient {
 
         let (connection, events) = tokio::time::timeout(
             timeout,
-            context.handshake_tokio(EIS_CLIENT_NAME, ei::handshake::ContextType::Sender),
+            context.handshake_tokio(client_name, ei::handshake::ContextType::Sender),
         )
         .await
         .context("timed out during EIS handshake")?

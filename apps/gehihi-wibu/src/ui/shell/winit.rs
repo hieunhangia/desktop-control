@@ -137,7 +137,7 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
 
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut attrs = Window::default_attributes()
-            .with_title("Trợ lý màn hình")
+            .with_title(variant_wibu::WINDOW_TITLE)
             .with_inner_size(LogicalSize::new(
                 theme::WINDOW_WIDTH as f64,
                 theme::WINDOW_HEIGHT as f64,

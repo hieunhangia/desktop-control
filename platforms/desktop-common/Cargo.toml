@@ -3,6 +3,10 @@ name = "platform-desktop-common"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+cursor-tracking = []
+
 [dependencies]
 anyhow.workspace = true
 bytes.workspace = true

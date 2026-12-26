@@ -21,6 +21,7 @@ use futures_util::{Stream as FuturesStream, StreamExt};
 use tokio::runtime::Builder;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 
+use crate::WaylandAppIdentity;
 use crate::token_store::{
     clear_restore_token_async, load_restore_token_async, restore_token_path,
     save_restore_token_async,
@@ -84,8 +85,8 @@ pub fn is_native_wayland() -> bool {
     is_wayland_env(xdg.as_deref(), wayland_display.as_deref())
 }
 
-fn control_restore_token_path() -> Option<PathBuf> {
-    restore_token_path(CONTROL_TOKEN_FILE_NAME)
+fn control_restore_token_path(state_dir: &str) -> Option<PathBuf> {
+    restore_token_path(state_dir, CONTROL_TOKEN_FILE_NAME)
 }
 
 fn stream_to_portal_info(stream: &Stream) -> PortalStreamInfo {
@@ -288,17 +289,19 @@ pub(crate) fn is_portal_cancelled_error(err: &anyhow::Error) -> bool {
 }
 
 async fn run_portal_worker(
+    identity: WaylandAppIdentity,
     ready_tx: std::sync::mpsc::SyncSender<Result<ControlStreamState>>,
     cmd_rx: mpsc::UnboundedReceiver<PortalCommand>,
     alive: Arc<AtomicBool>,
 ) {
-    let token_path = control_restore_token_path();
+    let token_path = control_restore_token_path(identity.state_dir);
 
     let saved_token = match token_path.clone() {
         Some(p) => load_restore_token_async(p).await,
         None => None,
     };
     let retry_cmd_rx = match try_connect_and_run_portal(
+        identity,
         saved_token.as_deref(),
         &ready_tx,
         cmd_rx,
@@ -327,7 +330,7 @@ async fn run_portal_worker(
 
     if let Some(cmd_rx) = retry_cmd_rx
         && let Err((err, _)) =
-            try_connect_and_run_portal(None, &ready_tx, cmd_rx, &alive).await
+            try_connect_and_run_portal(identity, None, &ready_tx, cmd_rx, &alive).await
     {
         alive.store(false, Ordering::Release);
         let _ = ready_tx.send(Err(err));
@@ -397,6 +400,7 @@ fn session_object_path<T: SessionPortal>(session: &Session<T>) -> Option<String>
 }
 
 async fn try_connect_and_run_portal(
+    identity: WaylandAppIdentity,
     saved_token: Option<&str>,
     ready_tx: &std::sync::mpsc::SyncSender<Result<ControlStreamState>>,
     cmd_rx: mpsc::UnboundedReceiver<PortalCommand>,
@@ -587,7 +591,7 @@ async fn try_connect_and_run_portal(
         .restore_token()
         .filter(|t| !t.trim().is_empty())
     {
-        let token_path = control_restore_token_path();
+        let token_path = control_restore_token_path(identity.state_dir);
 
         if let Some(path) = token_path
             && let Err(err) = save_restore_token_async(path, new_token.to_string()).await
@@ -629,7 +633,7 @@ async fn try_connect_and_run_portal(
         ))
     );
     let mut eis = try_or_close!(
-        EisClient::connect(eis_fd, stream_info, HANDSHAKE_TIMEOUT)
+        EisClient::connect(eis_fd, identity.eis_client_name, stream_info, HANDSHAKE_TIMEOUT)
             .await
             .context("failed to establish EIS input session")
     );
@@ -922,7 +926,7 @@ pub(crate) struct WaylandPortalSession {
 
 impl WaylandPortalSession {
     /// Connect to `xdg-desktop-portal` with keyboard, pointer, clipboard, and screencast enabled.
-    pub(crate) fn connect_control() -> Result<Self> {
+    pub(crate) fn connect_control(identity: WaylandAppIdentity) -> Result<Self> {
         let (ready_tx, ready_rx) =
             std::sync::mpsc::sync_channel::<Result<ControlStreamState>>(1);
 
@@ -943,7 +947,7 @@ impl WaylandPortalSession {
                 };
 
                 rt.block_on(async move {
-                    run_portal_worker(ready_tx, cmd_rx, alive_worker).await;
+                    run_portal_worker(identity, ready_tx, cmd_rx, alive_worker).await;
                 });
             })
             .context("failed to spawn wayland portal thread")?;
@@ -1358,13 +1362,15 @@ fn select_backend_for_env() -> WaylandBackendKind {
 /// Lazily initialized unified native Wayland control adapter sharing a single backend session
 /// for [`TextTyper`], [`KeyboardPort`], [`ClipboardPort`], [`PointerPort`], and [`ScreenSnapshotPort`].
 pub struct LazyWaylandControl {
+    identity: WaylandAppIdentity,
     session: Mutex<Option<WaylandSessionBackend>>,
     paste_restore_delay: Duration,
 }
 
 impl LazyWaylandControl {
-    pub fn new() -> Self {
+    pub fn new(identity: WaylandAppIdentity) -> Self {
         Self {
+            identity,
             session: Mutex::new(None),
             paste_restore_delay: DEFAULT_PASTE_RESTORE_DELAY,
         }
@@ -1383,12 +1389,12 @@ impl LazyWaylandControl {
         }
 
         let created = match select_backend_for_env() {
-            WaylandBackendKind::Wlr => {
-                WaylandSessionBackend::Wlr(Arc::new(WaylandWlrSession::connect_control()?))
-            }
-            WaylandBackendKind::PortalEis => {
-                WaylandSessionBackend::Portal(Arc::new(WaylandPortalSession::connect_control()?))
-            }
+            WaylandBackendKind::Wlr => WaylandSessionBackend::Wlr(Arc::new(
+                WaylandWlrSession::connect_control(self.identity.state_dir)?,
+            )),
+            WaylandBackendKind::PortalEis => WaylandSessionBackend::Portal(Arc::new(
+                WaylandPortalSession::connect_control(self.identity)?,
+            )),
         };
         *guard = Some(created.clone());
         Ok(created)
@@ -1404,12 +1410,6 @@ impl LazyWaylandControl {
         {
             *guard = None;
         }
-    }
-}
-
-impl Default for LazyWaylandControl {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

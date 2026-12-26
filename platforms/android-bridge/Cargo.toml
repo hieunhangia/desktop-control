@@ -24,7 +24,7 @@ live-session.workspace = true
 platform-ports.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
-session-runtime.workspace = true
+session-runtime = { workspace = true, features = ["voice-fx"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tracing.workspace = true

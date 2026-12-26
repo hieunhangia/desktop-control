@@ -11,18 +11,23 @@ use cpal::{FromSample, Sample, SampleFormat, StreamConfig};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 use tokio::sync::mpsc;
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
+#[cfg(feature = "voice-fx")]
+use tracing::info;
 
 use crate::dsp::{
     CAPTURE_APM_FRAME_SAMPLES, CAPTURE_CHUNK_SAMPLES, CAPTURE_SAMPLE_RATE, LinearResampler,
     PLAYBACK_SAMPLE_RATE, VoiceProcessor, compute_rms, f32_to_pcm16_le, pcm16_le_to_f32,
 };
 use crate::echo_guard::{EchoGuard, EchoGuardConfig};
+#[cfg(feature = "voice-fx")]
 use crate::voice_fx::{VoiceFxConfig, VoiceFxProcessor};
 
 const PLAYBACK_RB_CAPACITY: usize = PLAYBACK_SAMPLE_RATE as usize * 10;
 const RENDER_REF_RB_CAPACITY: usize = CAPTURE_SAMPLE_RATE as usize / 2;
+#[cfg(feature = "playback-reference")]
 const PLAYBACK_MONITOR_WINDOW_SAMPLES: usize = CAPTURE_APM_FRAME_SAMPLES * 2;
+#[cfg(feature = "voice-fx")]
 const PLAYBACK_FX_CHANNEL_CAPACITY: usize = 128;
 const DSP_IDLE_SLEEP: Duration = Duration::from_millis(5);
 
@@ -45,6 +50,7 @@ pub enum CaptureEvent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AudioEvent {
+    #[cfg(feature = "playback-reference")]
     PlaybackReferenceChunk {
         sample_rate: u32,
         samples: Vec<f32>,
@@ -58,7 +64,9 @@ pub enum AudioEvent {
 pub struct AudioEngineConfig {
     pub echo_guard: EchoGuardConfig,
     pub playback_lead_ms: u32,
+    #[cfg(feature = "voice-fx")]
     pub voice_fx: VoiceFxConfig,
+    #[cfg(feature = "playback-reference")]
     pub emit_playback_reference: bool,
 }
 
@@ -67,7 +75,9 @@ impl Default for AudioEngineConfig {
         Self {
             echo_guard: EchoGuardConfig::default(),
             playback_lead_ms: 30,
+            #[cfg(feature = "voice-fx")]
             voice_fx: VoiceFxConfig::default(),
+            #[cfg(feature = "playback-reference")]
             emit_playback_reference: false,
         }
     }
@@ -174,6 +184,7 @@ struct SharedControls {
     mic_muted: AtomicBool,
     is_playing: AtomicBool,
     interrupt_epoch: AtomicU64,
+    #[cfg(feature = "voice-fx")]
     fx_reset_epoch: AtomicU64,
     playback_gain_bits: AtomicU32,
 }
@@ -185,29 +196,41 @@ impl SharedControls {
             mic_muted: AtomicBool::new(false),
             is_playing: AtomicBool::new(false),
             interrupt_epoch: AtomicU64::new(0),
+            #[cfg(feature = "voice-fx")]
             fx_reset_epoch: AtomicU64::new(0),
             playback_gain_bits: AtomicU32::new(1.0f32.to_bits()),
         }
     }
 }
 
+#[cfg(feature = "voice-fx")]
 enum PlaybackIngestCmd {
     Pcm24k { epoch: u64, bytes: Bytes },
     Flush { epoch: u64 },
 }
 
+#[cfg(not(feature = "voice-fx"))]
+struct DirectPlaybackIngest {
+    prod: HeapProd<f32>,
+    scratch: Vec<f32>,
+}
+
 /// Thread-safe native audio engine bridging `cpal` streams with the Tokio session & UI.
 pub struct VoiceAudioEngine {
     controls: Arc<SharedControls>,
+    #[cfg(feature = "voice-fx")]
     fx_cmd_tx: Option<std::sync::mpsc::SyncSender<PlaybackIngestCmd>>,
+    #[cfg(not(feature = "voice-fx"))]
+    playback_prod: std::sync::Mutex<DirectPlaybackIngest>,
     io_stop_tx: Option<std::sync::mpsc::SyncSender<()>>,
+    #[cfg(feature = "voice-fx")]
     fx_thread: Option<JoinHandle<()>>,
     io_thread: Option<JoinHandle<()>>,
     dsp_thread: Option<JoinHandle<()>>,
 }
 
 impl VoiceAudioEngine {
-    /// Starts the native `cpal` input/output streams and the dedicated DSP & playback FX threads.
+    /// Starts the native `cpal` input/output streams and dedicated DSP (and optional playback FX) threads.
     pub fn start(
         config: AudioEngineConfig,
         capture_tx: mpsc::Sender<CaptureEvent>,
@@ -223,6 +246,7 @@ impl VoiceAudioEngine {
 
         let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(u32, HeapCons<f32>)>>(1);
         let (io_stop_tx, io_stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        #[cfg(feature = "voice-fx")]
         let (fx_cmd_tx, fx_cmd_rx) =
             std::sync::mpsc::sync_channel::<PlaybackIngestCmd>(PLAYBACK_FX_CHANNEL_CAPACITY);
 
@@ -265,6 +289,7 @@ impl VoiceAudioEngine {
         };
 
         let dsp_controls = Arc::clone(&controls);
+        #[cfg(feature = "playback-reference")]
         let emit_playback_reference = config.emit_playback_reference;
         let dsp_thread = match thread::Builder::new()
             .name("audio-dsp".to_string())
@@ -275,6 +300,7 @@ impl VoiceAudioEngine {
                     capture_cons,
                     render_ref_cons,
                     config.echo_guard,
+                    #[cfg(feature = "playback-reference")]
                     emit_playback_reference,
                     &capture_tx,
                     &event_tx,
@@ -293,42 +319,52 @@ impl VoiceAudioEngine {
             }
         };
 
-        if config.voice_fx.is_active() {
-            info!(
-                preset = config.voice_fx.preset.as_str(),
-                pitch_semitones = config.voice_fx.pitch_semitones,
-                formant_brightness = config.voice_fx.formant_brightness,
-                chest_cut_db = config.voice_fx.chest_cut_db,
-                "Voice FX enabled on 24 kHz playback path"
-            );
-        }
+        #[cfg(feature = "voice-fx")]
+        let fx_thread = {
+            if config.voice_fx.is_active() {
+                info!(
+                    preset = config.voice_fx.preset.as_str(),
+                    pitch_semitones = config.voice_fx.pitch_semitones,
+                    formant_brightness = config.voice_fx.formant_brightness,
+                    chest_cut_db = config.voice_fx.chest_cut_db,
+                    "Voice FX enabled on 24 kHz playback path"
+                );
+            }
 
-        let fx_controls = Arc::clone(&controls);
-        let fx_config = config.voice_fx;
-        let fx_thread = match thread::Builder::new()
-            .name("audio-fx".to_string())
-            .spawn(move || {
-                run_audio_fx_thread(&fx_controls, playback_prod, fx_config, &fx_cmd_rx);
-            }) {
-            Ok(handle) => handle,
-            Err(e) => {
-                controls.running.store(false, Ordering::Release);
-                drop(fx_cmd_tx);
-                let _ = io_stop_tx.try_send(());
-                drop(io_stop_tx);
-                let _ = io_thread.join();
-                let _ = dsp_thread.join();
-                return Err(anyhow!(format_audio_error_vietnamese(
-                    "khởi tạo bộ xử lý giọng nói",
-                    &e.to_string()
-                )));
+            let fx_controls = Arc::clone(&controls);
+            let fx_config = config.voice_fx;
+            match thread::Builder::new()
+                .name("audio-fx".to_string())
+                .spawn(move || {
+                    run_audio_fx_thread(&fx_controls, playback_prod, fx_config, &fx_cmd_rx);
+                }) {
+                Ok(handle) => handle,
+                Err(e) => {
+                    controls.running.store(false, Ordering::Release);
+                    drop(fx_cmd_tx);
+                    let _ = io_stop_tx.try_send(());
+                    drop(io_stop_tx);
+                    let _ = io_thread.join();
+                    let _ = dsp_thread.join();
+                    return Err(anyhow!(format_audio_error_vietnamese(
+                        "khởi tạo bộ xử lý giọng nói",
+                        &e.to_string()
+                    )));
+                }
             }
         };
 
         Ok(Self {
             controls,
+            #[cfg(feature = "voice-fx")]
             fx_cmd_tx: Some(fx_cmd_tx),
+            #[cfg(not(feature = "voice-fx"))]
+            playback_prod: std::sync::Mutex::new(DirectPlaybackIngest {
+                prod: playback_prod,
+                scratch: Vec::with_capacity(2048),
+            }),
             io_stop_tx: Some(io_stop_tx),
+            #[cfg(feature = "voice-fx")]
             fx_thread: Some(fx_thread),
             io_thread: Some(io_thread),
             dsp_thread: Some(dsp_thread),
@@ -340,19 +376,38 @@ impl VoiceAudioEngine {
         if pcm_bytes.is_empty() {
             return;
         }
-        let Some(tx) = self.fx_cmd_tx.as_ref() else {
-            return;
-        };
-        let epoch = self.controls.fx_reset_epoch.load(Ordering::Acquire);
-        if let Err(err) = tx.try_send(PlaybackIngestCmd::Pcm24k {
-            epoch,
-            bytes: pcm_bytes,
-        }) {
-            debug!(?err, "audio-fx channel unavailable during enqueue_pcm24k");
+        #[cfg(feature = "voice-fx")]
+        {
+            let Some(tx) = self.fx_cmd_tx.as_ref() else {
+                return;
+            };
+            let epoch = self.controls.fx_reset_epoch.load(Ordering::Acquire);
+            if let Err(err) = tx.try_send(PlaybackIngestCmd::Pcm24k {
+                epoch,
+                bytes: pcm_bytes,
+            }) {
+                debug!(?err, "audio-fx channel unavailable during enqueue_pcm24k");
+            }
+        }
+        #[cfg(not(feature = "voice-fx"))]
+        {
+            if let Ok(mut ingest) = self.playback_prod.lock() {
+                ingest.scratch.clear();
+                pcm16_le_to_f32(&pcm_bytes, &mut ingest.scratch);
+                let DirectPlaybackIngest { prod, scratch } = &mut *ingest;
+                let pushed = prod.push_slice(scratch);
+                if pushed < scratch.len() {
+                    debug!(
+                        dropped = scratch.len() - pushed,
+                        "playback ring buffer full, dropped samples"
+                    );
+                }
+            }
         }
     }
 
     /// Flushes any trailing samples buffered in the voice FX processor at turn completion.
+    #[cfg(feature = "voice-fx")]
     pub fn flush_playback_fx(&self) {
         let Some(tx) = self.fx_cmd_tx.as_ref() else {
             return;
@@ -365,6 +420,7 @@ impl VoiceAudioEngine {
 
     /// Immediately flushes queued speaker playback and resets echo-guard barge-in state.
     pub fn interrupt_playback(&self) {
+        #[cfg(feature = "voice-fx")]
         self.controls.fx_reset_epoch.fetch_add(1, Ordering::AcqRel);
         self.controls.interrupt_epoch.fetch_add(1, Ordering::AcqRel);
         self.controls
@@ -384,11 +440,13 @@ impl VoiceAudioEngine {
 
     fn shutdown(&mut self) {
         self.controls.running.store(false, Ordering::Release);
+        #[cfg(feature = "voice-fx")]
         drop(self.fx_cmd_tx.take());
         if let Some(tx) = self.io_stop_tx.take() {
             let _ = tx.try_send(());
             drop(tx);
         }
+        #[cfg(feature = "voice-fx")]
         if let Some(handle) = self.fx_thread.take() {
             let _ = handle.join();
         }
@@ -407,6 +465,7 @@ impl Drop for VoiceAudioEngine {
     }
 }
 
+#[cfg(feature = "voice-fx")]
 fn run_audio_fx_thread(
     controls: &Arc<SharedControls>,
     mut prod: HeapProd<f32>,
@@ -898,7 +957,7 @@ fn run_audio_dsp_thread(
     mut capture_cons: HeapCons<f32>,
     mut render_ref_cons: HeapCons<f32>,
     echo_guard_cfg: EchoGuardConfig,
-    emit_playback_reference: bool,
+    #[cfg(feature = "playback-reference")] emit_playback_reference: bool,
     capture_tx: &mpsc::Sender<CaptureEvent>,
     event_tx: &mpsc::Sender<AudioEvent>,
 ) {
@@ -912,6 +971,7 @@ fn run_audio_dsp_thread(
 
     let mut render_accum: Vec<f32> = Vec::with_capacity(1024);
     let mut render_cursor = 0usize;
+    #[cfg(feature = "playback-reference")]
     let mut playback_monitor_accum: Vec<f32> = if emit_playback_reference {
         Vec::with_capacity(PLAYBACK_MONITOR_WINDOW_SAMPLES)
     } else {
@@ -943,6 +1003,7 @@ fn run_audio_dsp_thread(
             if was_barge_in {
                 let _ = event_tx.try_send(AudioEvent::BargeInStateChanged(false));
             }
+            #[cfg(feature = "playback-reference")]
             playback_monitor_accum.clear();
         }
 
@@ -950,6 +1011,7 @@ fn run_audio_dsp_thread(
         if is_playing != last_playing {
             last_playing = is_playing;
             let _ = event_tx.try_send(AudioEvent::PlaybackStateChanged(is_playing));
+            #[cfg(feature = "playback-reference")]
             if !is_playing {
                 playback_monitor_accum.clear();
             }
@@ -971,6 +1033,7 @@ fn run_audio_dsp_thread(
                 render_cursor += CAPTURE_APM_FRAME_SAMPLES;
                 processor.feed_render_10ms(&frame_10ms);
 
+                #[cfg(feature = "playback-reference")]
                 if emit_playback_reference {
                     if is_playing {
                         playback_monitor_accum.extend_from_slice(&frame_10ms);
@@ -1333,6 +1396,7 @@ mod tests {
         assert!(should_emit_audio_stream_end(true, false, true));
     }
 
+    #[cfg(feature = "voice-fx")]
     #[test]
     fn audio_fx_thread_drops_stale_chunks_after_interrupt_epoch_bump() {
         let controls = Arc::new(SharedControls::new());

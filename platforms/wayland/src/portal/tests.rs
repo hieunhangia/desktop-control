@@ -161,7 +161,10 @@
 
     #[test]
     fn lazy_wayland_control_validates_args_before_portal() {
-        let ctrl = LazyWaylandControl::new();
+        let ctrl = LazyWaylandControl::new(WaylandAppIdentity {
+            eis_client_name: "test-app",
+            state_dir: "test-app",
+        });
         assert!(ctrl.type_text("bad\ntext", PasteShortcut::CtrlV).is_err());
         assert!(ctrl.type_text("", PasteShortcut::CtrlV).is_err());
         assert!(ctrl.scroll(None, ScrollDirection::Down, 0).is_err());

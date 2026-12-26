@@ -1,4 +1,4 @@
-//! Native Linux Wayland platform adapter (Portal, PipeWire, EIS, wlr-virtual-input, ext-capture, Hyprland cursor, system controls).
+//! Native Linux Wayland platform adapter (Portal, PipeWire, EIS, wlr-virtual-input, ext-capture, system controls).
 
 #[cfg(target_os = "linux")]
 mod cursor;
@@ -30,8 +30,17 @@ use platform_desktop_common::control::DesktopControlPorts;
 use platform_ports::{ClipboardPort, KeyboardPort, PointerPort, ScreenSnapshotPort, TextTyper};
 
 #[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaylandAppIdentity {
+    pub eis_client_name: &'static str,
+    pub state_dir: &'static str,
+}
+
+#[cfg(target_os = "linux")]
+pub use cursor::PlatformPointerProbe;
+#[cfg(all(target_os = "linux", feature = "cursor-tracking"))]
 pub use cursor::{
-    HyprlandLayerGeometry, HyprlandMonitor, PlatformPointerProbe, parse_hyprland_cursorpos_json,
+    HyprlandLayerGeometry, HyprlandMonitor, parse_hyprland_cursorpos_json,
     parse_hyprland_monitors_json, start_native_poller,
 };
 #[cfg(target_os = "linux")]
@@ -42,8 +51,8 @@ pub use screen::WaylandCaptureHandle;
 pub use system::create_system_control;
 
 #[cfg(target_os = "linux")]
-pub fn create_control_ports() -> DesktopControlPorts {
-    let ctrl = Arc::new(LazyWaylandControl::new());
+pub fn create_control_ports(identity: WaylandAppIdentity) -> DesktopControlPorts {
+    let ctrl = Arc::new(LazyWaylandControl::new(identity));
     DesktopControlPorts {
         typer: Arc::clone(&ctrl) as Arc<dyn TextTyper>,
         keyboard: Arc::clone(&ctrl) as Arc<dyn KeyboardPort>,

@@ -3,6 +3,11 @@ name = "voice-audio"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+voice-fx = []
+playback-reference = []
+
 [dependencies]
 anyhow.workspace = true
 bytes.workspace = true

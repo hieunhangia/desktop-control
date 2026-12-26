@@ -26,10 +26,17 @@ pub fn init_dpi_awareness() {
     platform_windows::init_windows_dpi_awareness();
 }
 
+#[cfg(target_os = "linux")]
+const WAYLAND_IDENTITY: platform_wayland::WaylandAppIdentity =
+    platform_wayland::WaylandAppIdentity {
+        eis_client_name: variant_wibu::WAYLAND_EIS_CLIENT_NAME,
+        state_dir: variant_wibu::WAYLAND_STATE_DIR,
+    };
+
 pub fn create_control_ports() -> DesktopControlPorts {
     #[cfg(target_os = "linux")]
     {
-        platform_wayland::create_control_ports()
+        platform_wayland::create_control_ports(WAYLAND_IDENTITY)
     }
     #[cfg(target_os = "windows")]
     {
@@ -93,6 +100,7 @@ impl ScreenCaptureEngine {
             #[cfg(target_os = "linux")]
             DisplayServer::Wayland => {
                 let handle = platform_wayland::WaylandCaptureHandle::start(
+                    WAYLAND_IDENTITY,
                     config,
                     event_tx.clone(),
                     Arc::clone(&running),
@@ -214,7 +222,7 @@ fn start_platform_poller(
 ) -> Option<JoinHandle<()>> {
     #[cfg(target_os = "linux")]
     {
-        platform_wayland::start_native_poller(tx, running)
+        platform_wayland::start_native_poller(tx, running, variant_wibu::WAYLAND_LAYER_NAMESPACE)
     }
     #[cfg(target_os = "windows")]
     {

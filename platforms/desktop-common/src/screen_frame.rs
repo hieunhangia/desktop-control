@@ -242,6 +242,7 @@ pub fn encode_frame_jpeg(frame: &RawFrame, max_dim: u32, quality: u8) -> Result<
 /// Draws a high-contrast cursor marker centered at `(cx, cy)` directly into `frame.data`.
 ///
 /// Safely no-ops if `(cx, cy)` is out of bounds or `frame` dimensions/buffer are invalid.
+#[cfg(feature = "cursor-tracking")]
 pub fn draw_cursor_marker(frame: &mut RawFrame, cx: i32, cy: i32) {
     if frame.width == 0 || frame.height == 0 {
         return;
@@ -445,6 +446,7 @@ mod tests {
         assert!(bytes.starts_with(&[0xFF, 0xD8]));
     }
 
+    #[cfg(feature = "cursor-tracking")]
     #[test]
     fn draw_cursor_marker_draws_for_bgrx_and_rgba_and_handles_oob() {
         for format in [PixelFormat::Bgrx, PixelFormat::Rgba] {

@@ -1,36 +1,53 @@
+#[cfg(feature = "cursor-tracking")]
 use std::mem::size_of;
+#[cfg(feature = "cursor-tracking")]
 use std::sync::Arc;
+#[cfg(feature = "cursor-tracking")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "cursor-tracking")]
 use std::thread::{self, JoinHandle};
+#[cfg(feature = "cursor-tracking")]
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "cursor-tracking")]
 use tokio::sync::watch;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+#[cfg(feature = "cursor-tracking")]
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::POINT;
+#[cfg(feature = "cursor-tracking")]
 use windows_sys::core::BOOL;
+#[cfg(feature = "cursor-tracking")]
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
+#[cfg(feature = "cursor-tracking")]
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+#[cfg(feature = "cursor-tracking")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect,
+    EnumWindows, GW_OWNER, GetSystemMetrics, GetWindow, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
     SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
+#[cfg(feature = "cursor-tracking")]
 use platform_desktop_common::cursor::{
     CURSOR_POLL_INTERVAL, GlobalCursorSample, build_physical_cursor_sample, cursor_sample_changed,
 };
 
+#[cfg(feature = "cursor-tracking")]
 const WINDOW_LOOKUP_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 
+#[cfg(feature = "cursor-tracking")]
 struct EnumState {
     target_pid: u32,
     best_unowned: Option<(HWND, i64)>,
     best_any: Option<(HWND, i64)>,
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn query_visible_window_rect(hwnd: HWND) -> Option<RECT> {
     let mut cloaked: u32 = 0;
     // SAFETY: `hwnd` is a valid window handle and `cloaked` is a stack-allocated `u32`.
@@ -73,6 +90,7 @@ fn query_visible_window_rect(hwnd: HWND) -> Option<RECT> {
     }
 }
 
+#[cfg(feature = "cursor-tracking")]
 unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if hwnd.is_null() || lparam == 0 {
         return 1;
@@ -121,6 +139,7 @@ unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL 
     1
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn find_app_window() -> Option<HWND> {
     let mut state = EnumState {
         target_pid: std::process::id(),
@@ -137,6 +156,7 @@ fn find_app_window() -> Option<HWND> {
     state.best_unowned.or(state.best_any).map(|(h, _)| h)
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn query_virtual_screen_rect() -> Option<(i32, i32, i32, i32)> {
     // SAFETY: `GetSystemMetrics` is thread-safe and takes integer metric constants.
     let (vx, vy, vw, vh) = unsafe {
@@ -158,6 +178,7 @@ fn query_virtual_screen_rect() -> Option<(i32, i32, i32, i32)> {
     Some((vx, vy, vx.saturating_add(vw), vy.saturating_add(vh)))
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn query_monitor_rect_for_point(pt: POINT) -> Option<(i32, i32, i32, i32)> {
     // SAFETY: `MonitorFromPoint` takes `POINT` by value and returns a monitor handle or NULL.
     let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
@@ -196,6 +217,7 @@ fn query_monitor_rect_for_point(pt: POINT) -> Option<(i32, i32, i32, i32)> {
     }
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn query_window_and_monitor(hwnd: HWND) -> Option<((i32, i32, i32, i32), (i32, i32, i32, i32))> {
     if hwnd.is_null() {
         return None;
@@ -254,6 +276,7 @@ fn query_window_and_monitor(hwnd: HWND) -> Option<((i32, i32, i32, i32), (i32, i
     ))
 }
 
+#[cfg(feature = "cursor-tracking")]
 pub(crate) fn poll_cursor_sample_with_hwnd(
     cached_hwnd: &mut Option<HWND>,
     last_lookup_at: &mut Option<Instant>,
@@ -288,6 +311,7 @@ pub(crate) fn poll_cursor_sample_with_hwnd(
     build_physical_cursor_sample(pt.x, pt.y, mon_rect, None)
 }
 
+#[cfg(feature = "cursor-tracking")]
 pub fn start_native_poller(
     tx: watch::Sender<Option<GlobalCursorSample>>,
     running: Arc<AtomicBool>,

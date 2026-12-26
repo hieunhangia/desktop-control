@@ -57,7 +57,7 @@ use crate::ui::hud::{
 use crate::ui::renderer::NativeRenderer;
 use crate::ui::theme;
 
-const LAYER_NAMESPACE: &str = "gehihi-wibu";
+const LAYER_NAMESPACE: &str = variant_wibu::WAYLAND_LAYER_NAMESPACE;
 const LAYER_MARGIN: i32 = 10;
 const MAX_CLIPBOARD_PASTE_BYTES: usize = 1024 * 1024;
 

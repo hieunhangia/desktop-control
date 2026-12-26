@@ -1,25 +1,39 @@
+#[cfg(feature = "cursor-tracking")]
 use std::env;
+#[cfg(feature = "cursor-tracking")]
 use std::io::{Read, Write};
+#[cfg(feature = "cursor-tracking")]
 use std::os::unix::net::UnixStream;
+#[cfg(feature = "cursor-tracking")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "cursor-tracking")]
 use std::sync::Arc;
+#[cfg(feature = "cursor-tracking")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "cursor-tracking")]
 use std::thread::{self, JoinHandle};
+#[cfg(feature = "cursor-tracking")]
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "cursor-tracking")]
 use serde_json::Value;
+#[cfg(feature = "cursor-tracking")]
 use tokio::sync::watch;
 
+#[cfg(feature = "cursor-tracking")]
 use platform_desktop_common::cursor::{
     CURSOR_POLL_INTERVAL, CursorCoordinateSpace, GlobalCursorSample, WindowScreenRect,
     cursor_sample_changed,
 };
 
+#[cfg(feature = "cursor-tracking")]
 const HYPRLAND_IPC_TIMEOUT: Duration = Duration::from_millis(150);
+#[cfg(feature = "cursor-tracking")]
 const MONITORS_REFRESH_INTERVAL: Duration = Duration::from_secs(3);
+#[cfg(feature = "cursor-tracking")]
 const LAYERS_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
-const LAYER_NAMESPACE: &str = "gehihi-wibu";
 
+#[cfg(feature = "cursor-tracking")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct HyprlandMonitor {
     pub name: String,
@@ -30,6 +44,7 @@ pub struct HyprlandMonitor {
     pub focused: bool,
 }
 
+#[cfg(feature = "cursor-tracking")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct HyprlandLayerGeometry {
     pub monitor_name: String,
@@ -40,6 +55,7 @@ pub struct HyprlandLayerGeometry {
 }
 
 /// Parses Hyprland `j/cursorpos` JSON (`{"x": ..., "y": ...}`).
+#[cfg(feature = "cursor-tracking")]
 pub fn parse_hyprland_cursorpos_json(json_str: &str) -> Option<(f32, f32)> {
     let val: Value = serde_json::from_str(json_str).ok()?;
     let x = val.get("x")?.as_f64()? as f32;
@@ -53,6 +69,7 @@ pub fn parse_hyprland_cursorpos_json(json_str: &str) -> Option<(f32, f32)> {
 
 /// Parses Hyprland `j/monitors` JSON into a list of logical monitor geometries,
 /// accounting for `transform` rotation (90°/270°) and fractional `scale`.
+#[cfg(feature = "cursor-tracking")]
 pub fn parse_hyprland_monitors_json(json_str: &str) -> Vec<HyprlandMonitor> {
     let Ok(val) = serde_json::from_str::<Value>(json_str) else {
         return Vec::new();
@@ -123,6 +140,7 @@ pub fn parse_hyprland_monitors_json(json_str: &str) -> Vec<HyprlandMonitor> {
     monitors
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn virtual_monitors_bounds(monitors: &[HyprlandMonitor]) -> Option<(f32, f32, f32, f32)> {
     if monitors.is_empty() {
         return None;
@@ -150,6 +168,7 @@ fn virtual_monitors_bounds(monitors: &[HyprlandMonitor]) -> Option<(f32, f32, f3
 }
 
 /// Parses Hyprland `j/layers` JSON and extracts the first layer-shell surface matching `namespace`.
+#[cfg(feature = "cursor-tracking")]
 pub(crate) fn parse_hyprland_layer_geometry_json(
     json_str: &str,
     namespace: &str,
@@ -208,6 +227,7 @@ pub(crate) fn parse_hyprland_layer_geometry_json(
 
 /// Builds a logical `GlobalCursorSample` relative to the monitor hosting the overlay (when found),
 /// falling back to the focused monitor or virtual desktop bounding box.
+#[cfg(feature = "cursor-tracking")]
 pub(crate) fn build_hyprland_cursor_sample(
     cursor_x: f32,
     cursor_y: f32,
@@ -274,6 +294,7 @@ pub(crate) fn build_hyprland_cursor_sample(
     })
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn hyprland_socket_path() -> Option<PathBuf> {
     let sig = env::var("HYPRLAND_INSTANCE_SIGNATURE")
         .ok()
@@ -300,6 +321,7 @@ fn hyprland_socket_path() -> Option<PathBuf> {
     }
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn query_hyprland_ipc(socket_path: &Path, command: &str) -> Option<String> {
     let mut stream = UnixStream::connect(socket_path).ok()?;
     let _ = stream.set_read_timeout(Some(HYPRLAND_IPC_TIMEOUT));
@@ -311,9 +333,11 @@ fn query_hyprland_ipc(socket_path: &Path, command: &str) -> Option<String> {
     Some(resp)
 }
 
+#[cfg(feature = "cursor-tracking")]
 pub fn start_native_poller(
     tx: watch::Sender<Option<GlobalCursorSample>>,
     running: Arc<AtomicBool>,
+    layer_namespace: &'static str,
 ) -> Option<JoinHandle<()>> {
     // 1. Hyprland IPC backend
     if let Some(socket_path) = hyprland_socket_path()
@@ -322,7 +346,7 @@ pub fn start_native_poller(
         && !initial_monitors.is_empty()
     {
         let initial_layer = query_hyprland_ipc(&socket_path, "j/layers")
-            .and_then(|j| parse_hyprland_layer_geometry_json(&j, LAYER_NAMESPACE));
+            .and_then(|j| parse_hyprland_layer_geometry_json(&j, layer_namespace));
         let handle = thread::Builder::new()
             .name("cursor-hyprland".to_string())
             .spawn(move || {
@@ -346,7 +370,7 @@ pub fn start_native_poller(
                     if last_layers_at.elapsed() >= LAYERS_REFRESH_INTERVAL {
                         if let Some(layers_json) = query_hyprland_ipc(&socket_path, "j/layers") {
                             layer_geom =
-                                parse_hyprland_layer_geometry_json(&layers_json, LAYER_NAMESPACE);
+                                parse_hyprland_layer_geometry_json(&layers_json, layer_namespace);
                         }
                         last_layers_at = Instant::now();
                     }
@@ -400,7 +424,7 @@ impl PlatformPointerProbe {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cursor-tracking"))]
 mod tests {
     use super::*;
 
@@ -472,12 +496,12 @@ mod tests {
                 "levels": {
                     "1": [],
                     "3": [
-                        {"address": "0x3", "x": 1650, "y": 10, "w": 260, "h": 320, "namespace": "gehihi-wibu"}
+                        {"address": "0x3", "x": 1650, "y": 10, "w": 260, "h": 320, "namespace": "test-overlay"}
                     ]
                 }
             }
         }"#;
-        let geom = parse_hyprland_layer_geometry_json(layers_json, LAYER_NAMESPACE)
+        let geom = parse_hyprland_layer_geometry_json(layers_json, "test-overlay")
             .expect("should find overlay layer");
         assert_eq!(
             geom,
@@ -495,7 +519,7 @@ mod tests {
             None
         );
         assert_eq!(
-            parse_hyprland_layer_geometry_json("invalid json", LAYER_NAMESPACE),
+            parse_hyprland_layer_geometry_json("invalid json", "test-overlay"),
             None
         );
     }

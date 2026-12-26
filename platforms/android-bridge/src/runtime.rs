@@ -331,16 +331,14 @@ impl AndroidRuntime {
         session_options.greet_on_connect = config.greet_on_connect;
         session_options.guard_config = guard_config;
         session_options.tool_policy = None;
-        let (session, mut event_rx) = LiveVoiceSession::start(LiveVoiceSessionOptions {
-            gemini: gemini_cfg,
-            audio: audio_cfg,
-            enable_audio: config.enable_audio,
-            initial_mic_muted: false,
-            // Future 3D Avatar on Android: flip to `true` to drive LipSyncAnalyzer.
-            emit_playback_reference: false,
+        let (session, mut event_rx) = LiveVoiceSession::start(LiveVoiceSessionOptions::new(
+            gemini_cfg,
+            audio_cfg,
+            config.enable_audio,
+            false,
             session_options,
             tools,
-        })?;
+        ))?;
 
         let session_gen = self.next_gen.fetch_add(1, Ordering::Relaxed);
         let fwd_host = Arc::clone(&self.host);
@@ -379,12 +377,7 @@ impl AndroidRuntime {
                         fwd_host.on_event(AndroidBridgeEvent::Stopped);
                         break;
                     }
-                    LiveVoiceSessionEvent::Activity(_)
-                    | LiveVoiceSessionEvent::PlaybackChanged(_)
-                    | LiveVoiceSessionEvent::BargeInChanged(_)
-                    | LiveVoiceSessionEvent::PlaybackReferenceChunk { .. }
-                    | LiveVoiceSessionEvent::Interrupted
-                    | LiveVoiceSessionEvent::TurnComplete => {}
+                    _ => {}
                 }
             }
 

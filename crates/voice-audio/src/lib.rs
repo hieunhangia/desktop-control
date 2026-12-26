@@ -1,6 +1,7 @@
 pub mod dsp;
 pub mod echo_guard;
 pub mod engine;
+#[cfg(feature = "voice-fx")]
 pub mod voice_fx;
 
 pub use dsp::{
@@ -8,4 +9,5 @@ pub use dsp::{
 };
 pub use echo_guard::{EchoGuard, EchoGuardConfig, EchoGuardDecision};
 pub use engine::{AudioEngineConfig, AudioEvent, VoiceAudioEngine};
+#[cfg(feature = "voice-fx")]
 pub use voice_fx::{VoiceFxConfig, VoiceFxPreset, VoiceFxProcessor};

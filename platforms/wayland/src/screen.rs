@@ -14,12 +14,18 @@ use ashpd::desktop::screencast::{
 use ashpd::desktop::{PersistMode, ResponseError, Session};
 use pipewire as pw;
 use pw::properties::properties;
+#[cfg(feature = "cursor-tracking")]
 use pw::spa::pod::Pod;
+#[cfg(feature = "cursor-tracking")]
 use pw::spa::pod::serialize::PodSerializer;
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::WaylandAppIdentity;
+#[cfg(feature = "cursor-tracking")]
 use platform_desktop_common::cursor::{CursorCoordinateSpace, GlobalCursorSample, cursor_sample_changed};
-use platform_desktop_common::screen_frame::{EncodedFrame, RawFrame, draw_cursor_marker};
+#[cfg(feature = "cursor-tracking")]
+use platform_desktop_common::screen_frame::draw_cursor_marker;
+use platform_desktop_common::screen_frame::{EncodedFrame, RawFrame};
 use crate::pipewire_common::{
     StreamVideoFormat, build_buffers_param_pod, build_enum_format_pod, extract_raw_frame,
     parse_raw_video_format,
@@ -45,6 +51,7 @@ pub struct WaylandCaptureHandle {
 
 impl WaylandCaptureHandle {
     pub fn start(
+        identity: WaylandAppIdentity,
         config: ScreenCaptureConfig,
         event_tx: mpsc::Sender<ScreenEvent>,
         running: Arc<AtomicBool>,
@@ -74,6 +81,7 @@ impl WaylandCaptureHandle {
 
                 runtime.block_on(async move {
                     if let Err(err) = run_wayland_session(
+                        identity,
                         config,
                         event_tx.clone(),
                         thread_running,
@@ -144,6 +152,7 @@ async fn close_portal_session(session: &Session<Screencast>) {
 }
 
 async fn run_wayland_session(
+    identity: WaylandAppIdentity,
     config: ScreenCaptureConfig,
     event_tx: mpsc::Sender<ScreenEvent>,
     running: Arc<AtomicBool>,
@@ -157,7 +166,9 @@ async fn run_wayland_session(
         return Ok(());
     }
 
+    #[cfg(feature = "cursor-tracking")]
     let cursor_sink = config.cursor_sink.clone();
+    #[cfg(feature = "cursor-tracking")]
     let has_cursor_sink = cursor_sink.is_some();
 
     let portal = tokio::select! {
@@ -167,7 +178,11 @@ async fn run_wayland_session(
             let _ = ready_tx.send(Err(anyhow!("Wayland screen capture startup cancelled")));
             return Ok(());
         }
-        res = negotiate_portal(has_cursor_sink) => match res {
+        res = negotiate_portal(
+            identity,
+            #[cfg(feature = "cursor-tracking")]
+            has_cursor_sink,
+        ) => match res {
             Ok(res) => res,
             Err(err) => {
                 let _ = ready_tx.send(Err(anyhow!("{err:#}")));
@@ -235,6 +250,7 @@ async fn run_wayland_session(
     let pw_interval = (config.capture_interval / 2).max(Duration::from_millis(100));
     let pw_node_id = portal.node_id;
     let pw_fd = portal.fd;
+    #[cfg(feature = "cursor-tracking")]
     let pw_using_metadata_cursor = portal.using_metadata_cursor;
     let pw_event_tx = event_tx.clone();
     let (pw_ready_tx, pw_ready_rx) = oneshot::channel::<Result<()>>();
@@ -249,7 +265,9 @@ async fn run_wayland_session(
                 pw_node_id,
                 pw_interval,
                 pw_running,
+                #[cfg(feature = "cursor-tracking")]
                 pw_using_metadata_cursor,
+                #[cfg(feature = "cursor-tracking")]
                 cursor_sink,
                 frame_tx,
                 pw_quit_rx,
@@ -324,12 +342,16 @@ struct PortalNegotiation {
     session: Session<Screencast>,
     node_id: u32,
     fd: OwnedFd,
+    #[cfg(feature = "cursor-tracking")]
     using_metadata_cursor: bool,
 }
 
-async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiation> {
+async fn negotiate_portal(
+    identity: WaylandAppIdentity,
+    #[cfg(feature = "cursor-tracking")] want_metadata_cursor: bool,
+) -> Result<PortalNegotiation> {
     tracing::debug!("negotiate_portal: start");
-    let token_path = default_restore_token_path();
+    let token_path = default_restore_token_path(identity.state_dir);
     let saved_token = match token_path.clone() {
         Some(p) => load_restore_token_async(p).await,
         None => None,
@@ -351,6 +373,7 @@ async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiatio
     .context("timed out creating Screencast portal proxy")?
     .context("failed to connect to xdg-desktop-portal Screencast")?;
 
+    #[cfg(feature = "cursor-tracking")]
     let cursor_mode = if want_metadata_cursor {
         match tokio::time::timeout(PORTAL_RPC_TIMEOUT, proxy.available_cursor_modes()).await {
             Ok(Ok(modes)) if modes.contains(CursorMode::METADATA) => CursorMode::METADATA,
@@ -370,7 +393,10 @@ async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiatio
     } else {
         CursorMode::EMBEDDED
     };
+    #[cfg(feature = "cursor-tracking")]
     let using_metadata_cursor = cursor_mode == CursorMode::METADATA;
+    #[cfg(not(feature = "cursor-tracking"))]
+    let cursor_mode = CursorMode::EMBEDDED;
 
     match try_portal_handshake(&proxy, saved_token.as_deref(), cursor_mode).await {
         Ok((session, node_id, fd, new_token)) => {
@@ -379,11 +405,15 @@ async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiatio
             {
                 tracing::warn!(error = %err, "failed to persist Wayland restore token");
             }
+            #[cfg(feature = "cursor-tracking")]
             tracing::debug!(node_id, using_metadata_cursor, "negotiate_portal: done");
+            #[cfg(not(feature = "cursor-tracking"))]
+            tracing::debug!(node_id, "negotiate_portal: done");
             Ok(PortalNegotiation {
                 session,
                 node_id,
                 fd,
+                #[cfg(feature = "cursor-tracking")]
                 using_metadata_cursor,
             })
         }
@@ -408,11 +438,15 @@ async fn negotiate_portal(want_metadata_cursor: bool) -> Result<PortalNegotiatio
                 {
                     tracing::warn!(error = %save_err, "failed to persist new Wayland restore token");
                 }
+                #[cfg(feature = "cursor-tracking")]
                 tracing::debug!(node_id, using_metadata_cursor, "negotiate_portal: done after retry");
+                #[cfg(not(feature = "cursor-tracking"))]
+                tracing::debug!(node_id, "negotiate_portal: done after retry");
                 Ok(PortalNegotiation {
                     session,
                     node_id,
                     fd,
+                    #[cfg(feature = "cursor-tracking")]
                     using_metadata_cursor,
                 })
             } else {
@@ -525,6 +559,7 @@ async fn try_portal_handshake(
     Ok((session, node_id, fd, new_token))
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn extract_pipewire_cursor_pos(buffer: &pw::buffer::Buffer) -> Option<(i32, i32)> {
     let cursor = buffer.find_meta::<pw::spa::buffer::meta::MetaCursor>()?;
     if cursor.is_valid() {
@@ -541,8 +576,8 @@ fn run_pipewire_loop(
     node_id: u32,
     capture_interval: std::time::Duration,
     running: Arc<AtomicBool>,
-    using_metadata_cursor: bool,
-    cursor_sink: Option<watch::Sender<Option<GlobalCursorSample>>>,
+    #[cfg(feature = "cursor-tracking")] using_metadata_cursor: bool,
+    #[cfg(feature = "cursor-tracking")] cursor_sink: Option<watch::Sender<Option<GlobalCursorSample>>>,
     frame_tx: std_mpsc::SyncSender<RawFrame>,
     quit_rx: pw::channel::Receiver<()>,
     event_tx: mpsc::Sender<ScreenEvent>,
@@ -579,18 +614,26 @@ fn run_pipewire_loop(
     struct StreamUserData {
         video_format: Option<StreamVideoFormat>,
         last_capture: Option<Instant>,
+        #[cfg(feature = "cursor-tracking")]
         last_cursor: Option<(i32, i32)>,
+        #[cfg(feature = "cursor-tracking")]
         last_cursor_emit: Option<Instant>,
+        #[cfg(feature = "cursor-tracking")]
         last_cursor_sample: Option<GlobalCursorSample>,
+        #[cfg(feature = "cursor-tracking")]
         logged_cursor_meta_status: bool,
     }
 
     let user_data = StreamUserData {
         video_format: None,
         last_capture: None,
+        #[cfg(feature = "cursor-tracking")]
         last_cursor: None,
+        #[cfg(feature = "cursor-tracking")]
         last_cursor_emit: None,
+        #[cfg(feature = "cursor-tracking")]
         last_cursor_sample: None,
+        #[cfg(feature = "cursor-tracking")]
         logged_cursor_meta_status: false,
     };
 
@@ -679,39 +722,68 @@ fn run_pipewire_loop(
                 }
             };
 
-            let mut meta_buf = Vec::new();
-            let meta_pod = if using_metadata_cursor {
-                match build_cursor_meta_pod(&mut meta_buf) {
-                    Ok(pod) => Some(pod),
-                    Err(err) => {
-                        tracing::warn!(
-                            error = %err,
-                            "Failed to build PipeWire SPA_META_Cursor pod; continuing without cursor metadata"
-                        );
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-
-            match (buffers_pod, meta_pod) {
-                (Some(buffers_pod), Some(meta_pod)) => {
-                    match stream.update_params(&mut [buffers_pod, meta_pod]) {
-                        Ok(()) => {
-                            tracing::info!(
-                                "Negotiated PipeWire SPA_PARAM_Buffers and SPA_PARAM_Meta (SPA_META_Cursor)"
+            #[cfg(feature = "cursor-tracking")]
+            {
+                let mut meta_buf = Vec::new();
+                let meta_pod = if using_metadata_cursor {
+                    match build_cursor_meta_pod(&mut meta_buf) {
+                        Ok(pod) => Some(pod),
+                        Err(err) => {
+                            tracing::warn!(
+                                error = %err,
+                                "Failed to build PipeWire SPA_META_Cursor pod; continuing without cursor metadata"
                             );
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                match (buffers_pod, meta_pod) {
+                    (Some(buffers_pod), Some(meta_pod)) => {
+                        match stream.update_params(&mut [buffers_pod, meta_pod]) {
+                            Ok(()) => {
+                                tracing::info!(
+                                    "Negotiated PipeWire SPA_PARAM_Buffers and SPA_PARAM_Meta (SPA_META_Cursor)"
+                                );
+                            }
+                            Err(err) => {
+                                tracing::warn!(
+                                    error = %err,
+                                    "Failed to negotiate PipeWire SPA_PARAM_Buffers/SPA_META_Cursor via update_params"
+                                );
+                            }
+                        }
+                    }
+                    (Some(buffers_pod), None) => match stream.update_params(&mut [buffers_pod]) {
+                        Ok(()) => {
+                            tracing::debug!("Negotiated PipeWire SPA_PARAM_Buffers");
                         }
                         Err(err) => {
                             tracing::warn!(
                                 error = %err,
-                                "Failed to negotiate PipeWire SPA_PARAM_Buffers/SPA_META_Cursor via update_params"
+                                "Failed to negotiate PipeWire SPA_PARAM_Buffers via update_params"
                             );
                         }
-                    }
+                    },
+                    (None, Some(meta_pod)) => match stream.update_params(&mut [meta_pod]) {
+                        Ok(()) => {
+                            tracing::info!("Negotiated PipeWire SPA_PARAM_Meta (SPA_META_Cursor)");
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                error = %err,
+                                "Failed to negotiate PipeWire SPA_META_Cursor via update_params; continuing without cursor metadata"
+                            );
+                        }
+                    },
+                    (None, None) => {}
                 }
-                (Some(buffers_pod), None) => match stream.update_params(&mut [buffers_pod]) {
+            }
+            #[cfg(not(feature = "cursor-tracking"))]
+            if let Some(buffers_pod) = buffers_pod {
+                match stream.update_params(&mut [buffers_pod]) {
                     Ok(()) => {
                         tracing::debug!("Negotiated PipeWire SPA_PARAM_Buffers");
                     }
@@ -721,19 +793,7 @@ fn run_pipewire_loop(
                             "Failed to negotiate PipeWire SPA_PARAM_Buffers via update_params"
                         );
                     }
-                },
-                (None, Some(meta_pod)) => match stream.update_params(&mut [meta_pod]) {
-                    Ok(()) => {
-                        tracing::info!("Negotiated PipeWire SPA_PARAM_Meta (SPA_META_Cursor)");
-                    }
-                    Err(err) => {
-                        tracing::warn!(
-                            error = %err,
-                            "Failed to negotiate PipeWire SPA_META_Cursor via update_params; continuing without cursor metadata"
-                        );
-                    }
-                },
-                (None, None) => {}
+                }
             }
         })
         .process(move |stream, user_data| {
@@ -751,6 +811,7 @@ fn run_pipewire_loop(
 
             let now = Instant::now();
 
+            #[cfg(feature = "cursor-tracking")]
             if using_metadata_cursor && !user_data.logged_cursor_meta_status {
                 match buffer.find_meta::<pw::spa::buffer::meta::MetaCursor>() {
                     None => {
@@ -781,6 +842,7 @@ fn run_pipewire_loop(
                 user_data.logged_cursor_meta_status = true;
             }
 
+            #[cfg(feature = "cursor-tracking")]
             if using_metadata_cursor
                 && let Some(ref sink) = cursor_sink
                 && let Some((cx, cy)) = extract_pipewire_cursor_pos(&buffer)
@@ -815,10 +877,16 @@ fn run_pipewire_loop(
                 return;
             }
 
+            #[cfg(feature = "cursor-tracking")]
             let Some(mut frame) = extract_raw_frame(&mut buffer, fmt) else {
                 return;
             };
+            #[cfg(not(feature = "cursor-tracking"))]
+            let Some(frame) = extract_raw_frame(&mut buffer, fmt) else {
+                return;
+            };
 
+            #[cfg(feature = "cursor-tracking")]
             if using_metadata_cursor && let Some((cx, cy)) = user_data.last_cursor {
                 draw_cursor_marker(&mut frame, cx, cy);
             }
@@ -854,6 +922,7 @@ fn run_pipewire_loop(
     Ok(())
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn cursor_meta_size(width: usize, height: usize) -> i32 {
     let total = std::mem::size_of::<pw::spa::sys::spa_meta_cursor>()
         .saturating_add(std::mem::size_of::<pw::spa::sys::spa_meta_bitmap>())
@@ -861,6 +930,7 @@ fn cursor_meta_size(width: usize, height: usize) -> i32 {
     i32::try_from(total).unwrap_or(i32::MAX)
 }
 
+#[cfg(feature = "cursor-tracking")]
 fn build_cursor_meta_pod(buf: &mut Vec<u8>) -> Result<&Pod> {
     let min = i32::try_from(std::mem::size_of::<pw::spa::sys::spa_meta_cursor>())
         .context("spa_meta_cursor size exceeds i32")?;
@@ -945,6 +1015,10 @@ mod tests {
 
         let started = Instant::now();
         let res = WaylandCaptureHandle::start(
+            WaylandAppIdentity {
+                eis_client_name: "test-app",
+                state_dir: "test-app",
+            },
             ScreenCaptureConfig::default(),
             event_tx,
             running,
@@ -963,6 +1037,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "cursor-tracking")]
     #[test]
     fn build_cursor_meta_pod_serializes_valid_pod() {
         assert!(

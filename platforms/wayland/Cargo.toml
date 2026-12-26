@@ -3,6 +3,10 @@ name = "platform-wayland"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+cursor-tracking = ["platform-desktop-common/cursor-tracking", "dep:serde_json"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 anyhow.workspace = true
 ashpd.workspace = true
@@ -13,7 +17,7 @@ platform-ports.workspace = true
 reis.workspace = true
 rustix.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 tracing.workspace = true
 wayland-client.workspace = true

@@ -3,6 +3,11 @@ name = "session-runtime"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+voice-fx = ["voice-audio/voice-fx"]
+playback-reference = ["voice-audio/playback-reference"]
+
 [dependencies]
 agent-tools.workspace = true
 anyhow.workspace = true

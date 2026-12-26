@@ -5,8 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
+#[cfg(feature = "cursor-tracking")]
+use tokio::sync::watch;
 
+#[cfg(feature = "cursor-tracking")]
 use crate::cursor::GlobalCursorSample;
 use crate::screen_frame::{
     DEFAULT_CAPTURE_INTERVAL, DEFAULT_JPEG_QUALITY, DEFAULT_MAX_DIMENSION, EncodedFrame, RawFrame,
@@ -57,6 +60,7 @@ pub struct ScreenCaptureConfig {
     pub max_dimension: u32,
     pub jpeg_quality: u8,
     pub capture_interval: Duration,
+    #[cfg(feature = "cursor-tracking")]
     pub cursor_sink: Option<watch::Sender<Option<GlobalCursorSample>>>,
 }
 
@@ -66,6 +70,7 @@ impl Default for ScreenCaptureConfig {
             max_dimension: DEFAULT_MAX_DIMENSION,
             jpeg_quality: DEFAULT_JPEG_QUALITY,
             capture_interval: DEFAULT_CAPTURE_INTERVAL,
+            #[cfg(feature = "cursor-tracking")]
             cursor_sink: None,
         }
     }

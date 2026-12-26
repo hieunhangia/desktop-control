@@ -357,7 +357,7 @@
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
 
         // Pre-signaled shutdown causes acquire_screencast_receiver to bail before touching D-Bus.
-        let res = acquire_screencast_receiver(&slot, &cmd_tx, rx_pre).await;
+        let res = acquire_screencast_receiver("test-app", &slot, &cmd_tx, rx_pre).await;
         assert!(res.is_err());
 
         let slot_task = Arc::clone(&slot);
