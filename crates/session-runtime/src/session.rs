@@ -6,8 +6,8 @@ use anyhow::Result;
 use bytes::Bytes;
 use gemini_live::client::GeminiSessionConfig;
 use live_session::{
-    NormalizedRect, ServerActivity, ServerActivityState, SessionEvent, SessionHandle,
-    SessionUiSnapshot, SessionUiState, StartSessionOptions, ToolRegistry, spawn_session,
+    ServerActivity, ServerActivityState, SessionEvent, SessionHandle, SessionUiSnapshot,
+    SessionUiState, StartSessionOptions, ToolRegistry, spawn_session,
 };
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -167,7 +167,6 @@ impl LiveVoiceSession {
         });
 
         let audio_event_task = audio_event_rx.map(|mut rx| {
-            let ev_handle = handle.clone();
             let ev_tx = out_tx.clone();
             let ev_ui = Arc::clone(&ui_state);
             let emit_ref = opts.emit_playback_reference;
@@ -188,7 +187,6 @@ impl LiveVoiceSession {
                             }
                         }
                         AudioEvent::PlaybackStateChanged(playing) => {
-                            let _ = ev_handle.try_send_playback_state(playing);
                             let snap = ev_ui.lock().ok().map(|mut st| {
                                 st.on_playback_changed(playing);
                                 st.snapshot()
@@ -377,10 +375,6 @@ impl LiveVoiceSession {
 
     pub fn try_send_video_frame(&self, mime_type: &'static str, data: Bytes) -> bool {
         self.handle.try_send_video_frame(mime_type, data)
-    }
-
-    pub fn try_send_video_exclusion_rect(&self, rect: Option<NormalizedRect>) -> bool {
-        self.handle.try_send_video_exclusion_rect(rect)
     }
 
     pub async fn send_text(&self, text: String) -> Result<()> {

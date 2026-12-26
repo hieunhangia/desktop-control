@@ -13,8 +13,8 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_conf
 
 use crate::protocol::{
     AUDIO_STREAM_END_JSON, FunctionResponsePayload, GeminiEvent, MediaResolution,
-    SessionFunctionDeclaration, SetupOptions, ThinkingLevel, build_context_update_message,
-    build_realtime_text_message, build_setup_message_with_options, build_tool_response_message,
+    SessionFunctionDeclaration, SetupOptions, ThinkingLevel, build_client_text_message,
+    build_context_update_message, build_setup_message_with_options, build_tool_response_message,
     encode_realtime_audio_json, encode_realtime_video_json, parse_server_message,
 };
 
@@ -38,7 +38,6 @@ pub struct GeminiSessionConfig {
     pub tool_declarations: Vec<SessionFunctionDeclaration>,
     pub thinking_level: Option<ThinkingLevel>,
     pub media_resolution: Option<MediaResolution>,
-    pub proactive_video: bool,
     pub enable_session_resumption: bool,
     pub session_resumption_handle: Option<String>,
 }
@@ -61,7 +60,6 @@ impl fmt::Debug for GeminiSessionConfig {
             .field("tool_declarations", &tool_names)
             .field("thinking_level", &self.thinking_level)
             .field("media_resolution", &self.media_resolution)
-            .field("proactive_video", &self.proactive_video)
             .field("enable_session_resumption", &self.enable_session_resumption)
             .field(
                 "session_resumption_handle",
@@ -108,8 +106,8 @@ impl GeminiSender {
 
     /// Send a user text turn to Gemini Live.
     pub async fn send_text(&mut self, text: &str) -> Result<()> {
-        let payload = serde_json::to_string(&build_realtime_text_message(text))
-            .context("failed to serialize realtime text message")?;
+        let payload = serde_json::to_string(&build_client_text_message(text))
+            .context("failed to serialize client text message")?;
         self.send_json_text(payload).await
     }
 
@@ -221,7 +219,6 @@ pub async fn connect_session(cfg: &GeminiSessionConfig) -> Result<(GeminiSender,
         tools: &cfg.tool_declarations,
         thinking_level: cfg.thinking_level,
         media_resolution: cfg.media_resolution,
-        proactive_video: cfg.proactive_video,
         enable_session_resumption: cfg.enable_session_resumption,
         session_resumption_handle: cfg.session_resumption_handle.as_deref(),
     });
@@ -316,7 +313,6 @@ mod tests {
             }],
             thinking_level: Some(ThinkingLevel::Low),
             media_resolution: Some(MediaResolution::Medium),
-            proactive_video: true,
             enable_session_resumption: true,
             session_resumption_handle: Some("secret-resume-handle".to_string()),
         }
@@ -377,6 +373,7 @@ mod tests {
                 setup_val["setup"]["generationConfig"]["mediaResolution"],
                 "MEDIA_RESOLUTION_MEDIUM"
             );
+            assert!(setup_val["setup"].get("proactivity").is_none());
             assert_eq!(
                 setup_val["setup"]["sessionResumption"]["handle"],
                 "secret-resume-handle"
@@ -410,7 +407,12 @@ mod tests {
             let text_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
                     .unwrap();
-            assert_eq!(text_msg["realtimeInput"]["text"], "hello");
+            assert_eq!(text_msg["clientContent"]["turns"][0]["role"], "user");
+            assert_eq!(
+                text_msg["clientContent"]["turns"][0]["parts"][0]["text"],
+                "hello"
+            );
+            assert_eq!(text_msg["clientContent"]["turnComplete"], true);
 
             let ctx_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())

@@ -844,7 +844,7 @@ mod tests {
 
         let empty_tools = ToolRegistry::new();
         let without_tools =
-            build_effective_system_instruction(&empty_tools, now, true, true, false);
+            build_effective_system_instruction(&empty_tools, now, true, false);
         assert!(!without_tools.contains("web_search"));
         assert!(!without_tools.contains(TYPE_TEXT_TOOL_NAME));
 
@@ -855,7 +855,7 @@ mod tests {
             .register(TypeTextTool::new(Arc::new(StubTyper)))
             .unwrap();
 
-        let with_prompt = build_effective_system_instruction(&with_tools, now, true, true, false);
+        let with_prompt = build_effective_system_instruction(&with_tools, now, true, false);
         assert!(with_prompt.contains("web_search"));
         assert!(with_prompt.contains(TYPE_TEXT_TOOL_NAME));
         assert!(with_prompt.contains("only when it helps fulfill the user's request"));

@@ -2261,8 +2261,6 @@ data class AndroidSessionConfig (
     , 
     var `enabledTools`: AndroidToolsEnableConfig
     , 
-    var `proactiveVideo`: kotlin.Boolean
-    , 
     var `enableSessionResumption`: kotlin.Boolean
     , 
     var `initialScreenActive`: kotlin.Boolean
@@ -2304,7 +2302,6 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
@@ -2320,7 +2317,6 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterTypeAndroidVoiceFxConfig.allocationSize(value.`voiceFx`) +
             FfiConverterOptionalUInt.allocationSize(value.`maxToolCallsPerTurn`) +
             FfiConverterTypeAndroidToolsEnableConfig.allocationSize(value.`enabledTools`) +
-            FfiConverterBoolean.allocationSize(value.`proactiveVideo`) +
             FfiConverterBoolean.allocationSize(value.`enableSessionResumption`) +
             FfiConverterBoolean.allocationSize(value.`initialScreenActive`) +
             FfiConverterBoolean.allocationSize(value.`greetOnConnect`) +
@@ -2339,7 +2335,6 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterTypeAndroidVoiceFxConfig.write(value.`voiceFx`, buf)
             FfiConverterOptionalUInt.write(value.`maxToolCallsPerTurn`, buf)
             FfiConverterTypeAndroidToolsEnableConfig.write(value.`enabledTools`, buf)
-            FfiConverterBoolean.write(value.`proactiveVideo`, buf)
             FfiConverterBoolean.write(value.`enableSessionResumption`, buf)
             FfiConverterBoolean.write(value.`initialScreenActive`, buf)
             FfiConverterBoolean.write(value.`greetOnConnect`, buf)

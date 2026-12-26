@@ -389,7 +389,6 @@ mod tests {
             ("GEMINI_MODEL", "ignored-model"),
             ("GEMINI_WS_URL", "wss://ignored.example/ws"),
             ("GEMINI_LANGUAGE_CODE", "ja-JP"),
-            ("GEMINI_PROACTIVE_VIDEO", "false"),
             ("GEMINI_SESSION_RESUMPTION", "false"),
             ("GEMINI_GREET_ON_CONNECT", "false"),
             ("TAVILY_API_KEY", "tvly-123"),
@@ -408,7 +407,6 @@ mod tests {
         assert_eq!(session_cfg.ws_url, DEFAULT_GEMINI_WS_URL);
         assert_eq!(session_cfg.model, gemini_live::DEFAULT_GEMINI_MODEL);
         assert_eq!(session_cfg.language_code, None);
-        assert!(session_cfg.proactive_video);
         assert!(session_cfg.enable_session_resumption);
 
         let auto_cfg = AppConfig::from_lookup(map_lookup(&[
@@ -509,7 +507,6 @@ mod tests {
         assert_eq!(session_cfg.language_code, None);
         assert_eq!(session_cfg.thinking_level, Some(ThinkingLevel::High));
         assert_eq!(session_cfg.media_resolution, Some(MediaResolution::Low));
-        assert!(session_cfg.proactive_video);
         assert!(session_cfg.enable_session_resumption);
 
         let dbg = format!("{session_cfg:?}");

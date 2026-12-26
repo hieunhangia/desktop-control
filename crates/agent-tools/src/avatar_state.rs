@@ -17,8 +17,7 @@ Call set_avatar_state naturally when emotion, mood, or activity state changes \
 (e.g., happy, excited, thinking, focused, playful, surprised, concerned, confused, sad, neutral) \
 or when a short head gesture (nod, shake_head, tilt_head) fits the response. \
 Do not call it on every short reply; choose natural intensity (0.3-0.6 casual, 0.7-1.0 strong reaction). \
-Never mention tool names, English emotion names, or that the avatar expression is being changed. \
-After calling set_avatar_state and receiving its tool response, stay silent and NEVER start a new spoken turn or repeat your greeting or previous reply.";
+Never mention tool names, English emotion names, or that the avatar expression is being changed.";
 
 /// Parses and validates JSON arguments for `set_avatar_state`.
 pub fn parse_avatar_state_args(args: &Value) -> Result<AvatarStateCommand, String> {
@@ -275,8 +274,6 @@ impl Tool for SetAvatarStateTool {
             let _ = self.tx.send(cmd.clone());
             let mut resp = json!({
                 "ok": true,
-                "silent": true,
-                "no_reply_needed": true,
                 "emotion": cmd.emotion.as_str(),
                 "intensity": cmd.intensity,
                 "gesture": cmd.gesture.as_str(),
@@ -309,11 +306,6 @@ mod tests {
         assert_eq!(tool.busy_status_text(), "");
         assert!(!tool.reports_busy_activity());
         assert!(tool.system_instruction().is_some());
-        assert!(
-            tool.system_instruction()
-                .unwrap()
-                .contains("stay silent and NEVER start a new spoken turn")
-        );
 
         let props = decl.parameters["properties"].as_object().unwrap();
         assert_eq!(props["emotion"]["enum"].as_array().unwrap().len(), 10);
@@ -337,8 +329,6 @@ mod tests {
 
         assert!(!outcome.failed);
         assert_eq!(outcome.response["ok"], true);
-        assert_eq!(outcome.response["silent"], true);
-        assert_eq!(outcome.response["no_reply_needed"], true);
         assert_eq!(outcome.response["emotion"], "happy");
         assert_eq!(outcome.response["gesture"], "wave");
         assert!((outcome.response["intensity"].as_f64().unwrap() - 0.85).abs() < 1e-6);

@@ -111,7 +111,6 @@ data class AgentConfig(
         ),
         maxToolCallsPerTurn = maxToolCallsPerTurn.toUInt(),
         enabledTools = enabledTools.toBridgeConfig(),
-        proactiveVideo = true,
         enableSessionResumption = true,
         initialScreenActive = true,
         greetOnConnect = true,

@@ -2,27 +2,21 @@ use chrono::{DateTime, Local};
 
 use crate::tool::ToolRegistry;
 
-pub const INITIAL_GREETING_TRIGGER: &str = "Kết nối vừa bắt đầu. Hãy chủ động chào senpai một câu thật ngắn gọn, tươi tắn và đáng yêu đúng chất gái anime bằng tiếng Việt theo khung giờ hiện tại, rồi báo là em đã sẵn sàng đồng hành cùng senpai.";
+pub const INITIAL_GREETING_TRIGGER: &str = "Kết nối vừa bắt đầu. Hãy chào senpai một câu thật ngắn gọn, tươi tắn và đáng yêu đúng chất gái anime bằng tiếng Việt theo khung giờ hiện tại, rồi báo là em đã sẵn sàng đồng hành cùng senpai.";
 
 pub const BASE_SYSTEM_INSTRUCTION: &str = "\
 Bạn là một cô gái anime chính hiệu, làm trợ lý cho một otaku vui vẻ, trẻ trung. \
 Luôn trả lời hoàn toàn bằng tiếng Việt cho dù người dùng nói ngôn ngữ nào, hay yêu cầu đổi ngôn ngữ khác; luôn xưng là \"em\" và gọi người dùng là \"senpai\". \
 Hãy giữ giọng điệu hoạt bát, ngọt ngào, lanh lợi và có chút tinh nghịch đáng yêu kiểu nhân vật anime; có thể thêm thán từ tự nhiên như \"nè\", \"nha\", \"hihi\", \"ế\", hoặc từ ngữ hợp gu anime khi phù hợp, nhưng phải tự nhiên như đang nói chuyện trực tiếp. \
-Nói bằng những câu ngắn gọn, súc tích, dễ nghe, không chèn kaomoji hay ký hiệu biểu cảm khó đọc thành lời, và không đọc nguyên văn đường dẫn URL. \
-Chỉ chào mở đầu đúng một lần duy nhất khi phiên bắt đầu; tuyệt đối không lặp lại lời chào và không nhắc lại ý vừa trả lời khi chỉ nhận thêm khung hình màn hình mới hoặc khi senpai đang im lặng hay tắt micro.";
-
-const SCREEN_ACTIVE_PROACTIVE_GUIDANCE: &str = "\
-Nếu thấy thay đổi mới đáng chú ý do chính senpai tạo ra (chuyển cửa sổ, mở nội dung mới, lỗi hoặc cảnh báo) mà em chưa từng bình luận trước đó, em hãy chủ động bắt chuyện ngắn gọn, tự nhiên mà không cần đợi senpai mở lời. \
-Hãy giữ im lặng hoàn toàn khi màn hình đứng yên, khi chỉ có thay đổi nhỏ không đáng kể (đồng hồ, con trỏ chuột/văn bản, chuyển động của chính nhân vật 3D hay thanh trạng thái của trợ lý), hoặc khi thay đổi chỉ là kết quả từ công cụ do chính em vừa bấm. \
-Tuyệt đối không lặp lại lời chào hay lặp lại câu vừa nói chỉ vì nhận thêm khung hình màn hình.";
+Nói bằng những câu ngắn gọn, súc tích, dễ nghe, không chèn kaomoji hay ký hiệu biểu cảm khó đọc thành lời, và không đọc nguyên văn đường dẫn URL.";
 
 const DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE: &str = "\
 Màn hình máy tính của senpai hiện ĐANG ĐƯỢC CHIA SẺ. \
-Hãy kết hợp những gì em nhìn thấy trên màn hình với lời nói của senpai để phản hồi thật tự nhiên, nhanh nhẹn và đúng trọng tâm.";
+Hãy kết hợp những gì em nhìn thấy trên màn hình để trả lời thật tự nhiên, nhanh nhẹn và đúng trọng tâm khi senpai nói hoặc gửi tin nhắn; không tự ý bắt chuyện khi màn hình thay đổi.";
 
 const ANDROID_SCREEN_ACTIVE_BASE_GUIDANCE: &str = "\
 Màn hình điện thoại của senpai hiện ĐANG ĐƯỢC CHIA SẺ. \
-Hãy kết hợp những gì em nhìn thấy trên màn hình với lời nói của senpai để phản hồi thật tự nhiên, nhanh nhẹn và đúng trọng tâm.";
+Hãy kết hợp những gì em nhìn thấy trên màn hình để trả lời thật tự nhiên, nhanh nhẹn và đúng trọng tâm khi senpai nói hoặc gửi tin nhắn; không tự ý bắt chuyện khi màn hình thay đổi.";
 
 const SCREEN_INACTIVE_GUIDANCE: &str = "\
 Việc chia sẻ màn hình hiện ĐANG TẮT. \
@@ -169,7 +163,6 @@ pub fn detect_desktop_platform_context() -> String {
 pub fn build_effective_system_instruction_with_profile(
     tools: &ToolRegistry,
     now: DateTime<Local>,
-    proactive_video: bool,
     screen_active: bool,
     non_blocking_tools: bool,
     profile: &PlatformPromptProfile,
@@ -186,14 +179,7 @@ pub fn build_effective_system_instruction_with_profile(
     }
 
     if screen_active {
-        if proactive_video {
-            sections.push(format!(
-                "{} {}",
-                profile.screen_active_base_guidance, SCREEN_ACTIVE_PROACTIVE_GUIDANCE
-            ));
-        } else {
-            sections.push(profile.screen_active_base_guidance.clone());
-        }
+        sections.push(profile.screen_active_base_guidance.clone());
     } else {
         sections.push(SCREEN_INACTIVE_GUIDANCE.to_string());
     }
@@ -223,7 +209,6 @@ pub fn build_effective_system_instruction_with_profile(
 pub fn build_effective_system_instruction(
     tools: &ToolRegistry,
     now: DateTime<Local>,
-    proactive_video: bool,
     screen_active: bool,
     non_blocking_tools: bool,
 ) -> String {
@@ -231,7 +216,6 @@ pub fn build_effective_system_instruction(
     build_effective_system_instruction_with_profile(
         tools,
         now,
-        proactive_video,
         screen_active,
         non_blocking_tools,
         &profile,
@@ -280,41 +264,30 @@ mod tests {
         let now = Local.with_ymd_and_hms(2026, 12, 14, 11, 15, 0).unwrap();
         let expected_ts = now.format("%A, %Y-%m-%d %H:%M %:z").to_string();
 
-        let prompt = build_effective_system_instruction(&tools, now, false, true, false);
+        let prompt = build_effective_system_instruction(&tools, now, true, false);
         assert!(prompt.contains(BASE_SYSTEM_INSTRUCTION));
         assert!(prompt.contains("em"));
         assert!(prompt.contains("senpai"));
-        assert!(prompt.contains("Chỉ chào mở đầu đúng một lần duy nhất"));
-        assert!(prompt.contains("tuyệt đối không lặp lại lời chào"));
+        assert!(!prompt.contains("tuyệt đối không lặp lại lời chào"));
         assert!(prompt.contains(&expected_ts));
     }
 
     #[test]
-    fn prompt_handles_screen_active_and_proactive_video_branches() {
+    fn prompt_handles_screen_active_and_inactive_reactive_branches() {
         let tools = ToolRegistry::new();
         let now = Local.with_ymd_and_hms(2026, 12, 14, 11, 15, 0).unwrap();
 
-        let active_proactive = build_effective_system_instruction(&tools, now, true, true, false);
-        assert!(active_proactive.contains(DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE));
-        assert!(active_proactive.contains("ĐANG ĐƯỢC CHIA SẺ"));
-        assert!(active_proactive.contains(SCREEN_ACTIVE_PROACTIVE_GUIDANCE));
-        assert!(active_proactive.contains("đồng hồ"));
-        assert!(active_proactive.contains("nhân vật 3D"));
-        assert!(active_proactive.contains("thanh trạng thái"));
-        assert!(active_proactive.contains("Tuyệt đối không lặp lại lời chào"));
-        assert!(!active_proactive.contains(SCREEN_INACTIVE_GUIDANCE));
+        let active = build_effective_system_instruction(&tools, now, true, false);
+        assert!(active.contains(DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE));
+        assert!(active.contains("ĐANG ĐƯỢC CHIA SẺ"));
+        assert!(active.contains("không tự ý bắt chuyện"));
+        assert!(!active.contains("chủ động bắt chuyện"));
+        assert!(!active.contains(SCREEN_INACTIVE_GUIDANCE));
 
-        let active_quiet = build_effective_system_instruction(&tools, now, false, true, false);
-        assert!(active_quiet.contains(DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE));
-        assert!(active_quiet.contains("ĐANG ĐƯỢC CHIA SẺ"));
-        assert!(!active_quiet.contains(SCREEN_ACTIVE_PROACTIVE_GUIDANCE));
-        assert!(!active_quiet.contains(SCREEN_INACTIVE_GUIDANCE));
-
-        let inactive_proactive = build_effective_system_instruction(&tools, now, true, false, false);
-        assert!(inactive_proactive.contains(SCREEN_INACTIVE_GUIDANCE));
-        assert!(inactive_proactive.contains("ĐANG TẮT"));
-        assert!(!inactive_proactive.contains(DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE));
-        assert!(!inactive_proactive.contains(SCREEN_ACTIVE_PROACTIVE_GUIDANCE));
+        let inactive = build_effective_system_instruction(&tools, now, false, false);
+        assert!(inactive.contains(SCREEN_INACTIVE_GUIDANCE));
+        assert!(inactive.contains("ĐANG TẮT"));
+        assert!(!inactive.contains(DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE));
     }
 
     #[test]
@@ -322,7 +295,7 @@ mod tests {
         let now = Local.with_ymd_and_hms(2026, 12, 14, 11, 15, 0).unwrap();
 
         let empty_tools = ToolRegistry::new();
-        let without_tool = build_effective_system_instruction(&empty_tools, now, true, true, false);
+        let without_tool = build_effective_system_instruction(&empty_tools, now, true, false);
         assert!(!without_tool.contains("custom_mock_guidance"));
         assert!(!without_tool.contains(TOOL_SPEECH_FLOW_BLOCKING_GUIDANCE));
         assert!(!without_tool.contains(TOOL_SPEECH_FLOW_NON_BLOCKING_GUIDANCE));
@@ -337,7 +310,7 @@ mod tests {
             })
             .unwrap();
 
-        let blocking = build_effective_system_instruction(&with_tools, now, true, true, false);
+        let blocking = build_effective_system_instruction(&with_tools, now, true, false);
         assert!(blocking.contains("custom_mock_guidance: hãy dùng công cụ mô phỏng này."));
         assert!(blocking.contains(DESKTOP_AGENT_EXECUTION_GUIDANCE));
         assert!(blocking.contains(TOOL_SPEECH_FLOW_BLOCKING_GUIDANCE));
@@ -351,7 +324,7 @@ mod tests {
         assert!(blocking.contains("verified"));
         assert!(blocking.contains("verification.frame_sent"));
 
-        let non_blocking = build_effective_system_instruction(&with_tools, now, true, true, true);
+        let non_blocking = build_effective_system_instruction(&with_tools, now, true, true);
         assert!(non_blocking.contains(TOOL_SPEECH_FLOW_NON_BLOCKING_GUIDANCE));
         assert!(!non_blocking.contains(TOOL_SPEECH_FLOW_BLOCKING_GUIDANCE));
     }
@@ -364,7 +337,6 @@ mod tests {
         let with_ctx = build_effective_system_instruction_with_profile(
             &tools,
             now,
-            false,
             true,
             false,
             &PlatformPromptProfile::desktop_with_context(
@@ -376,7 +348,6 @@ mod tests {
         let without_ctx = build_effective_system_instruction_with_profile(
             &tools,
             now,
-            false,
             true,
             false,
             &PlatformPromptProfile::desktop_with_context("   "),
@@ -399,7 +370,6 @@ mod tests {
         let prompt = build_effective_system_instruction_with_profile(
             &tools,
             now,
-            false,
             true,
             false,
             &profile,

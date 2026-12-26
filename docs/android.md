@@ -51,9 +51,9 @@ Script tự động:
 ## Kiến trúc cầu nối UniFFI
 
 - **`platforms/android-bridge`**:
-  - `ffi.rs`: Định nghĩa contract type-safe (`AndroidSessionConfig`, `AndroidSnapshotData` với `jpeg_bytes: Vec<u8>` thô, `AndroidNormalizedRect`, `AndroidGroundingResult`, `AndroidUiStatus`, `AndroidBridgeEvent`, `AndroidHostCallback`). Không còn JSON-over-JNI, không Base64, không cache `snapshot_id` 2 phía.
+  - `ffi.rs`: Định nghĩa contract type-safe (`AndroidSessionConfig`, `AndroidSnapshotData` với `jpeg_bytes: Vec<u8>` thô, `AndroidGroundingResult`, `AndroidUiStatus`, `AndroidBridgeEvent`, `AndroidHostCallback`). Không còn JSON-over-JNI, không Base64, không cache `snapshot_id` 2 phía.
   - `ports.rs`: `AndroidPlatformAdapter` nối trực tiếp vào `AndroidHostCallback`.
-  - `runtime.rs`: `AndroidRuntime` bọc `session-runtime::LiveVoiceSession` (dùng chung `SessionUiState` và `CoreSessionConfig` với Desktop; expose `set_video_exclusion_rect` để cache & đồng bộ vùng loại trừ floating pill xuống `ProactiveVideoGate`; sẵn sàng bật `emit_playback_reference = true` khi tích hợp nhân vật 3D lên Android).
+  - `runtime.rs`: `AndroidRuntime` bọc `session-runtime::LiveVoiceSession` (dùng chung `SessionUiState` và `CoreSessionConfig` với Desktop; sẵn sàng bật `emit_playback_reference = true` khi tích hợp nhân vật 3D lên Android).
   - `jni_init.rs`: Giữ đúng 1 hàm JNI siêu mỏng `nativeInitAndroidContext` để khởi tạo `ndk_context` (phục vụ `cpal`/Oboe) và `tracing-android`.
 - **`apps/android/uniffi-bindings`**: Module chứa code Kotlin sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
 - **`apps/android/app`**: Giữ nguyên kiểm tra nghiêm ngặt `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.

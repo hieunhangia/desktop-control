@@ -26,10 +26,15 @@
             tool_declarations: Vec::new(),
             thinking_level: None,
             media_resolution: None,
-            proactive_video: true,
             enable_session_resumption: true,
             session_resumption_handle: None,
         }
+    }
+
+    fn assert_client_text(msg: &Value, expected: &str) {
+        assert_eq!(msg["clientContent"]["turns"][0]["role"], "user");
+        assert_eq!(msg["clientContent"]["turns"][0]["parts"][0]["text"], expected);
+        assert_eq!(msg["clientContent"]["turnComplete"], true);
     }
 
     async fn recv_event(rx: &mut mpsc::Receiver<SessionEvent>) -> SessionEvent {
@@ -153,21 +158,20 @@
                 "audio/pcm;rate=16000"
             );
 
-            let end_msg: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
-                    .unwrap();
-            assert_eq!(end_msg["realtimeInput"]["audioStreamEnd"], true);
-
-            // First video frame was anchored silently and flushed on-demand right before user text.
             let video_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
                     .unwrap();
             assert_eq!(video_msg["realtimeInput"]["video"]["mimeType"], "image/jpeg");
 
+            let end_msg: Value =
+                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
+                    .unwrap();
+            assert_eq!(end_msg["realtimeInput"]["audioStreamEnd"], true);
+
             let text_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
                     .unwrap();
-            assert_eq!(text_msg["realtimeInput"]["text"], "Xin chào");
+            assert_client_text(&text_msg, "Xin chào");
 
             write
                 .send(Message::text(
@@ -513,7 +517,7 @@
             let text_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
                     .unwrap();
-            assert_eq!(text_msg["realtimeInput"]["text"], "after-dedup");
+            assert_client_text(&text_msg, "after-dedup");
             done_srv.notify_one();
 
             while let Some(Ok(msg)) = read.next().await {
@@ -602,7 +606,7 @@
                 let text_msg: Value =
                     serde_json::from_str(r2.next().await.unwrap().unwrap().to_text().unwrap())
                         .unwrap();
-                assert_eq!(text_msg["realtimeInput"]["text"], "on-conn-2");
+                assert_client_text(&text_msg, "on-conn-2");
                 done_srv.notify_one();
 
                 while let Some(Ok(msg)) = r2.next().await {
@@ -683,7 +687,7 @@
                 let text_msg: Value =
                     serde_json::from_str(r2.next().await.unwrap().unwrap().to_text().unwrap())
                         .unwrap();
-                assert_eq!(text_msg["realtimeInput"]["text"], "after-drop");
+                assert_client_text(&text_msg, "after-drop");
                 done_srv.notify_one();
 
                 while let Some(Ok(msg)) = r2.next().await {
@@ -837,7 +841,7 @@
     }
 
     #[tokio::test]
-    async fn proactive_greeting_sent_on_initial_connect_and_skipped_on_reconnect() {
+    async fn initial_greeting_sent_on_first_connect_and_skipped_on_reconnect() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let done = Arc::new(Notify::new());
@@ -864,7 +868,7 @@
 
             let greet_msg: Value =
                 serde_json::from_str(r1.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(greet_msg["realtimeInput"]["text"], INITIAL_GREETING_TRIGGER);
+            assert_client_text(&greet_msg, INITIAL_GREETING_TRIGGER);
 
             w1.send(Message::text(
                 json!({
@@ -908,7 +912,7 @@
 
             let text_msg: Value =
                 serde_json::from_str(r2.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(text_msg["realtimeInput"]["text"], "Sau khi kết nối lại");
+            assert_client_text(&text_msg, "Sau khi kết nối lại");
             done_srv.notify_one();
 
             while let Some(Ok(msg)) = r2.next().await {
@@ -2040,12 +2044,12 @@
             let first_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
                     .unwrap();
-            assert_eq!(first_msg["realtimeInput"]["text"], INITIAL_GREETING_TRIGGER);
+            assert_client_text(&first_msg, INITIAL_GREETING_TRIGGER);
 
             let second_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
                     .unwrap();
-            assert_eq!(second_msg["realtimeInput"]["text"], "after-ready");
+            assert_client_text(&second_msg, "after-ready");
             done_srv.notify_one();
 
             while let Some(Ok(msg)) = read.next().await {
@@ -2439,13 +2443,20 @@
                 .await
                 .unwrap();
 
-            // 1. First idle frame anchors silently; meaningful change after min interval arrives cleanly;
-            // back-to-back second frame is suppressed.
+            // 1. First periodic frame goes through immediately; back-to-back second frame is
+            // dropped; third frame after the interval goes through.
             let first_periodic: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
             assert_eq!(
                 first_periodic["realtimeInput"]["video"]["data"],
                 STANDARD.encode(b"periodic-1")
+            );
+
+            let second_periodic: Value =
+                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(
+                second_periodic["realtimeInput"]["video"]["data"],
+                STANDARD.encode(b"periodic-3")
             );
 
             // 2. Start gated tool; wait until active.
@@ -2463,7 +2474,7 @@
             started_srv.notified().await;
             release_srv.notify_one();
 
-            // Post-action frame MUST arrive next (periodic-2 and periodic-during-tool were suppressed).
+            // Post-action frame MUST bypass the periodic 1 FPS interval and arrive right away.
             let post_frame: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
             assert_eq!(
@@ -2479,7 +2490,7 @@
                 true
             );
 
-            // 3. After screen turns off, sentinel frame bypasses cooldown/throttle.
+            // 3. After screen turns off, sentinel frame bypasses throttling.
             let ctx_off: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
             assert!(ctx_off.get("contextUpdate").is_some());
@@ -2505,7 +2516,7 @@
         })
         .unwrap();
 
-        let (handle, mut rx, join) = spawn_session_with_timings(
+        let (handle, mut rx, join) = spawn_session_with_video_interval(
             test_session_config(format!("ws://{addr}")),
             Arc::new(reg),
             StartSessionOptions {
@@ -2513,41 +2524,29 @@
                 greet_on_connect: false,
                 ..Default::default()
             },
-            SessionTimings {
-                greeting_gate_timeout: Duration::from_secs(2),
-                post_response_video_cooldown: Duration::from_millis(120),
-                proactive_video_min_interval: Duration::from_millis(60),
-            },
+            Duration::from_millis(80),
         );
 
         assert!(matches!(recv_event(&mut rx).await, SessionEvent::Ready { .. }));
 
-        // Anchor frame stays local; changed frame sends; back-to-back frame within min interval is dropped.
-        assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"periodic-anchor")));
+        // First periodic frame sends; back-to-back frame within 80ms interval is dropped.
         assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"periodic-1")));
         assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"periodic-2")));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Next frame after interval sends immediately.
+        assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"periodic-3")));
 
-        // Wait for tool to start running, send periodic frame while tool is active (must drop).
+        // Wait for tool to run and finish (post_action_frame bypasses interval immediately).
         assert!(matches!(
             recv_event(&mut rx).await,
             SessionEvent::Activity(a) if a.state == crate::state::ServerActivityState::ToolRunning
         ));
-        assert!(
-            handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"periodic-during-tool"))
-        );
-
-        // Wait for tool to finish (post_action_frame sent).
         assert_eq!(
             recv_event(&mut rx).await,
             SessionEvent::Activity(ServerActivity::idle())
         );
 
-        // Periodic frame immediately during post-action cooldown MUST be dropped.
-        assert!(
-            handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"periodic-cooldown"))
-        );
-
-        // Turn screen off: sentinel frame MUST bypass throttling/cooldown.
+        // Turn screen off: sentinel frame bypasses throttling immediately.
         handle.send_screen_state(false).await.unwrap();
         assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"sentinel-off")));
 
@@ -2636,8 +2635,6 @@
             &mut silent_tool_handles,
             &mut next_silent_run_id,
             &mut active_tool_meta,
-            &mut None,
-            &mut None,
             &tool_done_tx,
             &event_tx,
         )
@@ -2741,8 +2738,6 @@
             &mut silent_tool_handles,
             &mut next_silent_run_id,
             &mut active_tool_meta,
-            &mut None,
-            &mut None,
             &tool_done_tx,
             &event_tx,
         )
@@ -2917,335 +2912,6 @@
     }
 
     #[tokio::test]
-    async fn proactive_video_gates_greeting_playback_cooldown_and_exclusion_rect() {
-        use image::codecs::png::PngEncoder;
-        use image::{ColorType, ImageEncoder, Rgb, RgbImage};
-
-        fn encode_rect_png(paint: Option<(u32, u32, u32, u32, [u8; 3])>) -> Bytes {
-            let mut img = RgbImage::from_pixel(320, 180, Rgb([20, 24, 30]));
-            if let Some((x0, y0, x1, y1, color)) = paint {
-                for y in y0..y1 {
-                    for x in x0..x1 {
-                        img.put_pixel(x, y, Rgb(color));
-                    }
-                }
-            }
-            let mut buf = Vec::new();
-            PngEncoder::new(&mut buf)
-                .write_image(img.as_raw(), img.width(), img.height(), ColorType::Rgb8.into())
-                .unwrap();
-            Bytes::from(buf)
-        }
-
-        let base_png = encode_rect_png(None);
-        let avatar_png = encode_rect_png(Some((260, 4, 318, 60, [255, 220, 180])));
-        let outside_png = encode_rect_png(Some((10, 10, 80, 70, [255, 220, 180])));
-        let expected_outside = outside_png.clone();
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let ws = accept_async(stream).await.unwrap();
-            let (mut write, mut read) = ws.split();
-
-            let _setup = read.next().await.unwrap().unwrap();
-            write
-                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
-                .await
-                .unwrap();
-
-            // 1. Greeting trigger arrives first.
-            let greeting: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(greeting["realtimeInput"]["text"], INITIAL_GREETING_TRIGGER);
-
-            // Start greeting speech, then finish turn while speaker playback is still active.
-            write
-                .send(Message::text(
-                    json!({
-                        "serverContent": {
-                            "modelTurn": { "parts": [{ "text": "Chào senpai!" }] }
-                        }
-                    })
-                    .to_string(),
-                ))
-                .await
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(25)).await;
-            write
-                .send(Message::text(
-                    json!({ "serverContent": { "turnComplete": true } }).to_string(),
-                ))
-                .await
-                .unwrap();
-
-            // 2. The ONLY video frame arriving should be `outside_png`:
-            // audio/video during greeting, turn, playback, cooldown, silent baseline anchor,
-            // and animation inside the avatar exclusion rect must all be suppressed.
-            let first_video: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(
-                first_video["realtimeInput"]["video"]["data"],
-                STANDARD.encode(&expected_outside)
-            );
-
-            while let Some(Ok(msg)) = read.next().await {
-                if matches!(msg, Message::Close(_)) {
-                    break;
-                }
-            }
-        });
-
-        let (handle, mut rx, join) = spawn_session_with_timings(
-            test_session_config(format!("ws://{addr}")),
-            Arc::new(ToolRegistry::new()),
-            StartSessionOptions {
-                initial_screen_active: true,
-                greet_on_connect: true,
-                ..Default::default()
-            },
-            SessionTimings {
-                greeting_gate_timeout: Duration::from_secs(5),
-                post_response_video_cooldown: Duration::from_millis(120),
-                proactive_video_min_interval: Duration::from_millis(60),
-            },
-        );
-
-        // Configure top-right overlay exclusion rect before Ready.
-        assert!(handle.try_send_video_exclusion_rect(Some(NormalizedRect {
-            x: 0.8,
-            y: 0.0,
-            width: 0.2,
-            height: 0.35,
-        })));
-        assert!(matches!(recv_event(&mut rx).await, SessionEvent::Ready { .. }));
-
-        // During awaiting_greeting: audio PCM, audioStreamEnd, and video must be dropped.
-        assert!(handle.try_send_audio_pcm(Bytes::from_static(b"\x00\x40\x00\x40")));
-        handle.send_audio_stream_end().await.unwrap();
-        assert!(handle.try_send_video_frame("image/png", base_png.clone()));
-        assert!(handle.try_send_playback_state(true));
-
-        assert_eq!(recv_event(&mut rx).await, SessionEvent::TurnComplete);
-
-        // TurnComplete arrived, but speaker playback is STILL active -> must stay suppressed.
-        assert!(handle.try_send_video_frame("image/png", outside_png.clone()));
-
-        // Speaker finishes -> cooldown starts -> still suppressed.
-        assert!(handle.try_send_playback_state(false));
-        assert!(handle.try_send_video_frame("image/png", outside_png.clone()));
-
-        // Wait past cooldown.
-        tokio::time::sleep(Duration::from_millis(150)).await;
-
-        // First idle frame anchors silently (NOT sent to server).
-        assert!(handle.try_send_video_frame("image/png", base_png));
-        // Heavy change inside top-right avatar rect -> suppressed.
-        assert!(handle.try_send_video_frame("image/png", avatar_png));
-        // Comparable change outside avatar rect -> sent immediately for proactiveVideo.
-        assert!(handle.try_send_video_frame("image/png", outside_png));
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        handle.request_stop();
-        assert_eq!(recv_event(&mut rx).await, SessionEvent::Stopped);
-        join.await.unwrap();
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn on_demand_context_flush_sends_cached_frame_on_speech_and_text() {
-        use image::codecs::png::PngEncoder;
-        use image::{ColorType, ImageEncoder, Rgb, RgbImage};
-
-        fn encode_png_with_patch(patch: Option<(u32, u32, u32, u32)>) -> Bytes {
-            let mut img = RgbImage::from_pixel(320, 180, Rgb([20, 20, 20]));
-            if let Some((x0, y0, x1, y1)) = patch {
-                for y in y0..y1 {
-                    for x in x0..x1 {
-                        img.put_pixel(x, y, Rgb([240, 240, 240]));
-                    }
-                }
-            }
-            let mut buf = Vec::new();
-            PngEncoder::new(&mut buf)
-                .write_image(img.as_raw(), img.width(), img.height(), ColorType::Rgb8.into())
-                .unwrap();
-            Bytes::from(buf)
-        }
-
-        let base_png = encode_png_with_patch(None);
-        let tiny_png = encode_png_with_patch(Some((306, 2, 318, 10)));
-        let base_expected = base_png.clone();
-        let tiny_expected = tiny_png.clone();
-
-        // 16 samples of constant amplitude 0.25 -> RMS 0.25 (>= 0.02 speech threshold).
-        let mut loud_pcm = Vec::with_capacity(32);
-        for _ in 0..16 {
-            loud_pcm.extend_from_slice(&8192i16.to_le_bytes());
-        }
-        let loud_pcm = Bytes::from(loud_pcm);
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let ws = accept_async(stream).await.unwrap();
-            let (mut write, mut read) = ws.split();
-
-            let _setup = read.next().await.unwrap().unwrap();
-            write
-                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
-                .await
-                .unwrap();
-
-            // 1. Speech chunk flushes the silently anchored base_png BEFORE AudioPcm.
-            let msg1: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(
-                msg1["realtimeInput"]["video"]["data"],
-                STANDARD.encode(&base_expected)
-            );
-            let msg2: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(
-                msg2["realtimeInput"]["audio"]["mimeType"],
-                "audio/pcm;rate=16000"
-            );
-
-            // 2. Text turn flushes the sub-threshold cached tiny_png BEFORE Text.
-            let msg3: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(
-                msg3["realtimeInput"]["video"]["data"],
-                STANDARD.encode(&tiny_expected)
-            );
-            let msg4: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(msg4["realtimeInput"]["text"], "Trên màn hình có gì?");
-
-            while let Some(Ok(msg)) = read.next().await {
-                if matches!(msg, Message::Close(_)) {
-                    break;
-                }
-            }
-        });
-
-        let (handle, mut rx, join) = spawn_session_with_timings(
-            test_session_config(format!("ws://{addr}")),
-            Arc::new(ToolRegistry::new()),
-            StartSessionOptions {
-                initial_screen_active: true,
-                greet_on_connect: false,
-                ..Default::default()
-            },
-            SessionTimings {
-                greeting_gate_timeout: Duration::from_secs(2),
-                post_response_video_cooldown: Duration::from_millis(50),
-                proactive_video_min_interval: Duration::from_millis(30),
-            },
-        );
-
-        assert!(matches!(recv_event(&mut rx).await, SessionEvent::Ready { .. }));
-
-        // Anchor silently, then send loud speech -> flushes base_png before audio.
-        assert!(handle.try_send_video_frame("image/png", base_png));
-        assert!(handle.try_send_audio_pcm(loud_pcm));
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
-
-        // Sub-threshold change is suppressed proactively, then flushed on Text turn.
-        assert!(handle.try_send_video_frame("image/png", tiny_png));
-        handle
-            .send_text("Trên màn hình có gì?".to_string())
-            .await
-            .unwrap();
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        handle.request_stop();
-        assert_eq!(recv_event(&mut rx).await, SessionEvent::Stopped);
-        join.await.unwrap();
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn greeting_gate_timeout_unblocks_periodic_video() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let ws = accept_async(stream).await.unwrap();
-            let (mut write, mut read) = ws.split();
-
-            let _setup = read.next().await.unwrap().unwrap();
-            write
-                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
-                .await
-                .unwrap();
-
-            let greeting: Value =
-                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(greeting["realtimeInput"]["text"], INITIAL_GREETING_TRIGGER);
-
-            // Server intentionally stays silent (no greeting reply).
-            // After greeting_gate_timeout expires, anchor frame is cached locally and changed frame arrives.
-            let video: Value = tokio::time::timeout(Duration::from_secs(2), read.next())
-                .await
-                .expect("timed out waiting for video after greeting gate expiry")
-                .unwrap()
-                .unwrap()
-                .into_text()
-                .map(|t| serde_json::from_str(&t).unwrap())
-                .unwrap();
-            assert_eq!(
-                video["realtimeInput"]["video"]["data"],
-                STANDARD.encode(b"after-timeout-change")
-            );
-
-            while let Some(Ok(msg)) = read.next().await {
-                if matches!(msg, Message::Close(_)) {
-                    break;
-                }
-            }
-        });
-
-        let (handle, mut rx, join) = spawn_session_with_timings(
-            test_session_config(format!("ws://{addr}")),
-            Arc::new(ToolRegistry::new()),
-            StartSessionOptions {
-                initial_screen_active: true,
-                greet_on_connect: true,
-                ..Default::default()
-            },
-            SessionTimings {
-                greeting_gate_timeout: Duration::from_millis(80),
-                post_response_video_cooldown: Duration::from_millis(40),
-                proactive_video_min_interval: Duration::from_millis(30),
-            },
-        );
-
-        assert!(matches!(recv_event(&mut rx).await, SessionEvent::Ready { .. }));
-
-        // Immediately during greeting gate -> cached/suppressed.
-        assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"during-gate")));
-
-        tokio::time::sleep(Duration::from_millis(120)).await;
-
-        // First post-timeout frame matching the cached baseline is suppressed; real change sends.
-        assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"during-gate")));
-        assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"after-timeout-change")));
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        handle.request_stop();
-        assert_eq!(recv_event(&mut rx).await, SessionEvent::Stopped);
-        join.await.unwrap();
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
     async fn silent_tool_with_high_thinking_does_not_block_go_away_reconnect() {
         struct SilentAvatarTool;
         impl Tool for SilentAvatarTool {
@@ -3266,13 +2932,7 @@
                 false
             }
             fn execute<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, ToolOutcome> {
-                Box::pin(async {
-                    ToolOutcome::ok(json!({
-                        "ok": true,
-                        "silent": true,
-                        "no_reply_needed": true
-                    }))
-                })
+                Box::pin(async { ToolOutcome::ok(json!({ "ok": true })) })
             }
         }
 

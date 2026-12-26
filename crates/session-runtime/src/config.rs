@@ -113,7 +113,6 @@ pub struct CoreSessionConfig {
     pub voice_fx: VoiceFxSettings,
     pub max_tool_calls_per_turn: Option<usize>,
     pub enabled_tools: CommonToolEnableConfig,
-    pub proactive_video: bool,
     pub enable_session_resumption: bool,
     pub initial_screen_active: bool,
     pub greet_on_connect: bool,
@@ -135,7 +134,6 @@ impl Default for CoreSessionConfig {
             voice_fx: VoiceFxSettings::default(),
             max_tool_calls_per_turn: Some(DEFAULT_MAX_TOOL_CALLS_PER_TURN),
             enabled_tools: CommonToolEnableConfig::default(),
-            proactive_video: default_true(),
             enable_session_resumption: default_true(),
             initial_screen_active: default_true(),
             greet_on_connect: default_true(),
@@ -224,7 +222,6 @@ impl CoreSessionConfig {
             tool_declarations: Vec::new(),
             thinking_level,
             media_resolution,
-            proactive_video: self.proactive_video,
             enable_session_resumption: self.enable_session_resumption,
             session_resumption_handle: None,
         })

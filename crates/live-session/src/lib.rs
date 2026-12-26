@@ -5,7 +5,6 @@ pub mod runner;
 pub mod state;
 pub mod tool;
 pub mod ui_state;
-pub mod video_gate;
 
 pub use guard::{
     CallSignature, DEFAULT_MAX_BLOCKED_BEFORE_HARD_TRIP, DEFAULT_MAX_CONSECUTIVE_FAILURES,
@@ -21,8 +20,9 @@ pub use prompt::{
     build_effective_system_instruction_with_profile, detect_desktop_platform_context,
 };
 pub use runner::{
-    MAX_VIDEO_FRAME_BYTES, SessionCommand, SessionEvent, SessionHandle, StartSessionOptions,
-    normalize_video_mime_type, spawn_session, validate_video_frame_bytes,
+    MAX_VIDEO_FRAME_BYTES, PERIODIC_VIDEO_MIN_INTERVAL, SessionCommand, SessionEvent,
+    SessionHandle, StartSessionOptions, normalize_video_mime_type, spawn_session,
+    validate_video_frame_bytes,
 };
 pub use state::{GoAwayDecision, ServerActivity, ServerActivityState, SessionState, ToolRunId};
 pub use tool::{
@@ -31,10 +31,4 @@ pub use tool::{
 };
 pub use ui_state::{
     ConnectionPhase, SessionUiSnapshot, SessionUiState, UiStatusKind, UiStatusTone, UiStatusView,
-};
-pub use video_gate::{
-    DEFAULT_EXCLUSION_PADDING, DEFAULT_LUMA_CELL_DELTA, DEFAULT_MIN_CHANGED_CELLS,
-    DEFAULT_MIN_CHANGED_RATIO, DEFAULT_PROACTIVE_MIN_INTERVAL, LUMA_GRID_CELLS,
-    LUMA_GRID_HEIGHT, LUMA_GRID_WIDTH, MAX_EXCLUSION_AREA_RATIO, NormalizedRect,
-    PeriodicVideoDecision, ProactiveVideoGate,
 };

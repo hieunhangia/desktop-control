@@ -175,7 +175,6 @@ pub struct SetupOptions<'a> {
     pub tools: &'a [SessionFunctionDeclaration],
     pub thinking_level: Option<ThinkingLevel>,
     pub media_resolution: Option<MediaResolution>,
-    pub proactive_video: bool,
     pub enable_session_resumption: bool,
     pub session_resumption_handle: Option<&'a str>,
 }
@@ -254,16 +253,6 @@ pub fn build_setup_message_with_options(opts: &SetupOptions<'_>) -> Value {
         "realtimeInputConfig".to_string(),
         json!({ "turnCoverage": "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO" }),
     );
-
-    if opts.proactive_video {
-        setup.insert(
-            "proactivity".to_string(),
-            json!({
-                "proactiveAudio": true,
-                "proactiveVideo": true,
-            }),
-        );
-    }
 
     if let Some(handle) = opts
         .session_resumption_handle
@@ -351,11 +340,15 @@ pub fn encode_realtime_video_json(mime_type: &str, image_bytes: &[u8]) -> Result
     Ok(out)
 }
 
-/// Build a `realtimeInput.text` message from the user.
-pub fn build_realtime_text_message(text: &str) -> Value {
+/// Build a `clientContent` text turn message from the user.
+pub fn build_client_text_message(text: &str) -> Value {
     json!({
-        "realtimeInput": {
-            "text": text
+        "clientContent": {
+            "turns": [{
+                "role": "user",
+                "parts": [{ "text": text }]
+            }],
+            "turnComplete": true
         }
     })
 }
@@ -698,10 +691,18 @@ mod tests {
     }
 
     #[test]
-    fn build_realtime_text_message_format() {
+    fn build_client_text_message_format() {
         assert_eq!(
-            build_realtime_text_message("hello"),
-            json!({ "realtimeInput": { "text": "hello" } })
+            build_client_text_message("hello"),
+            json!({
+                "clientContent": {
+                    "turns": [{
+                        "role": "user",
+                        "parts": [{ "text": "hello" }]
+                    }],
+                    "turnComplete": true
+                }
+            })
         );
     }
 
@@ -716,7 +717,6 @@ mod tests {
             tools: &tools,
             thinking_level: None,
             media_resolution: None,
-            proactive_video: false,
             enable_session_resumption: false,
             session_resumption_handle: None,
         });
@@ -749,7 +749,6 @@ mod tests {
             tools: &[],
             thinking_level: Some(ThinkingLevel::High),
             media_resolution: Some(MediaResolution::Medium),
-            proactive_video: true,
             enable_session_resumption: true,
             session_resumption_handle: Some("resume-handle-1"),
         });
@@ -772,8 +771,7 @@ mod tests {
         );
         assert!(custom["setup"].get("systemInstruction").is_none());
         assert!(custom["setup"].get("tools").is_none());
-        assert_eq!(custom["setup"]["proactivity"]["proactiveAudio"], true);
-        assert_eq!(custom["setup"]["proactivity"]["proactiveVideo"], true);
+        assert!(custom["setup"].get("proactivity").is_none());
         assert_eq!(
             custom["setup"]["realtimeInputConfig"]["turnCoverage"],
             "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO"
@@ -791,7 +789,6 @@ mod tests {
             tools: &[],
             thinking_level: None,
             media_resolution: Some(MediaResolution::High),
-            proactive_video: false,
             enable_session_resumption: true,
             session_resumption_handle: Some("   "),
         });
