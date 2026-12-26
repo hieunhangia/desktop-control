@@ -41,13 +41,13 @@ cargo clippy -p gehihi-voice-desktop-control --all-targets -- -D warnings
 cargo clippy -p gewibu-voice-desktop-control --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --features bindgen-cli --all-targets -- -D warnings
-cargo clippy -p android-bridge-gehihi-voice-desktop-control --all-targets -- -D warnings
-cargo clippy -p android-bridge-gewibu-voice-desktop-control --all-targets -- -D warnings
+cargo clippy -p android-bridge-gehihi-voice-mobile-control --all-targets -- -D warnings
+cargo clippy -p android-bridge-gewibu-voice-mobile-control --all-targets -- -D warnings
 cargo test -p gehihi-voice-desktop-control
 cargo test -p gewibu-voice-desktop-control
 cargo test -p android-bridge-core
-cargo test -p android-bridge-gehihi-voice-desktop-control
-cargo test -p android-bridge-gewibu-voice-desktop-control
+cargo test -p android-bridge-gehihi-voice-mobile-control
+cargo test -p android-bridge-gewibu-voice-mobile-control
 
 echo "==> [4/6] Full Workspace Clippy & Tests"
 cargo clippy --workspace --all-targets -- -D warnings
@@ -71,7 +71,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     if [[ -d "${ANDROID_HOME}" ]]; then
         ANDROID_HOME="${ANDROID_HOME}" "${REPO_ROOT}/apps/android/gradlew" \
             -p "${REPO_ROOT}/apps/android" \
-            testGewibuVoiceDesktopControlDebugUnitTest testGehihiVoiceDesktopControlDebugUnitTest lintGewibuVoiceDesktopControlDebug lintGehihiVoiceDesktopControlDebug --no-daemon
+            testGewibuVoiceMobileControlDebugUnitTest testGehihiVoiceMobileControlDebugUnitTest lintGewibuVoiceMobileControlDebug lintGehihiVoiceMobileControlDebug --no-daemon
     else
         echo "Warning: ANDROID_HOME not found at ${ANDROID_HOME}; skipping Gradle checks."
     fi

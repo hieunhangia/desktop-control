@@ -1,0 +1,5 @@
+[crates.android_bridge_gehihi_voice_mobile_control.bindings.kotlin]
+package_name = "com.gehihi.android.uniffi"
+cdylib_name = "android_bridge_gehihi_voice_mobile_control"
+android = true
+android_cleaner = true

@@ -6,8 +6,8 @@ pub const WINDOW_TITLE: &str = "gewibu voice desktop control";
 pub const WAYLAND_LAYER_NAMESPACE: &str = "gewibu-voice-desktop-control";
 pub const WAYLAND_EIS_CLIENT_NAME: &str = "gewibu-voice-desktop-control";
 pub const WAYLAND_STATE_DIR: &str = "gewibu-voice-desktop-control";
-pub const ANDROID_LOG_TAG: &str = "gewibu-voice-desktop-control";
-pub const ANDROID_PACKAGE_ID: &str = "com.gewibuvoicedesktopcontrol.android";
+pub const ANDROID_LOG_TAG: &str = "gewibu-voice-mobile-control";
+pub const ANDROID_PACKAGE_ID: &str = "com.gewibuvoicemobilecontrol.android";
 pub const DEFAULT_VOICE: &str = "ja-jp-assistant-7";
 
 pub const PROMPT_PERSONA: PromptPersona = PromptPersona {

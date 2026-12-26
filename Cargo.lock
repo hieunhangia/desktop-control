@@ -134,7 +134,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "android-bridge-gehihi-voice-desktop-control"
+name = "android-bridge-gehihi-voice-mobile-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -151,7 +151,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "android-bridge-gewibu-voice-desktop-control"
+name = "android-bridge-gewibu-voice-mobile-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",

@@ -8,10 +8,10 @@ SKIP_BINDGEN=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <gewibu-voice-desktop-control|gehihi-voice-desktop-control|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-mobile-control|gehihi-voice-mobile-control|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: gewibu-voice-desktop-control, gehihi-voice-desktop-control, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-mobile-control, gehihi-voice-mobile-control, or all (default: all)
   --release         Build in release mode (default: debug)
   --all-abis        Build both arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-bindgen    Skip regenerating Kotlin UniFFI bindings
@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (gewibu-voice-desktop-control|gehihi-voice-desktop-control|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-mobile-control|gehihi-voice-mobile-control|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -55,11 +55,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${VARIANT}" in
-    gewibu-voice-desktop-control) VARIANTS=(gewibu-voice-desktop-control) ;;
-    gehihi-voice-desktop-control) VARIANTS=(gehihi-voice-desktop-control) ;;
-    all) VARIANTS=(gewibu-voice-desktop-control gehihi-voice-desktop-control) ;;
+    gewibu-voice-mobile-control) VARIANTS=(gewibu-voice-mobile-control) ;;
+    gehihi-voice-mobile-control) VARIANTS=(gehihi-voice-mobile-control) ;;
+    all) VARIANTS=(gewibu-voice-mobile-control gehihi-voice-mobile-control) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-desktop-control, gehihi-voice-desktop-control, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-mobile-control, gehihi-voice-mobile-control, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -212,13 +212,13 @@ echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
 
 for v in "${VARIANTS[@]}"; do
     case "${v}" in
-        gewibu-voice-desktop-control)
-            flavor_dir="gewibuVoiceDesktopControl"
-            lib_slug="gewibu_voice_desktop_control"
+        gewibu-voice-mobile-control)
+            flavor_dir="gewibuVoiceMobileControl"
+            lib_slug="gewibu_voice_mobile_control"
             ;;
-        gehihi-voice-desktop-control)
-            flavor_dir="gehihiVoiceDesktopControl"
-            lib_slug="gehihi_voice_desktop_control"
+        gehihi-voice-mobile-control)
+            flavor_dir="gehihiVoiceMobileControl"
+            lib_slug="gehihi_voice_mobile_control"
             ;;
     esac
     pkg="android-bridge-${v}"

@@ -114,7 +114,7 @@ Tạo file `.exe` liên kết tĩnh CRT (`-C target-feature=+crt-static`, không
 
 ---
 
-## 4. Build Android APK (`gewibuVoiceDesktopControl` & `gehihiVoiceDesktopControl`)
+## 4. Build Android APK (`gewibuVoiceMobileControl` & `gehihiVoiceMobileControl`)
 
 Yêu cầu môi trường: **JDK 17**, **Android SDK 37**, **Android NDK `30.0.16248370`**, **`cargo-ndk`** (`cargo install cargo-ndk`) và Rust target `aarch64-linux-android` (thêm `x86_64-linux-android` nếu build cho emulator).
 
@@ -126,8 +126,8 @@ bash scripts/build-android-apk.sh --variant all
 bash scripts/build-android-apk.sh --variant all --release
 
 # Build riêng từng flavor
-bash scripts/build-android-apk.sh --variant gewibu-voice-desktop-control --release
-bash scripts/build-android-apk.sh --variant gehihi-voice-desktop-control --release
+bash scripts/build-android-apk.sh --variant gewibu-voice-mobile-control --release
+bash scripts/build-android-apk.sh --variant gehihi-voice-mobile-control --release
 
 # Build kèm ABI x86_64 cho máy ảo emulator
 bash scripts/build-android-apk.sh --variant all --all-abis
@@ -140,6 +140,6 @@ bash scripts/build-android-apk.sh --variant all --skip-checks
 ```
 
 - **File đầu ra:**
-  - `apps/android/app/build/outputs/apk/gewibuVoiceDesktopControl/{debug,release}/app-gewibuVoiceDesktopControl-{debug,release}.apk`
-  - `apps/android/app/build/outputs/apk/gehihiVoiceDesktopControl/{debug,release}/app-gehihiVoiceDesktopControl-{debug,release}.apk`
-- Xem hướng dẫn chi tiết về kiến trúc multi-flavor, **UniFFI 0.32**, `android-bridge-{core,gewibu-voice-desktop-control,gehihi-voice-desktop-control}`, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).
+  - `apps/android/app/build/outputs/apk/gewibuVoiceMobileControl/{debug,release}/app-gewibuVoiceMobileControl-{debug,release}.apk`
+  - `apps/android/app/build/outputs/apk/gehihiVoiceMobileControl/{debug,release}/app-gehihiVoiceMobileControl-{debug,release}.apk`
+- Xem hướng dẫn chi tiết về kiến trúc multi-flavor, **UniFFI 0.32**, `android-bridge-{core,gewibu-voice-mobile-control,gehihi-voice-mobile-control}`, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).

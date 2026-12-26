@@ -6,8 +6,8 @@ pub const WINDOW_TITLE: &str = "gehihi voice desktop control";
 pub const WAYLAND_LAYER_NAMESPACE: &str = "gehihi-voice-desktop-control";
 pub const WAYLAND_EIS_CLIENT_NAME: &str = "gehihi-voice-desktop-control";
 pub const WAYLAND_STATE_DIR: &str = "gehihi-voice-desktop-control";
-pub const ANDROID_LOG_TAG: &str = "gehihi-voice-desktop-control";
-pub const ANDROID_PACKAGE_ID: &str = "com.gehihivoicedesktopcontrol.android";
+pub const ANDROID_LOG_TAG: &str = "gehihi-voice-mobile-control";
+pub const ANDROID_PACKAGE_ID: &str = "com.gehihivoicemobilecontrol.android";
 pub const DEFAULT_VOICE: &str = "Aoede";
 
 pub const PROMPT_PERSONA: PromptPersona = PromptPersona {

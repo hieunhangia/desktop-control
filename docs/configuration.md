@@ -56,7 +56,7 @@ Các biến dưới đây **không tồn tại** và bị bỏ qua hoàn toàn t
 
 ## 3. Biến đổi giọng nói Anime thời gian thực (Voice FX — chỉ `gewibu-voice-desktop-control`)
 
-Khi bật Cargo feature `voice-fx` (trong `gewibu-voice-desktop-control` và `android-bridge-gewibu-voice-desktop-control`), `crates/voice-audio/src/voice_fx.rs` tích hợp bộ xử lý DSP thuần Rust gồm **WSOLA pitch-shifting** (giữ nguyên tốc độ nói 1:1), **Catmull-Rom cubic resampling**, **RBJ Biquad EQ 3 băng tần**, và **soft limiter** ngay trên luồng phát 24 kHz (tương thích hoàn toàn với AEC3 và lip-sync).
+Khi bật Cargo feature `voice-fx` (trong `gewibu-voice-desktop-control` và `android-bridge-gewibu-voice-mobile-control`), `crates/voice-audio/src/voice_fx.rs` tích hợp bộ xử lý DSP thuần Rust gồm **WSOLA pitch-shifting** (giữ nguyên tốc độ nói 1:1), **Catmull-Rom cubic resampling**, **RBJ Biquad EQ 3 băng tần**, và **soft limiter** ngay trên luồng phát 24 kHz (tương thích hoàn toàn với AEC3 và lip-sync).
 
 - **Bật nhanh bằng preset trong `.env`:**
   - `GEHIHI_VOICE_FX_PRESET=anime_soft`: Nhẹ nhàng, tự nhiên (`+1.8` semitones, brightness `0.25`, chest cut `-3.0 dB`).

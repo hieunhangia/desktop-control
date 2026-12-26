@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "gehihi-android"
-include(":uniffi-bindings-gewibu-voice-desktop-control", ":uniffi-bindings-gehihi-voice-desktop-control", ":app")
+include(":uniffi-bindings-gewibu-voice-mobile-control", ":uniffi-bindings-gehihi-voice-mobile-control", ":app")
