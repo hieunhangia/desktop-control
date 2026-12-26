@@ -14,7 +14,9 @@ members = [
     "crates/variant-wibu",
     "crates/vlm-client",
     "crates/voice-audio",
-    "platforms/android-bridge",
+    "platforms/android-bridge-core",
+    "platforms/android-bridge-servant",
+    "platforms/android-bridge-wibu",
     "platforms/desktop-common",
     "platforms/wayland",
     "platforms/windows",
@@ -28,6 +30,7 @@ edition = "2024"
 [workspace.dependencies]
 # Workspace crates
 agent-tools = { path = "crates/agent-tools" }
+android-bridge-core = { path = "platforms/android-bridge-core" }
 avatar-core = { path = "crates/avatar-core" }
 avatar-wgpu = { path = "crates/avatar-wgpu" }
 gemini-live = { path = "crates/gemini-live" }

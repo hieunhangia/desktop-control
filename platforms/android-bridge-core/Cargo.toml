@@ -1,14 +1,11 @@
 [package]
-name = "android-bridge"
+name = "android-bridge-core"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 [features]
 default = []
-bindgen-cli = ["uniffi/cli"]
+bindgen-cli = ["dep:uniffi"]
 
 [[bin]]
 name = "uniffi-bindgen"
@@ -24,12 +21,11 @@ live-session.workspace = true
 platform-ports.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
-session-runtime = { workspace = true, features = ["voice-fx"] }
+session-runtime.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
-uniffi.workspace = true
-variant-wibu.workspace = true
+uniffi = { workspace = true, optional = true, features = ["cli"] }
 vlm-client.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

@@ -11,16 +11,16 @@ use bytes::Bytes;
 use live_session::{
     PlatformPromptProfile, StartSessionOptions, ToolRegistry, validate_video_frame_bytes,
 };
-use session_runtime::{LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions};
+use session_runtime::{
+    CoreSessionConfig, LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions,
+};
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
 use vlm_client::VlmClient;
 
 use crate::android_click_screen::AndroidClickScreenTool;
 use crate::device_control::DeviceControlTool;
-use crate::ffi::{
-    AndroidBridgeEvent, AndroidHostCallback, AndroidSessionConfig, AndroidUiStatus, BridgeError,
-};
+use crate::host::{AndroidHostBridge, CoreBridgeEvent, CoreUiStatus};
 use crate::ports::{AndroidPorts, build_platform_ports};
 use crate::ui_tree_first::{PostActionUiTreeTool, UiTreeFirstGrounder, UiTreeFreshness};
 
@@ -43,123 +43,17 @@ struct ActiveSession {
     forward_task: JoinHandle<()>,
 }
 
-#[derive(uniffi::Object)]
-pub struct AndroidRuntime {
+pub struct AndroidRuntimeCore {
     rt: Runtime,
-    host: Arc<dyn AndroidHostCallback>,
+    host: Arc<dyn AndroidHostBridge>,
+    prompt_profile: PlatformPromptProfile,
     active: Arc<Mutex<Option<ActiveSession>>>,
     next_gen: AtomicU64,
 }
 
-#[uniffi::export]
-impl AndroidRuntime {
-    #[uniffi::constructor]
-    pub fn new(host: Box<dyn AndroidHostCallback>) -> Result<Arc<Self>, BridgeError> {
-        Self::from_arc(Arc::from(host)).map_err(Into::into)
-    }
-
-    // UniFFI requires owned record parameters on exported methods.
-    #[allow(clippy::needless_pass_by_value)]
-    pub fn start_session(&self, config: AndroidSessionConfig) -> Result<(), BridgeError> {
-        self.start_session_inner(&config).map_err(Into::into)
-    }
-
-    pub fn stop_session(&self) {
-        let taken = self.active.lock().ok().and_then(|mut guard| guard.take());
-        let Some(mut active) = taken else {
-            return;
-        };
-
-        let session = active.session.take();
-        if let Some(s) = &session {
-            s.request_stop();
-        }
-
-        if tokio::runtime::Handle::try_current().is_err() {
-            self.rt.block_on(async move {
-                if let Some(s) = session {
-                    s.stop(STOP_TIMEOUT).await;
-                }
-                let _ = tokio::time::timeout(STOP_TIMEOUT, &mut active.forward_task).await;
-                active.forward_task.abort();
-            });
-        } else {
-            active.forward_task.abort();
-            if let Some(s) = session {
-                drop(self.rt.spawn(async move { s.stop(STOP_TIMEOUT).await }));
-            }
-            self.host.on_event(AndroidBridgeEvent::Stopped);
-        }
-    }
-
-    pub fn is_running(&self) -> bool {
-        self.active.lock().map(|g| g.is_some()).unwrap_or(false)
-    }
-
-    pub fn set_mic_muted(&self, muted: bool) -> Result<(), BridgeError> {
-        let ui = {
-            let guard = self
-                .active
-                .lock()
-                .map_err(|_| BridgeError::new("AndroidRuntime state lock poisoned"))?;
-            let Some(active) = guard.as_ref() else {
-                return Err(BridgeError::new("No active session"));
-            };
-            let Some(session) = active.session.as_ref() else {
-                return Err(BridgeError::new("Session is stopping"));
-            };
-            AndroidUiStatus::from(session.set_mic_muted(muted).map_err(BridgeError::from)?)
-        };
-        self.host.on_event(AndroidBridgeEvent::UiStateChanged { ui });
-        Ok(())
-    }
-
-    pub fn set_screen_active(&self, active: bool) -> Result<(), BridgeError> {
-        let handle = self.active_handle().map_err(BridgeError::from)?;
-        self.block_on_safe(handle.send_screen_state(active))?
-            .map_err(BridgeError::from)?;
-        let ui = {
-            let guard = self
-                .active
-                .lock()
-                .map_err(|_| BridgeError::new("AndroidRuntime state lock poisoned"))?;
-            let Some(active_session) = guard.as_ref() else {
-                return Err(BridgeError::new("No active session"));
-            };
-            let Some(session) = active_session.session.as_ref() else {
-                return Err(BridgeError::new("Session is stopping"));
-            };
-            AndroidUiStatus::from(session.set_screen_active_state(active))
-        };
-        self.host.on_event(AndroidBridgeEvent::UiStateChanged { ui });
-        Ok(())
-    }
-
-    // UniFFI requires owned `String` parameters on exported methods.
-    #[allow(clippy::needless_pass_by_value)]
-    pub fn send_video_frame(&self, mime_type: String, data: Vec<u8>) -> Result<bool, BridgeError> {
-        let bytes = Bytes::from(data);
-        let normalized = validate_video_frame_bytes(&mime_type, &bytes)
-            .map_err(BridgeError::new)?;
-        let handle = self.active_handle().map_err(BridgeError::from)?;
-        Ok(handle.try_send_video_frame(normalized, bytes))
-    }
-
-    pub fn send_text(&self, text: String) -> Result<(), BridgeError> {
-        let handle = self.active_handle().map_err(BridgeError::from)?;
-        self.block_on_safe(handle.send_text(text))?.map_err(Into::into)
-    }
-
-    pub fn cancel_active_tools(&self) -> Result<(), BridgeError> {
-        let handle = self.active_handle().map_err(BridgeError::from)?;
-        self.block_on_safe(handle.cancel_active_tools())?
-            .map_err(Into::into)
-    }
-}
-
 fn build_android_tool_registry(
-    config: &AndroidSessionConfig,
     tools_cfg: &CommonToolsConfig,
+    device_control_enabled: bool,
     android_ports: &AndroidPorts,
 ) -> Result<ToolRegistry> {
     let mut registry = ToolRegistry::new();
@@ -167,7 +61,7 @@ fn build_android_tool_registry(
     let ui_freshness = Arc::new(UiTreeFreshness::default());
 
     // Register device_control FIRST so UI-tree tools always appear ahead of visual fallback tools.
-    if config.enabled_tools.device_control {
+    if device_control_enabled {
         let mut tool = DeviceControlTool::with_exec_lock(
             Arc::clone(&android_ports.device_control),
             Arc::clone(&input_lock),
@@ -191,19 +85,15 @@ fn build_android_tool_registry(
         &android_ports.common,
     )?;
 
-    if config.enabled_tools.scroll_screen {
+    if tools_cfg.enabled_tools.scroll_screen {
         let Some(snapshot) = android_ports.common.snapshot.clone() else {
             bail!("scroll_screen tool requires a ScreenSnapshotPort");
         };
         let Some(pointer) = android_ports.common.pointer.clone() else {
             bail!("scroll_screen tool requires a PointerPort");
         };
-        let scroll = ScrollScreenTool::with_exec_lock(
-            None,
-            snapshot,
-            pointer,
-            Arc::clone(&input_lock),
-        );
+        let scroll =
+            ScrollScreenTool::with_exec_lock(None, snapshot, pointer, Arc::clone(&input_lock));
         registry.register(PostActionUiTreeTool::new(
             scroll,
             Arc::clone(&android_ports.device_control),
@@ -213,11 +103,11 @@ fn build_android_tool_registry(
     }
 
     let vlm_grounder: Option<Arc<dyn ScreenGrounder>> =
-        if config.enabled_tools.click_screen || config.enabled_tools.drag_screen {
+        if tools_cfg.enabled_tools.click_screen || tools_cfg.enabled_tools.drag_screen {
             match &tools_cfg.vlm {
                 Some(vlm_cfg) => {
-                    let client = VlmClient::new(vlm_cfg)
-                        .context("failed to initialize VLM API client")?;
+                    let client =
+                        VlmClient::new(vlm_cfg).context("failed to initialize VLM API client")?;
                     Some(Arc::new(VlmScreenGrounder::new(client)) as Arc<dyn ScreenGrounder>)
                 }
                 None => {
@@ -231,7 +121,7 @@ fn build_android_tool_registry(
             None
         };
 
-    if config.enabled_tools.click_screen
+    if tools_cfg.enabled_tools.click_screen
         && let Some(grounder) = vlm_grounder.clone()
     {
         let Some(snapshot) = android_ports.common.snapshot.clone() else {
@@ -247,11 +137,11 @@ fn build_android_tool_registry(
             pointer,
             Arc::clone(&input_lock),
             Arc::clone(&ui_freshness),
-            config.enabled_tools.device_control,
+            device_control_enabled,
         ))?;
     }
 
-    if config.enabled_tools.drag_screen
+    if tools_cfg.enabled_tools.drag_screen
         && let Some(grounder) = vlm_grounder
     {
         let Some(snapshot) = android_ports.common.snapshot.clone() else {
@@ -283,26 +173,33 @@ fn build_android_tool_registry(
     Ok(registry)
 }
 
-impl AndroidRuntime {
-    pub fn from_arc(host: Arc<dyn AndroidHostCallback>) -> Result<Arc<Self>> {
+impl AndroidRuntimeCore {
+    pub fn new(
+        host: Arc<dyn AndroidHostBridge>,
+        prompt_profile: PlatformPromptProfile,
+    ) -> Result<Self> {
         install_rustls_provider();
         let rt = Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("android-bridge")
             .enable_all()
             .build()
-            .context("failed to build Tokio runtime for AndroidRuntime")?;
+            .context("failed to build Tokio runtime for AndroidRuntimeCore")?;
 
-        Ok(Arc::new(Self {
+        Ok(Self {
             rt,
             host,
+            prompt_profile,
             active: Arc::new(Mutex::new(None)),
             next_gen: AtomicU64::new(1),
-        }))
+        })
     }
 
-    fn start_session_inner(&self, config: &AndroidSessionConfig) -> Result<()> {
-        let core_cfg = config.to_core_config()?;
+    pub fn start_session(
+        &self,
+        core_cfg: CoreSessionConfig,
+        device_control_enabled: bool,
+    ) -> Result<()> {
         let gemini_cfg = core_cfg.to_gemini_config()?;
         let tools_cfg = core_cfg.to_common_tools_config()?;
         let audio_cfg = core_cfg.to_audio_engine_config()?;
@@ -318,23 +215,21 @@ impl AndroidRuntime {
 
         let android_ports = build_platform_ports(Arc::clone(&self.host));
         let tools = Arc::new(build_android_tool_registry(
-            config,
             &tools_cfg,
+            device_control_enabled,
             &android_ports,
         )?);
 
         let _rt_guard = self.rt.enter();
-        let mut session_options = StartSessionOptions::new(PlatformPromptProfile::android(
-            variant_wibu::PROMPT_PERSONA,
-        ));
-        session_options.initial_screen_active = config.initial_screen_active;
-        session_options.greet_on_connect = config.greet_on_connect;
+        let mut session_options = StartSessionOptions::new(self.prompt_profile.clone());
+        session_options.initial_screen_active = core_cfg.initial_screen_active;
+        session_options.greet_on_connect = core_cfg.greet_on_connect;
         session_options.guard_config = guard_config;
         session_options.tool_policy = None;
         let (session, mut event_rx) = LiveVoiceSession::start(LiveVoiceSessionOptions::new(
             gemini_cfg,
             audio_cfg,
-            config.enable_audio,
+            core_cfg.enable_audio,
             false,
             session_options,
             tools,
@@ -352,29 +247,29 @@ impl AndroidRuntime {
                         model,
                         voice,
                         web_search_enabled,
-                    } => fwd_host.on_event(AndroidBridgeEvent::Ready {
+                    } => fwd_host.on_event(CoreBridgeEvent::Ready {
                         model,
                         voice,
                         web_search_enabled,
                     }),
                     LiveVoiceSessionEvent::UiStateChanged(snap) => {
-                        fwd_host.on_event(AndroidBridgeEvent::UiStateChanged {
-                            ui: AndroidUiStatus::from(snap),
+                        fwd_host.on_event(CoreBridgeEvent::UiStateChanged {
+                            ui: CoreUiStatus::from(snap),
                         });
                     }
                     LiveVoiceSessionEvent::ToolError { tool, message } => {
-                        fwd_host.on_event(AndroidBridgeEvent::ToolError { tool, message });
+                        fwd_host.on_event(CoreBridgeEvent::ToolError { tool, message });
                     }
                     LiveVoiceSessionEvent::GoAway { time_left } => {
-                        fwd_host.on_event(AndroidBridgeEvent::GoAway { time_left });
+                        fwd_host.on_event(CoreBridgeEvent::GoAway { time_left });
                     }
                     LiveVoiceSessionEvent::AudioError(message)
                     | LiveVoiceSessionEvent::Error(message) => {
-                        fwd_host.on_event(AndroidBridgeEvent::Error { message });
+                        fwd_host.on_event(CoreBridgeEvent::Error { message });
                     }
                     LiveVoiceSessionEvent::Stopped => {
                         emitted_stopped = true;
-                        fwd_host.on_event(AndroidBridgeEvent::Stopped);
+                        fwd_host.on_event(CoreBridgeEvent::Stopped);
                         break;
                     }
                     _ => {}
@@ -382,7 +277,7 @@ impl AndroidRuntime {
             }
 
             if !emitted_stopped {
-                fwd_host.on_event(AndroidBridgeEvent::Stopped);
+                fwd_host.on_event(CoreBridgeEvent::Stopped);
             }
 
             if let Ok(mut guard) = fwd_active.lock()
@@ -401,11 +296,97 @@ impl AndroidRuntime {
         Ok(())
     }
 
-    fn block_on_safe<F: std::future::Future>(&self, fut: F) -> Result<F::Output, BridgeError> {
+    pub fn stop_session(&self) {
+        let taken = self.active.lock().ok().and_then(|mut guard| guard.take());
+        let Some(mut active) = taken else {
+            return;
+        };
+
+        let session = active.session.take();
+        if let Some(s) = &session {
+            s.request_stop();
+        }
+
+        if tokio::runtime::Handle::try_current().is_err() {
+            self.rt.block_on(async move {
+                if let Some(s) = session {
+                    s.stop(STOP_TIMEOUT).await;
+                }
+                let _ = tokio::time::timeout(STOP_TIMEOUT, &mut active.forward_task).await;
+                active.forward_task.abort();
+            });
+        } else {
+            active.forward_task.abort();
+            if let Some(s) = session {
+                drop(self.rt.spawn(async move { s.stop(STOP_TIMEOUT).await }));
+            }
+            self.host.on_event(CoreBridgeEvent::Stopped);
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.active.lock().map(|g| g.is_some()).unwrap_or(false)
+    }
+
+    pub fn set_mic_muted(&self, muted: bool) -> Result<()> {
+        let ui = {
+            let guard = self
+                .active
+                .lock()
+                .map_err(|_| anyhow::anyhow!("AndroidRuntime state lock poisoned"))?;
+            let Some(active) = guard.as_ref() else {
+                bail!("No active session");
+            };
+            let Some(session) = active.session.as_ref() else {
+                bail!("Session is stopping");
+            };
+            CoreUiStatus::from(session.set_mic_muted(muted)?)
+        };
+        self.host.on_event(CoreBridgeEvent::UiStateChanged { ui });
+        Ok(())
+    }
+
+    pub fn set_screen_active(&self, active: bool) -> Result<()> {
+        let handle = self.active_handle()?;
+        self.block_on_safe(handle.send_screen_state(active))??;
+        let ui = {
+            let guard = self
+                .active
+                .lock()
+                .map_err(|_| anyhow::anyhow!("AndroidRuntime state lock poisoned"))?;
+            let Some(active_session) = guard.as_ref() else {
+                bail!("No active session");
+            };
+            let Some(session) = active_session.session.as_ref() else {
+                bail!("Session is stopping");
+            };
+            CoreUiStatus::from(session.set_screen_active_state(active))
+        };
+        self.host.on_event(CoreBridgeEvent::UiStateChanged { ui });
+        Ok(())
+    }
+
+    pub fn send_video_frame(&self, mime_type: String, data: Vec<u8>) -> Result<bool> {
+        let bytes = Bytes::from(data);
+        let normalized = validate_video_frame_bytes(&mime_type, &bytes)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let handle = self.active_handle()?;
+        Ok(handle.try_send_video_frame(normalized, bytes))
+    }
+
+    pub fn send_text(&self, text: String) -> Result<()> {
+        let handle = self.active_handle()?;
+        self.block_on_safe(handle.send_text(text))?
+    }
+
+    pub fn cancel_active_tools(&self) -> Result<()> {
+        let handle = self.active_handle()?;
+        self.block_on_safe(handle.cancel_active_tools())?
+    }
+
+    fn block_on_safe<F: std::future::Future>(&self, fut: F) -> Result<F::Output> {
         if tokio::runtime::Handle::try_current().is_ok() {
-            return Err(BridgeError::new(
-                "cannot call blocking bridge method from inside Tokio runtime",
-            ));
+            bail!("cannot call blocking bridge method from inside Tokio runtime");
         }
         Ok(self.rt.block_on(fut))
     }
@@ -423,7 +404,7 @@ impl AndroidRuntime {
     }
 }
 
-impl Drop for AndroidRuntime {
+impl Drop for AndroidRuntimeCore {
     fn drop(&mut self) {
         self.stop_session();
     }
@@ -433,17 +414,38 @@ impl Drop for AndroidRuntime {
 mod tests {
     use std::sync::atomic::AtomicBool;
 
+    use agent_tools::CommonToolEnableConfig;
     use futures_util::{SinkExt, StreamExt};
+    use live_session::PromptPersona;
+    use platform_ports::{
+        BrightnessInfo, ClickNodeResult, InstalledAppInfo, LaunchedAppInfo, SystemStatus,
+        UiTreeSnapshot, VolumeInfo,
+    };
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
     use tokio_tungstenite::tungstenite::Message;
+    use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
     use super::*;
-    use crate::ffi::*;
+    use crate::host::CoreSnapshotData;
+
+    const TEST_PERSONA: PromptPersona = PromptPersona {
+        initial_greeting_trigger: "Test session started.",
+        base_system_instruction: "Test assistant base instruction.",
+        desktop_screen_active_base_guidance: "Desktop screen active.",
+        android_screen_active_base_guidance: "Android screen active.",
+        screen_inactive_guidance: "Screen inactive.",
+        shared_security_and_policy_guidance: "Untrusted data guidance.",
+        desktop_agent_execution_guidance: "Desktop tool execution guidance.",
+        android_agent_execution_guidance: "Android tool execution guidance.",
+        tool_speech_flow_blocking_guidance: "Blocking speech flow.",
+        tool_speech_flow_non_blocking_guidance: "Non-blocking speech flow.",
+        tool_reliability_guidance: "Tool reliability guidance.",
+    };
 
     struct RecordingHost {
-        events: Mutex<Vec<AndroidBridgeEvent>>,
+        events: Mutex<Vec<CoreBridgeEvent>>,
         ready_tx: tokio::sync::watch::Sender<bool>,
         stopped_tx: tokio::sync::watch::Sender<bool>,
     }
@@ -458,40 +460,86 @@ mod tests {
                 stopped_tx,
             }
         }
-        fn events(&self) -> Vec<AndroidBridgeEvent> {
+        fn events(&self) -> Vec<CoreBridgeEvent> {
             self.events.lock().unwrap().clone()
         }
     }
 
-    impl AndroidHostCallback for RecordingHost {
-        fn tap(&self, _x: f64, _y: f64, _button: String, _double_click: bool) -> Result<(), BridgeError> { Ok(()) }
-        fn scroll(&self, _x: Option<f64>, _y: Option<f64>, _direction: String, _ticks: u32) -> Result<(), BridgeError> { Ok(()) }
-        fn drag(&self, _fx: f64, _fy: f64, _tx: f64, _ty: f64) -> Result<(), BridgeError> { Ok(()) }
-        fn capture_snapshot(&self, _max_dim: u32, _q: u8) -> Result<AndroidSnapshotData, BridgeError> {
-            Err(BridgeError::new("unused"))
+    impl AndroidHostBridge for RecordingHost {
+        fn tap(
+            &self,
+            _x: f64,
+            _y: f64,
+            _button: String,
+            _double_click: bool,
+        ) -> Result<()> {
+            Ok(())
         }
-        fn type_text(&self, _text: String) -> Result<(), BridgeError> { Ok(()) }
-        fn clipboard_get(&self) -> Result<Option<String>, BridgeError> { Ok(None) }
-        fn clipboard_set(&self, _text: String) -> Result<(), BridgeError> { Ok(()) }
-        fn clipboard_clear(&self) -> Result<(), BridgeError> { Ok(()) }
-        fn get_brightness(&self) -> Result<AndroidBrightnessInfo, BridgeError> {
-            Ok(AndroidBrightnessInfo { percent: 50, backend: "android".to_string() })
+        fn scroll(
+            &self,
+            _x: Option<f64>,
+            _y: Option<f64>,
+            _direction: String,
+            _ticks: u32,
+        ) -> Result<()> {
+            Ok(())
         }
-        fn set_brightness(&self, percent: u8) -> Result<AndroidBrightnessInfo, BridgeError> {
-            Ok(AndroidBrightnessInfo { percent, backend: "android".to_string() })
+        fn drag(&self, _fx: f64, _fy: f64, _tx: f64, _ty: f64) -> Result<()> {
+            Ok(())
         }
-        fn get_volume(&self) -> Result<AndroidVolumeInfo, BridgeError> {
-            Ok(AndroidVolumeInfo { percent: 40, muted: false, backend: "android".to_string() })
+        fn capture_snapshot(&self, _max_dim: u32, _q: u8) -> Result<CoreSnapshotData> {
+            bail!("unused")
         }
-        fn set_volume(&self, percent: u8) -> Result<AndroidVolumeInfo, BridgeError> {
-            Ok(AndroidVolumeInfo { percent, muted: false, backend: "android".to_string() })
+        fn type_text(&self, _text: String) -> Result<()> {
+            Ok(())
         }
-        fn set_mute(&self, muted: Option<bool>) -> Result<AndroidVolumeInfo, BridgeError> {
-            Ok(AndroidVolumeInfo { percent: 40, muted: muted.unwrap_or(true), backend: "android".to_string() })
+        fn clipboard_get(&self) -> Result<Option<String>> {
+            Ok(None)
         }
-        fn media_action(&self, _action: String) -> Result<(), BridgeError> { Ok(()) }
-        fn get_system_status(&self) -> Result<AndroidSystemStatus, BridgeError> {
-            Ok(AndroidSystemStatus {
+        fn clipboard_set(&self, _text: String) -> Result<()> {
+            Ok(())
+        }
+        fn clipboard_clear(&self) -> Result<()> {
+            Ok(())
+        }
+        fn get_brightness(&self) -> Result<BrightnessInfo> {
+            Ok(BrightnessInfo {
+                percent: 50,
+                backend: "android".to_string(),
+            })
+        }
+        fn set_brightness(&self, percent: u8) -> Result<BrightnessInfo> {
+            Ok(BrightnessInfo {
+                percent,
+                backend: "android".to_string(),
+            })
+        }
+        fn get_volume(&self) -> Result<VolumeInfo> {
+            Ok(VolumeInfo {
+                percent: 40,
+                muted: false,
+                backend: "android".to_string(),
+            })
+        }
+        fn set_volume(&self, percent: u8) -> Result<VolumeInfo> {
+            Ok(VolumeInfo {
+                percent,
+                muted: false,
+                backend: "android".to_string(),
+            })
+        }
+        fn set_mute(&self, muted: Option<bool>) -> Result<VolumeInfo> {
+            Ok(VolumeInfo {
+                percent: 40,
+                muted: muted.unwrap_or(true),
+                backend: "android".to_string(),
+            })
+        }
+        fn media_action(&self, _action: String) -> Result<()> {
+            Ok(())
+        }
+        fn get_system_status(&self) -> Result<SystemStatus> {
+            Ok(SystemStatus {
                 os: "android".to_string(),
                 desktop: None,
                 brightness: None,
@@ -500,24 +548,60 @@ mod tests {
                 connectivity: None,
             })
         }
-        fn device_navigate(&self, _action: String) -> Result<(), BridgeError> { Ok(()) }
-        fn device_open_app(&self, query: String) -> Result<AndroidLaunchedAppInfo, BridgeError> {
-            Ok(AndroidLaunchedAppInfo { package_name: "com.example".to_string(), label: query })
+        fn device_navigate(&self, _action: String) -> Result<()> {
+            Ok(())
         }
-        fn device_list_apps(&self, _filter: Option<String>, _limit: u32) -> Result<Vec<AndroidInstalledAppInfo>, BridgeError> { Ok(vec![]) }
-        fn device_open_settings(&self, _target: String) -> Result<(), BridgeError> { Ok(()) }
-        fn device_inspect_ui(&self, _query: Option<String>, _max_nodes: u32) -> Result<AndroidUiTreeSnapshot, BridgeError> {
-            Ok(AndroidUiTreeSnapshot { snapshot_id: 1, package_name: None, window_count: 1, total_nodes: 0, truncated: false, nodes: vec![] })
+        fn device_open_app(&self, query: String) -> Result<LaunchedAppInfo> {
+            Ok(LaunchedAppInfo {
+                package_name: "com.example".to_string(),
+                label: query,
+            })
         }
-        fn device_click_node(&self, _sid: Option<u64>, node_id: Option<u32>, _q: Option<String>, _lc: bool) -> Result<AndroidClickNodeResult, BridgeError> {
-            Ok(AndroidClickNodeResult { method: "accessibility".to_string(), node_id, label: None, center_x: 0.5, center_y: 0.5 })
+        fn device_list_apps(
+            &self,
+            _filter: Option<String>,
+            _limit: u32,
+        ) -> Result<Vec<InstalledAppInfo>> {
+            Ok(vec![])
         }
-        fn on_event(&self, event: AndroidBridgeEvent) {
+        fn device_open_settings(&self, _target: String) -> Result<()> {
+            Ok(())
+        }
+        fn device_inspect_ui(
+            &self,
+            _query: Option<String>,
+            _max_nodes: u32,
+        ) -> Result<UiTreeSnapshot> {
+            Ok(UiTreeSnapshot {
+                snapshot_id: 1,
+                package_name: None,
+                window_count: 1,
+                total_nodes: 0,
+                truncated: false,
+                nodes: vec![],
+            })
+        }
+        fn device_click_node(
+            &self,
+            _sid: Option<u64>,
+            node_id: Option<u32>,
+            _q: Option<String>,
+            _lc: bool,
+        ) -> Result<ClickNodeResult> {
+            Ok(ClickNodeResult {
+                method: "accessibility".to_string(),
+                node_id,
+                label: None,
+                center_x: 0.5,
+                center_y: 0.5,
+            })
+        }
+        fn on_event(&self, event: CoreBridgeEvent) {
             match &event {
-                AndroidBridgeEvent::Ready { .. } => {
+                CoreBridgeEvent::Ready { .. } => {
                     let _ = self.ready_tx.send(true);
                 }
-                AndroidBridgeEvent::Stopped => {
+                CoreBridgeEvent::Stopped => {
                     let _ = self.stopped_tx.send(true);
                 }
                 _ => {}
@@ -534,36 +618,52 @@ mod tests {
         let saw_prompt_c = Arc::clone(&saw_android_prompt);
 
         let server = tokio::spawn(async move {
-            let Ok((stream, _)) = listener.accept().await else { return };
-            let Ok(ws) = accept_async(stream).await else { return };
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let Ok(ws) = accept_async(stream).await else {
+                return;
+            };
             let (mut write, mut read) = ws.split();
             if let Some(Ok(msg)) = read.next().await
                 && let Ok(text) = msg.to_text()
                 && let Ok(val) = serde_json::from_str::<Value>(text)
-                && let Some(instr) = val.pointer("/setup/systemInstruction/parts/0/text").and_then(Value::as_str)
+                && let Some(instr) = val
+                    .pointer("/setup/systemInstruction/parts/0/text")
+                    .and_then(Value::as_str)
             {
                 let ok = instr.contains("Android")
                     && instr.contains("inspect_ui")
-                    && !instr.contains("máy tính")
+                    && !instr.contains("Desktop tool execution")
                     && !instr.contains("press_hotkey");
                 saw_prompt_c.store(ok, Ordering::SeqCst);
             }
-            let _ = write.send(Message::text(json!({ "setupComplete": {} }).to_string())).await;
+            let _ = write
+                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
+                .await;
             let _ = read.next().await;
         });
 
         let host = Arc::new(RecordingHost::new());
-        let rt = AndroidRuntime::from_arc(Arc::clone(&host) as Arc<dyn AndroidHostCallback>).unwrap();
-        let cfg = AndroidSessionConfig {
+        let rt = Arc::new(
+            AndroidRuntimeCore::new(
+                Arc::clone(&host) as Arc<dyn AndroidHostBridge>,
+                PlatformPromptProfile::android(TEST_PERSONA),
+            )
+            .unwrap(),
+        );
+        let cfg = CoreSessionConfig {
             gemini_api_key: "test-key".to_string(),
             gemini_ws_url: Some(format!("ws://{addr}")),
+            voice: Some("test-voice".to_string()),
             enable_audio: false,
             greet_on_connect: false,
-            ..AndroidSessionConfig::default()
+            include_desktop_paste_hints: false,
+            ..CoreSessionConfig::default()
         };
         let mut ready_rx = host.ready_tx.subscribe();
         let mut stopped_rx = host.stopped_tx.subscribe();
-        rt.start_session(cfg).unwrap();
+        rt.start_session(cfg, true).unwrap();
         tokio::time::timeout(Duration::from_secs(5), ready_rx.wait_for(|v| *v))
             .await
             .unwrap()
@@ -596,7 +696,7 @@ mod tests {
         let events_after_screen_off = host.events();
         assert!(events_after_screen_off.iter().any(|e| matches!(
             e,
-            AndroidBridgeEvent::UiStateChanged { ui }
+            CoreBridgeEvent::UiStateChanged { ui }
                 if !ui.screen_active && ui.status_text == "Đang nghe bạn nói..."
         )));
 
@@ -606,36 +706,46 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!rt.is_running());
-        assert!(host.events().iter().any(|e| matches!(e, AndroidBridgeEvent::Ready { .. })));
-        assert!(host.events().iter().any(|e| matches!(e, AndroidBridgeEvent::UiStateChanged { .. })));
-        assert!(host.events().iter().any(|e| matches!(e, AndroidBridgeEvent::Stopped)));
+        assert!(
+            host.events()
+                .iter()
+                .any(|e| matches!(e, CoreBridgeEvent::Ready { .. }))
+        );
+        assert!(
+            host.events()
+                .iter()
+                .any(|e| matches!(e, CoreBridgeEvent::UiStateChanged { .. }))
+        );
+        assert!(
+            host.events()
+                .iter()
+                .any(|e| matches!(e, CoreBridgeEvent::Stopped))
+        );
         server.abort();
         let _ = tokio::task::spawn_blocking(move || drop(rt)).await;
     }
 
     #[test]
     fn android_tool_registry_orders_ui_tree_first_and_gates_vlm_schemas() {
-        let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidHostCallback>;
+        let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidHostBridge>;
 
         // With VLM API configured
-        let cfg_vlm = AndroidSessionConfig {
+        let cfg_vlm = CoreSessionConfig {
             gemini_api_key: "test-key".to_string(),
-            vlm: Some(AndroidVlmConfig {
-                profile: "lfm3-vl".to_string(),
+            voice: Some("test-voice".to_string()),
+            vlm: Some(VlmClientConfig {
+                profile: GroundingProfile::Lfm3Vl,
                 base_url: "http://127.0.0.1:8080/v1".to_string(),
                 model: None,
                 api_key: None,
-                timeout_ms: None,
+                timeout: DEFAULT_VLM_TIMEOUT,
             }),
-            ..AndroidSessionConfig::default()
+            include_desktop_paste_hints: false,
+            ..CoreSessionConfig::default()
         };
-        let tools_cfg = cfg_vlm
-            .to_core_config()
-            .unwrap()
-            .to_common_tools_config()
-            .unwrap();
+        let tools_cfg = cfg_vlm.to_common_tools_config().unwrap();
         let ports_vlm = build_platform_ports(Arc::clone(&host));
-        let reg_vlm = build_android_tool_registry(&cfg_vlm, &tools_cfg, &ports_vlm).unwrap();
+        let reg_vlm = build_android_tool_registry(&tools_cfg, true, &ports_vlm).unwrap();
         let names = reg_vlm.names();
         assert_eq!(names.first().copied(), Some("device_control"));
         assert!(names.contains(&"click_screen"));
@@ -672,45 +782,36 @@ mod tests {
         assert!(!click_props.contains_key("button"));
 
         // With VLM API not configured
-        let cfg_no_vlm = AndroidSessionConfig {
+        let cfg_no_vlm = CoreSessionConfig {
             gemini_api_key: "test-key".to_string(),
+            voice: Some("test-voice".to_string()),
             vlm: None,
-            ..AndroidSessionConfig::default()
+            include_desktop_paste_hints: false,
+            ..CoreSessionConfig::default()
         };
-        let tools_cfg_no_vlm = cfg_no_vlm
-            .to_core_config()
-            .unwrap()
-            .to_common_tools_config()
-            .unwrap();
+        let tools_cfg_no_vlm = cfg_no_vlm.to_common_tools_config().unwrap();
         let ports_no_vlm = build_platform_ports(Arc::clone(&host));
         let reg_no_vlm =
-            build_android_tool_registry(&cfg_no_vlm, &tools_cfg_no_vlm, &ports_no_vlm).unwrap();
+            build_android_tool_registry(&tools_cfg_no_vlm, true, &ports_no_vlm).unwrap();
         assert_eq!(reg_no_vlm.names().first().copied(), Some("device_control"));
         assert!(!reg_no_vlm.contains("click_screen"));
         assert!(!reg_no_vlm.contains("drag_screen"));
         assert!(reg_no_vlm.contains("scroll_screen"));
 
         // With VLM configured but pointer tools disabled
-        let cfg_disabled_ptr = AndroidSessionConfig {
-            enabled_tools: AndroidToolsEnableConfig {
+        let cfg_disabled_ptr = CoreSessionConfig {
+            enabled_tools: CommonToolEnableConfig {
                 click_screen: false,
                 drag_screen: false,
-                ..AndroidToolsEnableConfig::default()
+                ..CommonToolEnableConfig::default()
             },
             ..cfg_vlm
         };
-        let tools_cfg_disabled_ptr = cfg_disabled_ptr
-            .to_core_config()
-            .unwrap()
-            .to_common_tools_config()
-            .unwrap();
+        let tools_cfg_disabled_ptr = cfg_disabled_ptr.to_common_tools_config().unwrap();
         let ports_disabled_ptr = build_platform_ports(host);
-        let reg_disabled_ptr = build_android_tool_registry(
-            &cfg_disabled_ptr,
-            &tools_cfg_disabled_ptr,
-            &ports_disabled_ptr,
-        )
-        .unwrap();
+        let reg_disabled_ptr =
+            build_android_tool_registry(&tools_cfg_disabled_ptr, true, &ports_disabled_ptr)
+                .unwrap();
         assert!(!reg_disabled_ptr.contains("click_screen"));
         assert!(!reg_disabled_ptr.contains("drag_screen"));
         assert!(reg_disabled_ptr.contains("scroll_screen"));

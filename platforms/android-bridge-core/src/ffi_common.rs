@@ -1,12 +1,17 @@
+//! Shared UniFFI 0.32 DTOs, callback interface, and adapter included via `#[path]`
+//! by `android-bridge-wibu` and `android-bridge-servant`.
+
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
-use live_session::{ConnectionPhase, SessionUiSnapshot};
+use android_bridge_core::host::{
+    AndroidHostBridge, CoreBridgeEvent, CoreSnapshotData, CoreUiStatus,
+};
 use platform_ports::{
     BatteryInfo, BrightnessInfo, ClickNodeResult, ConnectivityInfo, InstalledAppInfo,
     LaunchedAppInfo, SystemStatus, UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
 };
-use session_runtime::{CoreSessionConfig, DEFAULT_VOICE_FX_PRESET, VoiceFxSettings};
 use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -26,36 +31,6 @@ impl BridgeError {
 impl From<anyhow::Error> for BridgeError {
     fn from(err: anyhow::Error) -> Self {
         Self::new(format!("{err:#}"))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct AndroidVoiceFxConfig {
-    pub preset: String,
-    pub pitch_semitones: Option<f32>,
-    pub formant_brightness: Option<f32>,
-    pub chest_cut_db: Option<f32>,
-}
-
-impl Default for AndroidVoiceFxConfig {
-    fn default() -> Self {
-        Self {
-            preset: DEFAULT_VOICE_FX_PRESET.to_string(),
-            pitch_semitones: None,
-            formant_brightness: None,
-            chest_cut_db: None,
-        }
-    }
-}
-
-impl From<&AndroidVoiceFxConfig> for VoiceFxSettings {
-    fn from(cfg: &AndroidVoiceFxConfig) -> Self {
-        Self {
-            preset: cfg.preset.clone(),
-            pitch_semitones: cfg.pitch_semitones,
-            formant_brightness: cfg.formant_brightness,
-            chest_cut_db: cfg.chest_cut_db,
-        }
     }
 }
 
@@ -157,117 +132,6 @@ impl AndroidVlmConfig {
     }
 }
 
-#[derive(Clone, PartialEq, uniffi::Record)]
-pub struct AndroidSessionConfig {
-    pub gemini_api_key: String,
-    pub gemini_ws_url: Option<String>,
-    pub voice: Option<String>,
-    pub thinking_level: Option<String>,
-    pub media_resolution: Option<String>,
-    pub voice_fx: AndroidVoiceFxConfig,
-    pub max_tool_calls_per_turn: Option<u32>,
-    pub enabled_tools: AndroidToolsEnableConfig,
-    pub enable_session_resumption: bool,
-    pub initial_screen_active: bool,
-    pub greet_on_connect: bool,
-    pub enable_audio: bool,
-    pub tavily_api_key: Option<String>,
-    pub tavily_api_url: Option<String>,
-    pub vlm: Option<AndroidVlmConfig>,
-}
-
-impl fmt::Debug for AndroidSessionConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AndroidSessionConfig")
-            .field("gemini_api_key", &"[REDACTED]")
-            .field("gemini_ws_url", &self.gemini_ws_url)
-            .field("voice", &self.voice)
-            .field("thinking_level", &self.thinking_level)
-            .field("media_resolution", &self.media_resolution)
-            .field("voice_fx", &self.voice_fx)
-            .field("max_tool_calls_per_turn", &self.max_tool_calls_per_turn)
-            .field("enabled_tools", &self.enabled_tools)
-            .field("enable_session_resumption", &self.enable_session_resumption)
-            .field("initial_screen_active", &self.initial_screen_active)
-            .field("greet_on_connect", &self.greet_on_connect)
-            .field("enable_audio", &self.enable_audio)
-            .field(
-                "tavily_api_key",
-                &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
-            )
-            .field("tavily_api_url", &self.tavily_api_url)
-            .field("vlm", &self.vlm)
-            .finish()
-    }
-}
-
-impl Default for AndroidSessionConfig {
-    fn default() -> Self {
-        Self {
-            gemini_api_key: String::new(),
-            gemini_ws_url: None,
-            voice: Some(variant_wibu::DEFAULT_VOICE.to_string()),
-            thinking_level: Some("minimal".to_string()),
-            media_resolution: Some("medium".to_string()),
-            voice_fx: AndroidVoiceFxConfig::default(),
-            max_tool_calls_per_turn: Some(live_session::DEFAULT_MAX_TOOL_CALLS_PER_TURN as u32),
-            enabled_tools: AndroidToolsEnableConfig::default(),
-            enable_session_resumption: true,
-            initial_screen_active: true,
-            greet_on_connect: true,
-            enable_audio: true,
-            tavily_api_key: None,
-            tavily_api_url: Some(session_runtime::DEFAULT_TAVILY_API_URL.to_string()),
-            vlm: None,
-        }
-    }
-}
-
-impl AndroidSessionConfig {
-    /// Convert this typed UniFFI config into the canonical [`CoreSessionConfig`].
-    pub fn to_core_config(&self) -> anyhow::Result<CoreSessionConfig> {
-        let vlm = self
-            .vlm
-            .as_ref()
-            .map(AndroidVlmConfig::to_vlm_client_config)
-            .transpose()?;
-        let voice = self
-            .voice
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(variant_wibu::DEFAULT_VOICE)
-            .to_string();
-        Ok(CoreSessionConfig {
-            gemini_api_key: self.gemini_api_key.clone(),
-            gemini_ws_url: self.gemini_ws_url.clone(),
-            voice: Some(voice),
-            thinking_level: self.thinking_level.clone(),
-            media_resolution: self.media_resolution.clone(),
-            voice_fx: VoiceFxSettings::from(&self.voice_fx),
-            max_tool_calls_per_turn: self.max_tool_calls_per_turn.map(|v| v as usize),
-            enabled_tools: agent_tools::CommonToolEnableConfig {
-                web_search: self.enabled_tools.web_search,
-                type_text: self.enabled_tools.type_text,
-                clipboard: self.enabled_tools.clipboard,
-                wait: self.enabled_tools.wait,
-                click_screen: self.enabled_tools.click_screen,
-                scroll_screen: self.enabled_tools.scroll_screen,
-                drag_screen: self.enabled_tools.drag_screen,
-                system_control: self.enabled_tools.system_control,
-            },
-            enable_session_resumption: self.enable_session_resumption,
-            initial_screen_active: self.initial_screen_active,
-            greet_on_connect: self.greet_on_connect,
-            enable_audio: self.enable_audio,
-            tavily_api_key: self.tavily_api_key.clone(),
-            tavily_api_url: self.tavily_api_url.clone(),
-            vlm,
-            include_desktop_paste_hints: false,
-        })
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AndroidSnapshotData {
     pub mime_type: String,
@@ -278,6 +142,18 @@ pub struct AndroidSnapshotData {
     pub source_height: u32,
 }
 
+impl From<AndroidSnapshotData> for CoreSnapshotData {
+    fn from(v: AndroidSnapshotData) -> Self {
+        Self {
+            mime_type: v.mime_type,
+            jpeg_bytes: v.jpeg_bytes,
+            width: v.width,
+            height: v.height,
+            source_width: v.source_width,
+            source_height: v.source_height,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AndroidBrightnessInfo {
@@ -513,34 +389,18 @@ pub struct AndroidUiStatus {
     pub screen_active: bool,
 }
 
-impl From<SessionUiSnapshot> for AndroidUiStatus {
-    fn from(snap: SessionUiSnapshot) -> Self {
-        let phase = match snap.connection {
-            ConnectionPhase::Idle => "idle",
-            ConnectionPhase::Connecting => "starting",
-            ConnectionPhase::Active => "running",
-            ConnectionPhase::Stopping => "stopping",
-        }
-        .to_string();
-
-        let activity_state = match snap.activity_state {
-            live_session::ServerActivityState::Idle => "idle",
-            live_session::ServerActivityState::Reconnecting => "reconnecting",
-            live_session::ServerActivityState::ToolRunning => "tool_running",
-            live_session::ServerActivityState::Thinking => "thinking",
-        }
-        .to_string();
-
+impl From<CoreUiStatus> for AndroidUiStatus {
+    fn from(s: CoreUiStatus) -> Self {
         Self {
-            phase,
-            kind: snap.kind.canonical_name().to_string(),
-            tone: snap.tone.canonical_name().to_string(),
-            status_text: snap.status_text,
-            activity_state,
-            active_tool: snap.active_tool,
-            playing: snap.is_playing,
-            mic_muted: snap.mic_muted,
-            screen_active: snap.screen_active,
+            phase: s.phase,
+            kind: s.kind,
+            tone: s.tone,
+            status_text: s.status_text,
+            activity_state: s.activity_state,
+            active_tool: s.active_tool,
+            playing: s.playing,
+            mic_muted: s.mic_muted,
+            screen_active: s.screen_active,
         }
     }
 }
@@ -566,6 +426,27 @@ pub enum AndroidBridgeEvent {
         message: String,
     },
     Stopped,
+}
+
+impl From<CoreBridgeEvent> for AndroidBridgeEvent {
+    fn from(event: CoreBridgeEvent) -> Self {
+        match event {
+            CoreBridgeEvent::Ready {
+                model,
+                voice,
+                web_search_enabled,
+            } => Self::Ready {
+                model,
+                voice,
+                web_search_enabled,
+            },
+            CoreBridgeEvent::UiStateChanged { ui } => Self::UiStateChanged { ui: ui.into() },
+            CoreBridgeEvent::ToolError { tool, message } => Self::ToolError { tool, message },
+            CoreBridgeEvent::GoAway { time_left } => Self::GoAway { time_left },
+            CoreBridgeEvent::Error { message } => Self::Error { message },
+            CoreBridgeEvent::Stopped => Self::Stopped,
+        }
+    }
 }
 
 #[uniffi::export(callback_interface)]
@@ -616,6 +497,151 @@ pub trait AndroidHostCallback: Send + Sync {
         long_click: bool,
     ) -> Result<AndroidClickNodeResult, BridgeError>;
     fn on_event(&self, event: AndroidBridgeEvent);
+}
+
+pub(crate) struct HostCallbackAdapter(pub Arc<dyn AndroidHostCallback>);
+
+impl AndroidHostBridge for HostCallbackAdapter {
+    fn tap(&self, x: f64, y: f64, button: String, double_click: bool) -> anyhow::Result<()> {
+        self.0
+            .tap(x, y, button, double_click)
+            .map_err(Into::into)
+    }
+
+    fn scroll(
+        &self,
+        x: Option<f64>,
+        y: Option<f64>,
+        direction: String,
+        ticks: u32,
+    ) -> anyhow::Result<()> {
+        self.0
+            .scroll(x, y, direction, ticks)
+            .map_err(Into::into)
+    }
+
+    fn drag(&self, from_x: f64, from_y: f64, to_x: f64, to_y: f64) -> anyhow::Result<()> {
+        self.0.drag(from_x, from_y, to_x, to_y).map_err(Into::into)
+    }
+
+    fn capture_snapshot(
+        &self,
+        max_dimension: u32,
+        jpeg_quality: u8,
+    ) -> anyhow::Result<CoreSnapshotData> {
+        self.0
+            .capture_snapshot(max_dimension, jpeg_quality)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn type_text(&self, text: String) -> anyhow::Result<()> {
+        self.0.type_text(text).map_err(Into::into)
+    }
+
+    fn clipboard_get(&self) -> anyhow::Result<Option<String>> {
+        self.0.clipboard_get().map_err(Into::into)
+    }
+
+    fn clipboard_set(&self, text: String) -> anyhow::Result<()> {
+        self.0.clipboard_set(text).map_err(Into::into)
+    }
+
+    fn clipboard_clear(&self) -> anyhow::Result<()> {
+        self.0.clipboard_clear().map_err(Into::into)
+    }
+
+    fn get_brightness(&self) -> anyhow::Result<BrightnessInfo> {
+        self.0
+            .get_brightness()
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn set_brightness(&self, percent: u8) -> anyhow::Result<BrightnessInfo> {
+        self.0
+            .set_brightness(percent)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn get_volume(&self) -> anyhow::Result<VolumeInfo> {
+        self.0.get_volume().map(Into::into).map_err(Into::into)
+    }
+
+    fn set_volume(&self, percent: u8) -> anyhow::Result<VolumeInfo> {
+        self.0
+            .set_volume(percent)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn set_mute(&self, muted: Option<bool>) -> anyhow::Result<VolumeInfo> {
+        self.0.set_mute(muted).map(Into::into).map_err(Into::into)
+    }
+
+    fn media_action(&self, action: String) -> anyhow::Result<()> {
+        self.0.media_action(action).map_err(Into::into)
+    }
+
+    fn get_system_status(&self) -> anyhow::Result<SystemStatus> {
+        self.0
+            .get_system_status()
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn device_navigate(&self, action: String) -> anyhow::Result<()> {
+        self.0.device_navigate(action).map_err(Into::into)
+    }
+
+    fn device_open_app(&self, query: String) -> anyhow::Result<LaunchedAppInfo> {
+        self.0
+            .device_open_app(query)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn device_list_apps(
+        &self,
+        filter: Option<String>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<InstalledAppInfo>> {
+        let apps = self.0.device_list_apps(filter, limit)?;
+        Ok(apps.into_iter().map(Into::into).collect())
+    }
+
+    fn device_open_settings(&self, target: String) -> anyhow::Result<()> {
+        self.0.device_open_settings(target).map_err(Into::into)
+    }
+
+    fn device_inspect_ui(
+        &self,
+        query: Option<String>,
+        max_nodes: u32,
+    ) -> anyhow::Result<UiTreeSnapshot> {
+        self.0
+            .device_inspect_ui(query, max_nodes)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn device_click_node(
+        &self,
+        snapshot_id: Option<u64>,
+        node_id: Option<u32>,
+        query: Option<String>,
+        long_click: bool,
+    ) -> anyhow::Result<ClickNodeResult> {
+        self.0
+            .device_click_node(snapshot_id, node_id, query, long_click)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    fn on_event(&self, event: CoreBridgeEvent) {
+        self.0.on_event(event.into());
+    }
 }
 
 #[cfg(test)]
@@ -748,56 +774,5 @@ mod tests {
             ..with_key
         };
         assert!(format!("{without_key:?}").contains("api_key: None"));
-    }
-
-    #[test]
-    fn session_config_missing_or_blank_voice_defaults_to_variant_default() {
-        let none_voice = AndroidSessionConfig {
-            gemini_api_key: "k".to_string(),
-            voice: None,
-            ..AndroidSessionConfig::default()
-        };
-        assert_eq!(
-            none_voice.to_core_config().unwrap().voice.as_deref(),
-            Some(variant_wibu::DEFAULT_VOICE)
-        );
-
-        let blank_voice = AndroidSessionConfig {
-            gemini_api_key: "k".to_string(),
-            voice: Some("  ".to_string()),
-            ..AndroidSessionConfig::default()
-        };
-        assert_eq!(
-            blank_voice.to_core_config().unwrap().voice.as_deref(),
-            Some(variant_wibu::DEFAULT_VOICE)
-        );
-    }
-
-    #[test]
-    fn session_config_vlm_none_converts_cleanly() {
-        let cfg = AndroidSessionConfig::default();
-        assert!(cfg.vlm.is_none());
-        let core = cfg.to_core_config().unwrap();
-        assert!(core.vlm.is_none());
-    }
-
-    #[test]
-    fn session_config_debug_redacts_api_keys() {
-        let with_keys = AndroidSessionConfig {
-            gemini_api_key: "super-secret-android-gemini-key".to_string(),
-            tavily_api_key: Some("super-secret-android-tavily-key".to_string()),
-            ..AndroidSessionConfig::default()
-        };
-        let dbg = format!("{with_keys:?}");
-        assert!(!dbg.contains("super-secret-android-gemini-key"));
-        assert!(!dbg.contains("super-secret-android-tavily-key"));
-        assert!(dbg.contains("gemini_api_key: \"[REDACTED]\""));
-        assert!(dbg.contains("tavily_api_key: Some(\"[REDACTED]\")"));
-
-        let without_tavily = AndroidSessionConfig {
-            tavily_api_key: None,
-            ..with_keys
-        };
-        assert!(format!("{without_tavily:?}").contains("tavily_api_key: None"));
     }
 }

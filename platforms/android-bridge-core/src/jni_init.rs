@@ -1,5 +1,5 @@
-//! Minimal JNI entry point exclusively for initializing `ndk_context` (required by `cpal`/Oboe)
-//! and Android logcat tracing. All application calls go through typed UniFFI bindings.
+//! Shared JNI helper for initializing `ndk_context` (required by `cpal`/Oboe)
+//! and Android logcat tracing.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Once;
@@ -10,11 +10,10 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean};
 
 static ANDROID_INIT: Once = Once::new();
 
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_gehihiwibu_android_bridge_NativeBridge_nativeInitAndroidContext(
+pub fn init_android_context(
     env: JNIEnv<'_>,
-    _class: JObject<'_>,
     app_context: JObject<'_>,
+    log_tag: &str,
 ) -> jboolean {
     let res = catch_unwind(AssertUnwindSafe(|| -> anyhow::Result<()> {
         let vm = env
@@ -42,7 +41,7 @@ pub extern "system" fn Java_com_gehihiwibu_android_bridge_NativeBridge_nativeIni
                 let _ = rustls::crypto::ring::default_provider().install_default();
             }
 
-            if let Ok(layer) = tracing_android::layer("gehihi-wibu") {
+            if let Ok(layer) = tracing_android::layer(log_tag) {
                 use tracing_subscriber::layer::SubscriberExt;
                 use tracing_subscriber::util::SubscriberInitExt;
                 let _ = tracing_subscriber::registry().with(layer).try_init();

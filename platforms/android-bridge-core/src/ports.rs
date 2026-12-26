@@ -12,28 +12,26 @@ use platform_ports::{
     VolumeInfo, validate_printable_text, validate_scroll_ticks,
 };
 
-use crate::ffi::AndroidHostCallback;
+use crate::host::AndroidHostBridge;
 
 pub struct AndroidPlatformAdapter {
-    host: Arc<dyn AndroidHostCallback>,
+    host: Arc<dyn AndroidHostBridge>,
 }
 
 impl AndroidPlatformAdapter {
-    pub fn new(host: Arc<dyn AndroidHostCallback>) -> Self {
+    pub fn new(host: Arc<dyn AndroidHostBridge>) -> Self {
         Self { host }
     }
 }
 
 impl PointerPort for AndroidPlatformAdapter {
     fn click(&self, point: NormalizedPoint, button: MouseButton, double_click: bool) -> Result<()> {
-        self.host
-            .tap(
-                point.x,
-                point.y,
-                button.canonical_name().to_string(),
-                double_click,
-            )
-            .map_err(Into::into)
+        self.host.tap(
+            point.x,
+            point.y,
+            button.canonical_name().to_string(),
+            double_click,
+        )
     }
 
     fn scroll(
@@ -43,20 +41,16 @@ impl PointerPort for AndroidPlatformAdapter {
         ticks: u32,
     ) -> Result<()> {
         let ticks = validate_scroll_ticks(ticks)?;
-        self.host
-            .scroll(
-                point.map(|p| p.x),
-                point.map(|p| p.y),
-                direction.canonical_name().to_string(),
-                ticks,
-            )
-            .map_err(Into::into)
+        self.host.scroll(
+            point.map(|p| p.x),
+            point.map(|p| p.y),
+            direction.canonical_name().to_string(),
+            ticks,
+        )
     }
 
     fn drag(&self, from: NormalizedPoint, to: NormalizedPoint, _button: MouseButton) -> Result<()> {
-        self.host
-            .drag(from.x, from.y, to.x, to.y)
-            .map_err(Into::into)
+        self.host.drag(from.x, from.y, to.x, to.y)
     }
 }
 
@@ -65,9 +59,7 @@ impl ScreenSnapshotPort for AndroidPlatformAdapter {
         if max_dimension == 0 {
             bail!("max_dimension must be greater than zero");
         }
-        let resp = self
-            .host
-            .capture_snapshot(max_dimension, jpeg_quality)?;
+        let resp = self.host.capture_snapshot(max_dimension, jpeg_quality)?;
         let mime_type = normalize_video_mime_type(&resp.mime_type)
             .ok_or_else(|| anyhow::anyhow!("unsupported snapshot mime type: {}", resp.mime_type))?;
         if resp.jpeg_bytes.is_empty() {
@@ -101,61 +93,45 @@ impl TextTyper for AndroidPlatformAdapter {
 
 impl ClipboardPort for AndroidPlatformAdapter {
     fn get_text(&self) -> Result<Option<String>> {
-        self.host.clipboard_get().map_err(Into::into)
+        self.host.clipboard_get()
     }
 
     fn set_text(&self, text: &str) -> Result<()> {
-        self.host
-            .clipboard_set(text.to_string())
-            .map_err(Into::into)
+        self.host.clipboard_set(text.to_string())
     }
 
     fn clear(&self) -> Result<()> {
-        self.host.clipboard_clear().map_err(Into::into)
+        self.host.clipboard_clear()
     }
 }
 
 impl SystemControlPort for AndroidPlatformAdapter {
     fn get_brightness(&self) -> Result<BrightnessInfo> {
-        self.host.get_brightness().map(Into::into).map_err(Into::into)
+        self.host.get_brightness()
     }
 
     fn set_brightness(&self, percent: u8) -> Result<BrightnessInfo> {
-        self.host
-            .set_brightness(percent.min(100))
-            .map(Into::into)
-            .map_err(Into::into)
+        self.host.set_brightness(percent.min(100))
     }
 
     fn get_volume(&self) -> Result<VolumeInfo> {
-        self.host.get_volume().map(Into::into).map_err(Into::into)
+        self.host.get_volume()
     }
 
     fn set_volume(&self, percent: u8) -> Result<VolumeInfo> {
-        self.host
-            .set_volume(percent.min(100))
-            .map(Into::into)
-            .map_err(Into::into)
+        self.host.set_volume(percent.min(100))
     }
 
     fn set_mute(&self, muted: Option<bool>) -> Result<VolumeInfo> {
-        self.host
-            .set_mute(muted)
-            .map(Into::into)
-            .map_err(Into::into)
+        self.host.set_mute(muted)
     }
 
     fn media_action(&self, action: MediaAction) -> Result<()> {
-        self.host
-            .media_action(action.canonical_name().to_string())
-            .map_err(Into::into)
+        self.host.media_action(action.canonical_name().to_string())
     }
 
     fn get_system_status(&self) -> Result<SystemStatus> {
-        self.host
-            .get_system_status()
-            .map(Into::into)
-            .map_err(Into::into)
+        self.host.get_system_status()
     }
 }
 
@@ -163,46 +139,34 @@ impl DeviceControlPort for AndroidPlatformAdapter {
     fn navigate(&self, action: DeviceNavAction) -> Result<()> {
         self.host
             .device_navigate(action.canonical_name().to_string())
-            .map_err(Into::into)
     }
 
     fn open_app(&self, query: &str) -> Result<LaunchedAppInfo> {
-        self.host
-            .device_open_app(query.to_string())
-            .map(Into::into)
-            .map_err(Into::into)
+        self.host.device_open_app(query.to_string())
     }
 
     fn list_apps(&self, filter: Option<&str>, limit: usize) -> Result<Vec<InstalledAppInfo>> {
-        let apps = self
-            .host
-            .device_list_apps(filter.map(str::to_string), limit as u32)?;
-        Ok(apps.into_iter().map(Into::into).collect())
+        self.host
+            .device_list_apps(filter.map(str::to_string), limit as u32)
     }
 
     fn open_settings(&self, target: SettingsTarget) -> Result<()> {
         self.host
             .device_open_settings(target.canonical_name().to_string())
-            .map_err(Into::into)
     }
 
     fn inspect_ui(&self, query: Option<&str>, max_nodes: usize) -> Result<UiTreeSnapshot> {
         self.host
             .device_inspect_ui(query.map(str::to_string), max_nodes as u32)
-            .map(Into::into)
-            .map_err(Into::into)
     }
 
     fn click_node(&self, target: &ClickNodeTarget) -> Result<ClickNodeResult> {
-        self.host
-            .device_click_node(
-                target.snapshot_id,
-                target.node_id,
-                target.query.clone(),
-                target.long_click,
-            )
-            .map(Into::into)
-            .map_err(Into::into)
+        self.host.device_click_node(
+            target.snapshot_id,
+            target.node_id,
+            target.query.clone(),
+            target.long_click,
+        )
     }
 }
 
@@ -211,7 +175,7 @@ pub struct AndroidPorts {
     pub device_control: Arc<dyn DeviceControlPort>,
 }
 
-pub fn build_platform_ports(host: Arc<dyn AndroidHostCallback>) -> AndroidPorts {
+pub fn build_platform_ports(host: Arc<dyn AndroidHostBridge>) -> AndroidPorts {
     let adapter = Arc::new(AndroidPlatformAdapter::new(host));
     AndroidPorts {
         common: CommonToolPorts {
@@ -229,7 +193,9 @@ pub fn build_platform_ports(host: Arc<dyn AndroidHostCallback>) -> AndroidPorts 
 mod tests {
     use std::sync::Mutex;
 
-    use crate::ffi::*;
+    use platform_ports::BatteryInfo;
+
+    use crate::host::{CoreBridgeEvent, CoreSnapshotData};
 
     use super::*;
 
@@ -248,22 +214,37 @@ mod tests {
         }
     }
 
-    impl AndroidHostCallback for MockHost {
-        fn tap(&self, _x: f64, _y: f64, _button: String, _double_click: bool) -> Result<(), BridgeError> {
+    impl AndroidHostBridge for MockHost {
+        fn tap(
+            &self,
+            _x: f64,
+            _y: f64,
+            _button: String,
+            _double_click: bool,
+        ) -> Result<()> {
             self.calls.lock().unwrap().push("tap".to_string());
             Ok(())
         }
-        fn scroll(&self, _x: Option<f64>, _y: Option<f64>, _direction: String, _ticks: u32) -> Result<(), BridgeError> {
+        fn scroll(
+            &self,
+            _x: Option<f64>,
+            _y: Option<f64>,
+            _direction: String,
+            _ticks: u32,
+        ) -> Result<()> {
             self.calls.lock().unwrap().push("scroll".to_string());
             Ok(())
         }
-        fn drag(&self, _fx: f64, _fy: f64, _tx: f64, _ty: f64) -> Result<(), BridgeError> {
+        fn drag(&self, _fx: f64, _fy: f64, _tx: f64, _ty: f64) -> Result<()> {
             self.calls.lock().unwrap().push("drag".to_string());
             Ok(())
         }
-        fn capture_snapshot(&self, _max_dim: u32, _q: u8) -> Result<AndroidSnapshotData, BridgeError> {
-            self.calls.lock().unwrap().push("capture_snapshot".to_string());
-            Ok(AndroidSnapshotData {
+        fn capture_snapshot(&self, _max_dim: u32, _q: u8) -> Result<CoreSnapshotData> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push("capture_snapshot".to_string());
+            Ok(CoreSnapshotData {
                 mime_type: " IMAGE/JPEG ".to_string(),
                 jpeg_bytes: b"raw-jpeg".to_vec(),
                 width: 640,
@@ -272,61 +253,93 @@ mod tests {
                 source_height: 2160,
             })
         }
-        fn type_text(&self, _text: String) -> Result<(), BridgeError> {
+        fn type_text(&self, _text: String) -> Result<()> {
             self.calls.lock().unwrap().push("type_text".to_string());
             Ok(())
         }
-        fn clipboard_get(&self) -> Result<Option<String>, BridgeError> {
+        fn clipboard_get(&self) -> Result<Option<String>> {
             Ok(Some("hello".to_string()))
         }
-        fn clipboard_set(&self, _text: String) -> Result<(), BridgeError> {
+        fn clipboard_set(&self, _text: String) -> Result<()> {
             Ok(())
         }
-        fn clipboard_clear(&self) -> Result<(), BridgeError> {
+        fn clipboard_clear(&self) -> Result<()> {
             Ok(())
         }
-        fn get_brightness(&self) -> Result<AndroidBrightnessInfo, BridgeError> {
-            Ok(AndroidBrightnessInfo { percent: 50, backend: "android".to_string() })
+        fn get_brightness(&self) -> Result<BrightnessInfo> {
+            Ok(BrightnessInfo {
+                percent: 50,
+                backend: "android".to_string(),
+            })
         }
-        fn set_brightness(&self, percent: u8) -> Result<AndroidBrightnessInfo, BridgeError> {
-            Ok(AndroidBrightnessInfo { percent, backend: "android".to_string() })
+        fn set_brightness(&self, percent: u8) -> Result<BrightnessInfo> {
+            Ok(BrightnessInfo {
+                percent,
+                backend: "android".to_string(),
+            })
         }
-        fn get_volume(&self) -> Result<AndroidVolumeInfo, BridgeError> {
-            Ok(AndroidVolumeInfo { percent: 40, muted: false, backend: "android".to_string() })
+        fn get_volume(&self) -> Result<VolumeInfo> {
+            Ok(VolumeInfo {
+                percent: 40,
+                muted: false,
+                backend: "android".to_string(),
+            })
         }
-        fn set_volume(&self, percent: u8) -> Result<AndroidVolumeInfo, BridgeError> {
-            Ok(AndroidVolumeInfo { percent, muted: false, backend: "android".to_string() })
+        fn set_volume(&self, percent: u8) -> Result<VolumeInfo> {
+            Ok(VolumeInfo {
+                percent,
+                muted: false,
+                backend: "android".to_string(),
+            })
         }
-        fn set_mute(&self, muted: Option<bool>) -> Result<AndroidVolumeInfo, BridgeError> {
-            Ok(AndroidVolumeInfo { percent: 40, muted: muted.unwrap_or(true), backend: "android".to_string() })
+        fn set_mute(&self, muted: Option<bool>) -> Result<VolumeInfo> {
+            Ok(VolumeInfo {
+                percent: 40,
+                muted: muted.unwrap_or(true),
+                backend: "android".to_string(),
+            })
         }
-        fn media_action(&self, _action: String) -> Result<(), BridgeError> {
+        fn media_action(&self, _action: String) -> Result<()> {
             Ok(())
         }
-        fn get_system_status(&self) -> Result<AndroidSystemStatus, BridgeError> {
-            Ok(AndroidSystemStatus {
+        fn get_system_status(&self) -> Result<SystemStatus> {
+            Ok(SystemStatus {
                 os: "android".to_string(),
                 desktop: None,
                 brightness: None,
                 volume: None,
-                battery: Some(AndroidBatteryInfo { percent: 88, status: "Discharging".to_string() }),
+                battery: Some(BatteryInfo {
+                    percent: 88,
+                    status: "Discharging".to_string(),
+                }),
                 connectivity: None,
             })
         }
-        fn device_navigate(&self, _action: String) -> Result<(), BridgeError> {
+        fn device_navigate(&self, _action: String) -> Result<()> {
             Ok(())
         }
-        fn device_open_app(&self, query: String) -> Result<AndroidLaunchedAppInfo, BridgeError> {
-            Ok(AndroidLaunchedAppInfo { package_name: "com.example".to_string(), label: query })
+        fn device_open_app(&self, query: String) -> Result<LaunchedAppInfo> {
+            Ok(LaunchedAppInfo {
+                package_name: "com.example".to_string(),
+                label: query,
+            })
         }
-        fn device_list_apps(&self, _filter: Option<String>, _limit: u32) -> Result<Vec<AndroidInstalledAppInfo>, BridgeError> {
+        fn device_list_apps(
+            &self,
+            _filter: Option<String>,
+            _limit: u32,
+        ) -> Result<Vec<InstalledAppInfo>> {
             Ok(vec![])
         }
-        fn device_open_settings(&self, _target: String) -> Result<(), BridgeError> {
+        fn device_open_settings(&self, _target: String) -> Result<()> {
             Ok(())
         }
-        fn device_inspect_ui(&self, _query: Option<String>, _max_nodes: u32) -> Result<AndroidUiTreeSnapshot, BridgeError> {
-            Ok(AndroidUiTreeSnapshot {
+        fn device_inspect_ui(
+            &self,
+            _query: Option<String>,
+            _max_nodes: u32,
+        ) -> Result<UiTreeSnapshot> {
+            Ok(UiTreeSnapshot {
                 snapshot_id: 1,
                 package_name: None,
                 window_count: 1,
@@ -335,8 +348,14 @@ mod tests {
                 nodes: vec![],
             })
         }
-        fn device_click_node(&self, _sid: Option<u64>, node_id: Option<u32>, _q: Option<String>, _lc: bool) -> Result<AndroidClickNodeResult, BridgeError> {
-            Ok(AndroidClickNodeResult {
+        fn device_click_node(
+            &self,
+            _sid: Option<u64>,
+            node_id: Option<u32>,
+            _q: Option<String>,
+            _lc: bool,
+        ) -> Result<ClickNodeResult> {
+            Ok(ClickNodeResult {
                 method: "accessibility".to_string(),
                 node_id,
                 label: None,
@@ -344,13 +363,13 @@ mod tests {
                 center_y: 0.5,
             })
         }
-        fn on_event(&self, _event: AndroidBridgeEvent) {}
+        fn on_event(&self, _event: CoreBridgeEvent) {}
     }
 
     #[tokio::test]
     async fn snapshot_passes_raw_bytes_without_base64() {
         let host = Arc::new(MockHost::new());
-        let adapter = AndroidPlatformAdapter::new(Arc::clone(&host) as Arc<dyn AndroidHostCallback>);
+        let adapter = AndroidPlatformAdapter::new(Arc::clone(&host) as Arc<dyn AndroidHostBridge>);
 
         let p = NormalizedPoint::new(0.2, 0.4).unwrap();
         adapter.click(p, MouseButton::Left, false).unwrap();

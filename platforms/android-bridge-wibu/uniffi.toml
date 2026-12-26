@@ -1,0 +1,5 @@
+[crates.android_bridge_wibu.bindings.kotlin]
+package_name = "com.gehihi.android.uniffi"
+cdylib_name = "android_bridge_wibu"
+android = true
+android_cleaner = true

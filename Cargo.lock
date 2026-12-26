@@ -107,7 +107,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "android-bridge"
+name = "android-bridge-core"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -129,6 +129,39 @@ dependencies = [
  "tracing",
  "tracing-android",
  "tracing-subscriber",
+ "uniffi",
+ "vlm-client",
+]
+
+[[package]]
+name = "android-bridge-servant"
+version = "0.1.0"
+dependencies = [
+ "agent-tools",
+ "android-bridge-core",
+ "anyhow",
+ "jni 0.21.1",
+ "live-session",
+ "platform-ports",
+ "session-runtime",
+ "thiserror 2.0.21",
+ "uniffi",
+ "variant-servant",
+ "vlm-client",
+]
+
+[[package]]
+name = "android-bridge-wibu"
+version = "0.1.0"
+dependencies = [
+ "agent-tools",
+ "android-bridge-core",
+ "anyhow",
+ "jni 0.21.1",
+ "live-session",
+ "platform-ports",
+ "session-runtime",
+ "thiserror 2.0.21",
  "uniffi",
  "variant-wibu",
  "vlm-client",
