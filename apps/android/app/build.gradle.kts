@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.gehihiwibu.android"
+    namespace = "com.gehihi.android"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
@@ -16,7 +16,6 @@ android {
         ?: listOf("arm64-v8a")
 
     defaultConfig {
-        applicationId = "com.gehihiwibu.android"
         minSdk = 30
         targetSdk = 37
         versionCode = 1
@@ -24,6 +23,18 @@ android {
 
         ndk {
             abiFilters += requestedAbis
+        }
+    }
+
+    flavorDimensions += "variant"
+    productFlavors {
+        create("wibu") {
+            dimension = "variant"
+            applicationId = "com.gehihiwibu.android"
+        }
+        create("servant") {
+            dimension = "variant"
+            applicationId = "com.gehihiservant.android"
         }
     }
 
@@ -88,7 +99,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 dependencies {
-    implementation(project(":uniffi-bindings"))
+    "wibuImplementation"(project(":uniffi-bindings-wibu"))
+    "servantImplementation"(project(":uniffi-bindings-servant"))
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")

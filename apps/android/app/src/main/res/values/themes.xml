@@ -1,3 +1,3 @@
 <resources>
-    <style name="Theme.GehihiWibu" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.Gehihi" parent="Theme.Material3.DayNight.NoActionBar" />
 </resources>

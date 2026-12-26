@@ -23,7 +23,7 @@
         android:icon="@android:drawable/sym_def_app_icon"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.GehihiWibu">
+        android:theme="@style/Theme.Gehihi">
 
         <activity
             android:name=".ui.MainActivity"
