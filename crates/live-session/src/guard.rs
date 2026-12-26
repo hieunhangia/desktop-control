@@ -183,6 +183,7 @@ impl SessionGuard {
         self.tool_calls_used
     }
 
+    #[cfg(test)]
     pub fn is_hard_stopped(&self) -> bool {
         self.hard_stopped
     }

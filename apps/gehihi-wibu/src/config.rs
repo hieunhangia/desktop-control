@@ -382,15 +382,10 @@ mod tests {
     }
 
     #[test]
-    fn overrides_work_and_removed_env_vars_are_ignored() {
+    fn overrides_work() {
         let cfg = AppConfig::from_lookup(map_lookup(&[
             ("GEMINI_API_KEY", "k1"),
             ("GEMINI_VOICE", "v1"),
-            ("GEMINI_MODEL", "ignored-model"),
-            ("GEMINI_WS_URL", "wss://ignored.example/ws"),
-            ("GEMINI_LANGUAGE_CODE", "ja-JP"),
-            ("GEMINI_SESSION_RESUMPTION", "false"),
-            ("GEMINI_GREET_ON_CONNECT", "false"),
             ("TAVILY_API_KEY", "tvly-123"),
             ("TAVILY_API_URL", "https://tavily.local/search"),
             ("GEMINI_THINKING_LEVEL", " Medium "),

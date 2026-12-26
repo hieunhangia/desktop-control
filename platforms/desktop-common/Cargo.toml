@@ -6,8 +6,7 @@ edition.workspace = true
 [dependencies]
 anyhow.workspace = true
 bytes.workspace = true
-image = { workspace = true, features = ["jpeg", "png"] }
+image = { workspace = true, features = ["jpeg"] }
 platform-ports.workspace = true
-serde.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true

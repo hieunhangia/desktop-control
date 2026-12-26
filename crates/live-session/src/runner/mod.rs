@@ -38,7 +38,6 @@ const RECONNECT_BACKOFFS: [Duration; 3] = [
 
 #[derive(Clone)]
 pub struct StartSessionOptions {
-    pub voice_override: Option<String>,
     pub initial_screen_active: bool,
     pub greet_on_connect: bool,
     pub guard_config: SessionGuardConfig,
@@ -49,7 +48,6 @@ pub struct StartSessionOptions {
 impl std::fmt::Debug for StartSessionOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StartSessionOptions")
-            .field("voice_override", &self.voice_override)
             .field("initial_screen_active", &self.initial_screen_active)
             .field("greet_on_connect", &self.greet_on_connect)
             .field("guard_config", &self.guard_config)
@@ -62,7 +60,6 @@ impl std::fmt::Debug for StartSessionOptions {
 impl Default for StartSessionOptions {
     fn default() -> Self {
         Self {
-            voice_override: None,
             initial_screen_active: true,
             greet_on_connect: true,
             guard_config: SessionGuardConfig::default(),
@@ -527,14 +524,6 @@ async fn run_session_inner(
     tool_handles: &mut HashMap<ToolRunId, JoinHandle<()>>,
     silent_tool_handles: &mut HashMap<u64, (Option<String>, JoinHandle<()>)>,
 ) {
-    if let Some(voice) = opts
-        .voice_override
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        session_cfg.voice = voice.to_string();
-    }
     let non_blocking_tools = session_cfg
         .thinking_level
         .is_some_and(ThinkingLevel::is_background_thinking);

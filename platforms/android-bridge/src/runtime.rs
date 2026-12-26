@@ -330,7 +330,6 @@ impl AndroidRuntime {
             // Future 3D Avatar on Android: flip to `true` to drive LipSyncAnalyzer.
             emit_playback_reference: false,
             session_options: StartSessionOptions {
-                voice_override: None,
                 initial_screen_active: config.initial_screen_active,
                 greet_on_connect: config.greet_on_connect,
                 guard_config,

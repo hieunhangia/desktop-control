@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use serde_json::Value;
 
 use platform_ports::{MouseButton, ScreenSnapshot};
@@ -106,16 +104,5 @@ impl ScreenGrounder for VlmScreenGrounder {
             };
             self.client.locate(&req).await
         })
-    }
-}
-
-impl<T: ScreenGrounder + ?Sized> ScreenGrounder for Arc<T> {
-    fn locate<'a>(
-        &'a self,
-        target: &'a str,
-        context: Option<&'a str>,
-        snapshot: &'a ScreenSnapshot,
-    ) -> BoxFuture<'a, anyhow::Result<GroundingResult>> {
-        (**self).locate(target, context, snapshot)
     }
 }

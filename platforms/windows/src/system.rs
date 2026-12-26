@@ -577,44 +577,4 @@ mod windows_impl {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-mod unsupported_impl {
-    use anyhow::{Result, bail};
-
-    use super::{BrightnessInfo, MediaAction, SystemControlPort, SystemStatus, VolumeInfo};
-
-    pub struct UnsupportedSystemControl;
-
-    impl SystemControlPort for UnsupportedSystemControl {
-        fn get_brightness(&self) -> Result<BrightnessInfo> {
-            bail!("System control is only supported on Linux and Windows")
-        }
-
-        fn set_brightness(&self, _percent: u8) -> Result<BrightnessInfo> {
-            bail!("System control is only supported on Linux and Windows")
-        }
-
-        fn get_volume(&self) -> Result<VolumeInfo> {
-            bail!("System control is only supported on Linux and Windows")
-        }
-
-        fn set_volume(&self, _percent: u8) -> Result<VolumeInfo> {
-            bail!("System control is only supported on Linux and Windows")
-        }
-
-        fn set_mute(&self, _muted: Option<bool>) -> Result<VolumeInfo> {
-            bail!("System control is only supported on Linux and Windows")
-        }
-
-        fn media_action(&self, _action: MediaAction) -> Result<()> {
-            bail!("System control is only supported on Linux and Windows")
-        }
-
-        fn get_system_status(&self) -> Result<SystemStatus> {
-            bail!("System control is only supported on Linux and Windows")
-        }
-    }
-}
-
-
 pub use windows_impl::WindowsSystemControl;

@@ -147,14 +147,6 @@ impl PmxBoneFlags {
         (self.0 & 0x0001) != 0
     }
 
-    pub fn rotatable(self) -> bool {
-        (self.0 & 0x0002) != 0
-    }
-
-    pub fn translatable(self) -> bool {
-        (self.0 & 0x0004) != 0
-    }
-
     pub fn visible(self) -> bool {
         (self.0 & 0x0008) != 0
     }

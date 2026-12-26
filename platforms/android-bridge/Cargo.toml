@@ -26,7 +26,7 @@ rustls.workspace = true
 serde_json.workspace = true
 session-runtime.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
 uniffi.workspace = true
 vlm-client.workspace = true

@@ -385,20 +385,6 @@ impl LiveVoiceSession {
         self.handle.cancel_active_tools().await
     }
 
-    pub fn ui_state_snapshot(&self) -> SessionUiSnapshot {
-        self.ui_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .snapshot()
-    }
-
-    pub fn is_reconnecting(&self) -> bool {
-        self.ui_state
-            .lock()
-            .map(|st| st.server_activity.state == ServerActivityState::Reconnecting)
-            .unwrap_or(false)
-    }
-
     pub fn session_handle(&self) -> SessionHandle {
         self.handle.clone()
     }

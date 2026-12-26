@@ -151,19 +151,6 @@ pub(crate) fn select_best_pointer_region<'a, T>(
     None
 }
 
-/// Intersect desired EIS capabilities with those advertised by a server seat.
-///
-/// Note: `reis 0.7.1` does not expose `Seat::has_capability` publicly (`// TODO has_capability`),
-/// and `Seat::bind_capabilities` internally filters via `capability_map.get(cap)` (mapping
-/// unadvertised capabilities to `0`). This helper models the intersection contract for tests.
-#[cfg(test)]
-fn filter_seat_capabilities(
-    desired: BitFlags<DeviceCapability>,
-    advertised: BitFlags<DeviceCapability>,
-) -> BitFlags<DeviceCapability> {
-    desired & advertised
-}
-
 /// Maximum byte length of a single `ei_text.utf8` payload (protocol limit: 255 incl. NUL).
 const EIS_TEXT_UTF8_MAX_BYTES: usize = 254;
 
@@ -744,6 +731,18 @@ mod tests {
             select_best_pointer_region::<&str>(&[], Some(&stream)),
             None
         );
+    }
+
+    /// Intersect desired EIS capabilities with those advertised by a server seat.
+    ///
+    /// Note: `reis 0.7.1` does not expose `Seat::has_capability` publicly (`// TODO has_capability`),
+    /// and `Seat::bind_capabilities` internally filters via `capability_map.get(cap)` (mapping
+    /// unadvertised capabilities to `0`). This helper models the intersection contract for tests.
+    fn filter_seat_capabilities(
+        desired: BitFlags<DeviceCapability>,
+        advertised: BitFlags<DeviceCapability>,
+    ) -> BitFlags<DeviceCapability> {
+        desired & advertised
     }
 
     #[test]

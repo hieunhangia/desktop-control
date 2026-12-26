@@ -85,7 +85,6 @@ pub fn build_desktop_tools(config: &DesktopToolsConfig) -> Result<DesktopToolBun
         pointer: control_ports.as_ref().map(|p| Arc::clone(&p.pointer)),
         snapshot: control_ports.as_ref().map(|p| Arc::clone(&p.snapshot)),
         system_control,
-        grounder: None,
     };
 
     let mut registry = ToolRegistry::new();

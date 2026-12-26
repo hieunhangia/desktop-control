@@ -249,8 +249,6 @@ pub struct AvatarPoseEngine {
     pending_transition_halflife: Option<f32>,
 }
 
-pub type VrmPoseEngine = AvatarPoseEngine;
-
 impl Default for AvatarPoseEngine {
     fn default() -> Self {
         Self::new()

@@ -34,10 +34,10 @@ impl VoiceFxPreset {
 /// Parses a preset name from `.env` (case-insensitive, trimmed).
 pub fn parse_preset(raw: &str) -> Option<VoiceFxPreset> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "off" | "none" | "false" | "0" => Some(VoiceFxPreset::Off),
-        "anime_soft" | "soft" => Some(VoiceFxPreset::AnimeSoft),
-        "anime_cute" | "cute" | "anime" => Some(VoiceFxPreset::AnimeCute),
-        "anime_bright" | "bright" => Some(VoiceFxPreset::AnimeBright),
+        "off" => Some(VoiceFxPreset::Off),
+        "anime_soft" => Some(VoiceFxPreset::AnimeSoft),
+        "anime_cute" => Some(VoiceFxPreset::AnimeCute),
+        "anime_bright" => Some(VoiceFxPreset::AnimeBright),
         "custom" => Some(VoiceFxPreset::Custom),
         _ => None,
     }
@@ -636,18 +636,27 @@ mod tests {
         assert!((soft.pitch_semitones - 1.8).abs() < 1e-5);
 
         let cute = VoiceFxConfig::from_lookup(lookup_from(&[
-            ("GEHIHI_VOICE_FX_PRESET", "  Anime "),
+            ("GEHIHI_VOICE_FX_PRESET", "  Anime_Cute "),
         ]));
         assert_eq!(cute.preset, VoiceFxPreset::AnimeCute);
         assert!(cute.is_active());
         assert!((cute.pitch_semitones - 2.8).abs() < 1e-5);
 
         let bright = VoiceFxConfig::from_lookup(lookup_from(&[
-            ("GEHIHI_VOICE_FX_PRESET", "bright"),
+            ("GEHIHI_VOICE_FX_PRESET", "anime_bright"),
         ]));
         assert_eq!(bright.preset, VoiceFxPreset::AnimeBright);
         assert!(bright.is_active());
         assert!((bright.pitch_semitones - 3.6).abs() < 1e-5);
+
+        // Legacy preset aliases are rejected
+        for legacy in ["none", "false", "0", "soft", "cute", "anime", "bright"] {
+            assert_eq!(
+                parse_preset(legacy),
+                None,
+                "expected legacy alias '{legacy}' to return None"
+            );
+        }
 
         // Numeric override without preset activates Custom
         let custom = VoiceFxConfig::from_lookup(lookup_from(&[

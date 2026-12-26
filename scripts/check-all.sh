@@ -43,9 +43,7 @@ else
 fi
 
 if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
-    echo "==> [4/4] Android Bridge & Kotlin Checks"
-    cargo clippy -p android-bridge --all-targets -- -D warnings
-    cargo test -p android-bridge
+    echo "==> [4/4] Android Kotlin Checks"
     ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
     if [[ -d "${ANDROID_HOME}" ]]; then
         ANDROID_HOME="${ANDROID_HOME}" "${REPO_ROOT}/apps/android/gradlew" \

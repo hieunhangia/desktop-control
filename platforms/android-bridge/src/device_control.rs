@@ -68,6 +68,7 @@ pub struct DeviceControlTool {
 }
 
 impl DeviceControlTool {
+    #[cfg(test)]
     pub fn new(port: Arc<dyn DeviceControlPort>) -> Self {
         Self::with_exec_lock(port, Arc::new(tokio::sync::Mutex::new(())))
     }

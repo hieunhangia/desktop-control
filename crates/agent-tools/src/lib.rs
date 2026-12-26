@@ -65,7 +65,6 @@ pub struct CommonToolPorts {
     pub pointer: Option<Arc<dyn PointerPort>>,
     pub snapshot: Option<Arc<dyn ScreenSnapshotPort>>,
     pub system_control: Option<Arc<dyn SystemControlPort>>,
-    pub grounder: Option<Arc<dyn ScreenGrounder>>,
 }
 
 #[derive(Debug, Clone)]
@@ -96,15 +95,19 @@ pub fn register_common_tools(
     config: &CommonToolsConfig,
     ports: &CommonToolPorts,
 ) -> Result<()> {
-    let vlm_grounder: Option<Arc<dyn ScreenGrounder>> = match &ports.grounder {
-        Some(grounder) => Some(Arc::clone(grounder)),
-        None => match &config.vlm {
+    let needs_vlm_grounder = config.enabled_tools.click_screen
+        || config.enabled_tools.scroll_screen
+        || config.enabled_tools.drag_screen;
+    let vlm_grounder: Option<Arc<dyn ScreenGrounder>> = if needs_vlm_grounder {
+        match &config.vlm {
             Some(vlm_cfg) => {
                 let client = vlm_client::VlmClient::new(vlm_cfg.clone())?;
                 Some(Arc::new(VlmScreenGrounder::new(client)))
             }
             None => None,
-        },
+        }
+    } else {
+        None
     };
 
     let has_click = config.enabled_tools.click_screen && vlm_grounder.is_some();
@@ -213,12 +216,10 @@ mod tests {
 
     use chrono::{Local, TimeZone};
     use live_session::build_effective_system_instruction;
-    use live_session::tool::BoxFuture;
     use platform_ports::{
         BatteryInfo, BrightnessInfo, ConnectivityInfo, MediaAction, MouseButton, NormalizedPoint,
         PasteShortcut, ScreenSnapshot, ScrollDirection, SystemStatus, TypeTextResult, VolumeInfo,
     };
-    use serde_json::json;
 
     use super::*;
 
@@ -363,27 +364,6 @@ mod tests {
         }
     }
 
-    struct StubGrounder {
-        seen_targets: Mutex<Vec<String>>,
-    }
-    impl ScreenGrounder for StubGrounder {
-        fn locate<'a>(
-            &'a self,
-            target: &'a str,
-            _context: Option<&'a str>,
-            _snapshot: &'a ScreenSnapshot,
-        ) -> BoxFuture<'a, anyhow::Result<GroundingResult>> {
-            self.seen_targets.lock().unwrap().push(target.to_string());
-            Box::pin(async move {
-                Ok(GroundingResult {
-                    found: true,
-                    point: Some(GroundingPoint { x: 0.4, y: 0.6 }),
-                    reason: Some("stub grounder".to_string()),
-                })
-            })
-        }
-    }
-
     fn all_stub_ports() -> CommonToolPorts {
         CommonToolPorts {
             typer: Some(Arc::new(StubTyper)),
@@ -391,7 +371,16 @@ mod tests {
             pointer: Some(Arc::new(StubPointer::new())),
             snapshot: Some(Arc::new(StubSnapshot)),
             system_control: Some(Arc::new(StubSystem)),
-            grounder: None,
+        }
+    }
+
+    fn valid_vlm_cfg() -> vlm_client::VlmClientConfig {
+        vlm_client::VlmClientConfig {
+            profile: vlm_client::GroundingProfile::Holo3_1,
+            base_url: "http://127.0.0.1:8000/v1".to_string(),
+            model: None,
+            api_key: None,
+            timeout: vlm_client::DEFAULT_VLM_TIMEOUT,
         }
     }
 
@@ -561,31 +550,45 @@ mod tests {
 
     #[test]
     fn register_common_tools_rejects_invalid_vlm_config() {
+        let invalid_vlm = vlm_client::VlmClientConfig {
+            profile: vlm_client::GroundingProfile::Holo3_1,
+            base_url: "not-a-url".to_string(),
+            model: None,
+            api_key: None,
+            timeout: vlm_client::DEFAULT_VLM_TIMEOUT,
+        };
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
             Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
-                vlm: Some(vlm_client::VlmClientConfig {
-                    profile: vlm_client::GroundingProfile::Holo3_1,
-                    base_url: "not-a-url".to_string(),
-                    model: None,
-                    api_key: None,
-                    timeout: vlm_client::DEFAULT_VLM_TIMEOUT,
-                }),
+                vlm: Some(invalid_vlm.clone()),
                 ..Default::default()
             },
             &all_stub_ports(),
         );
         assert!(err.is_err());
+
+        // When all pointer tools are disabled, VLM client is not instantiated.
+        let mut disabled_reg = ToolRegistry::new();
+        register_common_tools(
+            &mut disabled_reg,
+            Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                vlm: Some(invalid_vlm),
+                enabled_tools: all_disabled(),
+                ..Default::default()
+            },
+            &CommonToolPorts::default(),
+        )
+        .unwrap();
+        assert!(disabled_reg.is_empty());
     }
 
     #[test]
     fn register_common_tools_errors_on_missing_required_ports() {
         let lock = Arc::new(tokio::sync::Mutex::new(()));
-        let grounder = Arc::new(StubGrounder {
-            seen_targets: Mutex::new(Vec::new()),
-        }) as Arc<dyn ScreenGrounder>;
+        let vlm_cfg = valid_vlm_cfg();
 
         // type_text missing typer
         let mut reg = ToolRegistry::new();
@@ -641,12 +644,13 @@ mod tests {
                 .contains("system_control tool requires a SystemControlPort")
         );
 
-        // click_screen with grounder missing snapshot
+        // click_screen with VLM missing snapshot
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
             Arc::clone(&lock),
             &CommonToolsConfig {
+                vlm: Some(vlm_cfg.clone()),
                 enabled_tools: CommonToolEnableConfig {
                     click_screen: true,
                     ..all_disabled()
@@ -655,7 +659,6 @@ mod tests {
             },
             &CommonToolPorts {
                 pointer: Some(Arc::new(StubPointer::new())),
-                grounder: Some(Arc::clone(&grounder)),
                 ..Default::default()
             },
         )
@@ -665,12 +668,13 @@ mod tests {
                 .contains("click_screen tool requires a ScreenSnapshotPort")
         );
 
-        // click_screen with grounder missing pointer
+        // click_screen with VLM missing pointer
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
             Arc::clone(&lock),
             &CommonToolsConfig {
+                vlm: Some(vlm_cfg.clone()),
                 enabled_tools: CommonToolEnableConfig {
                     click_screen: true,
                     ..all_disabled()
@@ -679,7 +683,6 @@ mod tests {
             },
             &CommonToolPorts {
                 snapshot: Some(Arc::new(StubSnapshot)),
-                grounder: Some(Arc::clone(&grounder)),
                 ..Default::default()
             },
         )
@@ -735,12 +738,13 @@ mod tests {
                 .contains("scroll_screen tool requires a PointerPort")
         );
 
-        // drag_screen with grounder missing snapshot
+        // drag_screen with VLM missing snapshot
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
             Arc::clone(&lock),
             &CommonToolsConfig {
+                vlm: Some(vlm_cfg.clone()),
                 enabled_tools: CommonToolEnableConfig {
                     drag_screen: true,
                     ..all_disabled()
@@ -749,7 +753,6 @@ mod tests {
             },
             &CommonToolPorts {
                 pointer: Some(Arc::new(StubPointer::new())),
-                grounder: Some(Arc::clone(&grounder)),
                 ..Default::default()
             },
         )
@@ -759,12 +762,13 @@ mod tests {
                 .contains("drag_screen tool requires a ScreenSnapshotPort")
         );
 
-        // drag_screen with grounder missing pointer
+        // drag_screen with VLM missing pointer
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
             Arc::clone(&lock),
             &CommonToolsConfig {
+                vlm: Some(vlm_cfg),
                 enabled_tools: CommonToolEnableConfig {
                     drag_screen: true,
                     ..all_disabled()
@@ -773,7 +777,6 @@ mod tests {
             },
             &CommonToolPorts {
                 snapshot: Some(Arc::new(StubSnapshot)),
-                grounder: Some(grounder),
                 ..Default::default()
             },
         )
@@ -782,60 +785,6 @@ mod tests {
             err.to_string()
                 .contains("drag_screen tool requires a PointerPort")
         );
-    }
-
-    #[tokio::test]
-    async fn register_common_tools_uses_injected_grounder_without_http_vlm() {
-        let grounder = Arc::new(StubGrounder {
-            seen_targets: Mutex::new(Vec::new()),
-        });
-        let pointer = Arc::new(StubPointer::new());
-
-        let mut reg = ToolRegistry::new();
-        register_common_tools(
-            &mut reg,
-            Arc::new(tokio::sync::Mutex::new(())),
-            &CommonToolsConfig {
-                vlm: None,
-                enabled_tools: CommonToolEnableConfig {
-                    click_screen: true,
-                    scroll_screen: true,
-                    drag_screen: true,
-                    ..all_disabled()
-                },
-                ..Default::default()
-            },
-            &CommonToolPorts {
-                pointer: Some(Arc::clone(&pointer) as Arc<dyn PointerPort>),
-                snapshot: Some(Arc::new(StubSnapshot)),
-                grounder: Some(Arc::clone(&grounder) as Arc<dyn ScreenGrounder>),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-
-        assert_eq!(
-            reg.names(),
-            vec![
-                CLICK_SCREEN_TOOL_NAME,
-                SCROLL_SCREEN_TOOL_NAME,
-                DRAG_SCREEN_TOOL_NAME,
-            ]
-        );
-
-        let out = reg
-            .execute(&gemini_live::protocol::FunctionCall {
-                id: Some("call-click".to_string()),
-                name: CLICK_SCREEN_TOOL_NAME.to_string(),
-                args: json!({ "target": "Save button" }),
-            })
-            .await;
-        assert!(!out.failed);
-        assert_eq!(
-            grounder.seen_targets.lock().unwrap().as_slice(),
-            ["Save button"]
-        );
-        assert_eq!(pointer.clicks.lock().unwrap().as_slice(), [(0.4, 0.6)]);
     }
 
     #[test]

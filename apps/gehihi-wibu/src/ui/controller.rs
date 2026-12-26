@@ -950,7 +950,6 @@ async fn start_runtime(
         initial_mic_muted: mic_muted,
         emit_playback_reference: true,
         session_options: StartSessionOptions {
-            voice_override: None,
             initial_screen_active,
             greet_on_connect: true,
             guard_config: app_cfg.session_guard,

@@ -26,6 +26,7 @@ pub fn count_interactive_nodes(nodes: &[UiNodeInfo]) -> usize {
 
 #[derive(Debug, Clone)]
 struct FreshUiState {
+    #[cfg(test)]
     snapshot_id: u64,
     inspected_at: Instant,
 }
@@ -50,10 +51,11 @@ impl UiTreeFreshness {
         }
     }
 
-    pub fn record(&self, tree: &UiTreeSnapshot) {
+    pub fn record(&self, _tree: &UiTreeSnapshot) {
         if let Ok(mut guard) = self.state.lock() {
             *guard = Some(FreshUiState {
-                snapshot_id: tree.snapshot_id,
+                #[cfg(test)]
+                snapshot_id: _tree.snapshot_id,
                 inspected_at: Instant::now(),
             });
         }
@@ -74,6 +76,7 @@ impl UiTreeFreshness {
             .is_some_and(|s| s.inspected_at.elapsed() <= self.ttl)
     }
 
+    #[cfg(test)]
     pub fn snapshot_id(&self) -> Option<u64> {
         let Ok(guard) = self.state.lock() else {
             return None;

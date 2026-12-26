@@ -148,6 +148,7 @@ impl SetAvatarStateTool {
     }
 
     /// Creates a `SetAvatarStateTool` with known clips along with an initial broadcast receiver.
+    #[cfg(test)]
     pub fn with_channel_and_clips(
         capacity: usize,
         available_clips: Vec<String>,

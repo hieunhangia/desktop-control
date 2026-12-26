@@ -168,6 +168,7 @@ impl SessionState {
         true
     }
 
+    #[cfg(test)]
     pub fn is_reconnecting(&self) -> bool {
         self.reconnecting
     }

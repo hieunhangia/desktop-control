@@ -400,10 +400,6 @@ impl VoiceAudioEngine {
         self.controls.mic_muted.store(muted, Ordering::Release);
     }
 
-    pub fn is_mic_muted(&self) -> bool {
-        self.controls.mic_muted.load(Ordering::Acquire)
-    }
-
     /// Stops all audio streams and joins background threads cleanly.
     pub fn stop(mut self) {
         self.shutdown();

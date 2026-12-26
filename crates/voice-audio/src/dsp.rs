@@ -7,26 +7,8 @@ use tracing::debug;
 
 pub const CAPTURE_SAMPLE_RATE: u32 = 16_000;
 pub const PLAYBACK_SAMPLE_RATE: u32 = 24_000;
-pub const APM_FRAME_MS: usize = 10;
 pub const CAPTURE_APM_FRAME_SAMPLES: usize = 160;
 pub const CAPTURE_CHUNK_SAMPLES: usize = 640;
-
-/// Converts interleaved multi-channel `f32` audio into mono by averaging channels.
-pub fn downmix_to_mono(interleaved: &[f32], channels: usize, out: &mut Vec<f32>) {
-    out.clear();
-    if channels <= 1 {
-        out.extend_from_slice(interleaved);
-        return;
-    }
-
-    let frames = interleaved.len() / channels;
-    out.reserve(frames);
-    let inv_channels = 1.0 / channels as f32;
-    for frame in interleaved.chunks_exact(channels) {
-        let sum: f32 = frame.iter().copied().sum();
-        out.push(sum * inv_channels);
-    }
-}
 
 /// Streaming fractional linear resampler supporting arbitrary sample-rate ratios
 /// without boundary clicks across chunks.
@@ -208,24 +190,6 @@ impl Default for VoiceProcessor {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn downmix_to_mono_handles_1_2_and_4_channels() {
-        let mut out = Vec::new();
-
-        downmix_to_mono(&[0.25, -0.5, 0.75], 1, &mut out);
-        assert_eq!(out, vec![0.25, -0.5, 0.75]);
-
-        downmix_to_mono(&[0.2, 0.6, -0.4, 0.4], 2, &mut out);
-        assert_eq!(out.len(), 2);
-        assert!((out[0] - 0.4).abs() < 1e-6);
-        assert!((out[1] - 0.0).abs() < 1e-6);
-
-        downmix_to_mono(&[0.1, 0.2, 0.3, 0.4, 1.0, 0.0, -1.0, 0.0], 4, &mut out);
-        assert_eq!(out.len(), 2);
-        assert!((out[0] - 0.25).abs() < 1e-6);
-        assert!((out[1] - 0.0).abs() < 1e-6);
-    }
 
     #[test]
     fn linear_resampler_preserves_ratios_and_passthrough() {

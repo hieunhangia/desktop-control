@@ -2994,7 +2994,6 @@ dependencies = [
  "bytes",
  "image",
  "platform-ports",
- "serde",
  "tokio",
  "tracing",
 ]
@@ -3015,9 +3014,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ashpd",
- "bytes",
  "futures-util",
- "image",
  "pipewire",
  "platform-desktop-common",
  "platform-ports",
@@ -3697,7 +3694,6 @@ dependencies = [
  "serde",
  "tavily-client",
  "tokio",
- "tracing",
  "vlm-client",
  "voice-audio",
 ]
@@ -4706,7 +4702,6 @@ dependencies = [
  "anyhow",
  "base64",
  "reqwest",
- "serde",
  "serde_json",
  "tokio",
  "tracing",

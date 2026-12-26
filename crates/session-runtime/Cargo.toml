@@ -12,6 +12,5 @@ live-session.workspace = true
 serde.workspace = true
 tavily-client.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
-tracing.workspace = true
 vlm-client.workspace = true
 voice-audio.workspace = true

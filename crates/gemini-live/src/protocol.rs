@@ -39,7 +39,6 @@ impl ThinkingLevel {
 pub enum FunctionResponseScheduling {
     Silent,
     WhenIdle,
-    Interrupt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

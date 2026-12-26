@@ -204,13 +204,13 @@
             }
         });
 
-        let cfg = test_session_config(format!("ws://{addr}"));
+        let mut cfg = test_session_config(format!("ws://{addr}"));
+        cfg.voice = "Puck".to_string();
         let tools = Arc::new(ToolRegistry::new());
         let (handle, mut rx, join) = spawn_session(
             cfg,
             tools,
             StartSessionOptions {
-                voice_override: Some("  Puck  ".to_string()),
                 initial_screen_active: true,
                 greet_on_connect: false,
                 ..Default::default()
@@ -532,7 +532,6 @@
             cfg,
             Arc::new(ToolRegistry::new()),
             StartSessionOptions {
-                voice_override: None,
                 initial_screen_active: true,
                 greet_on_connect: false,
                 ..Default::default()

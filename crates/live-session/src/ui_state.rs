@@ -12,17 +12,6 @@ pub enum ConnectionPhase {
     Stopping,
 }
 
-impl ConnectionPhase {
-    pub fn canonical_name(self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::Connecting => "connecting",
-            Self::Active => "active",
-            Self::Stopping => "stopping",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UiStatusKind {
     Idle,

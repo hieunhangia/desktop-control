@@ -9,7 +9,6 @@ use crate::humanoid::{
     RigCalibration,
 };
 use crate::spring::SpringBoneSystem;
-use crate::state::AvatarPose;
 
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -496,6 +495,7 @@ pub fn apply_append_transforms_with_scratch(
 }
 
 /// Applies MMD-style append/grant transforms in topological evaluation order.
+#[cfg(test)]
 pub fn apply_append_transforms(
     nodes: &[AvatarNode],
     eval_order: &[usize],
@@ -1121,60 +1121,6 @@ pub fn evaluate_skinned_vertices_reference(
     }
 
     vertices
-}
-
-pub fn map_pose_to_expressions(
-    pose: &AvatarPose,
-    has_eye_bones: bool,
-) -> HashMap<ExpressionKey, f32> {
-    let w = &pose.emotion_weights;
-    let mut map = HashMap::new();
-
-    map.insert(
-        ExpressionKey::Happy,
-        (w.happy + w.excited * 0.9 + w.playful * 0.65).clamp(0.0, 1.0),
-    );
-    map.insert(
-        ExpressionKey::Surprised,
-        (w.surprised + w.excited * 0.25).clamp(0.0, 1.0),
-    );
-    map.insert(
-        ExpressionKey::Sad,
-        (w.sad + w.concerned * 0.65).clamp(0.0, 1.0),
-    );
-    map.insert(
-        ExpressionKey::Relaxed,
-        (w.playful * 0.45).clamp(0.0, 1.0),
-    );
-    map.insert(
-        ExpressionKey::Angry,
-        (w.focused * 0.25 + w.confused * 0.20).clamp(0.0, 1.0),
-    );
-    map.insert(ExpressionKey::Blink, pose.blink.clamp(0.0, 1.0));
-
-    map.insert(ExpressionKey::Aa, pose.vowels.aa.clamp(0.0, 1.0));
-    map.insert(ExpressionKey::Ih, pose.vowels.ih.clamp(0.0, 1.0));
-    map.insert(ExpressionKey::Ou, pose.vowels.ou.clamp(0.0, 1.0));
-    map.insert(ExpressionKey::Ee, pose.vowels.ee.clamp(0.0, 1.0));
-    map.insert(ExpressionKey::Oh, pose.vowels.oh.clamp(0.0, 1.0));
-
-    if !has_eye_bones {
-        map.insert(
-            ExpressionKey::LookRight,
-            pose.eye_x.max(0.0).clamp(0.0, 1.0),
-        );
-        map.insert(
-            ExpressionKey::LookLeft,
-            (-pose.eye_x).max(0.0).clamp(0.0, 1.0),
-        );
-        map.insert(ExpressionKey::LookUp, pose.eye_y.max(0.0).clamp(0.0, 1.0));
-        map.insert(
-            ExpressionKey::LookDown,
-            (-pose.eye_y).max(0.0).clamp(0.0, 1.0),
-        );
-    }
-
-    map
 }
 
 #[inline]

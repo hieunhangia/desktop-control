@@ -92,6 +92,7 @@ impl PlatformPromptProfile {
     }
 
     /// Build a desktop prompt profile with an explicit platform context string.
+    #[cfg(test)]
     pub fn desktop_with_context(context: impl Into<String>) -> Self {
         Self {
             platform_context: context.into(),
