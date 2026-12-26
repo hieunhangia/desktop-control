@@ -350,6 +350,7 @@ struct WaylandLayerRunner {
     bridge: RuntimeBridge,
     egui_ctx: egui::Context,
     corner: OverlayCorner,
+    active_output: Option<wl_output::WlOutput>,
     logical_width: u32,
     logical_height: u32,
     scale_factor: i32,
@@ -376,6 +377,45 @@ impl WaylandLayerRunner {
         for ev in self.bridge.drain_events() {
             self.state.handle_runtime_event(ev);
         }
+    }
+
+    fn sync_overlay_exclusion_rect(&mut self) {
+        let info = self
+            .active_output
+            .as_ref()
+            .and_then(|o| self.output_state.info(o))
+            .or_else(|| {
+                self.output_state
+                    .outputs()
+                    .find_map(|o| self.output_state.info(&o))
+            });
+        let Some(info) = info else {
+            self.state.set_overlay_exclusion_rect(None);
+            return;
+        };
+        let scale = self.scale_factor.max(1) as f32;
+        let screen_size = info
+            .logical_size
+            .filter(|(w, h)| *w > 0 && *h > 0)
+            .map(|(w, h)| (w as f32, h as f32))
+            .or_else(|| {
+                info.modes
+                    .iter()
+                    .find(|m| m.current)
+                    .filter(|m| m.dimensions.0 > 0 && m.dimensions.1 > 0)
+                    .map(|m| (m.dimensions.0 as f32 / scale, m.dimensions.1 as f32 / scale))
+            });
+        let rect = screen_size.and_then(|(sw, sh)| {
+            super::compute_anchored_overlay_rect(
+                self.corner.to_avatar_anchor(),
+                self.logical_width as f32,
+                self.logical_height as f32,
+                LAYER_MARGIN as f32,
+                sw,
+                sh,
+            )
+        });
+        self.state.set_overlay_exclusion_rect(rect);
     }
 
     fn sync_keyboard_interactivity(&mut self) {
@@ -668,14 +708,20 @@ impl WaylandLayerRunner {
                     self.state.set_avatar_anchor(self.corner.to_avatar_anchor());
                     self.layer_surface.set_anchor(self.corner.to_anchor());
                     let (w, h) = self.state.window_scale().window_size_px();
+                    self.logical_width = w;
+                    self.logical_height = h;
                     self.layer_surface.set_size(w, h);
                     self.layer_surface.commit();
+                    self.sync_overlay_exclusion_rect();
                 }
                 HudAction::CycleWindowScale => {
                     let next_scale = self.state.cycle_window_scale();
                     let (w, h) = next_scale.window_size_px();
+                    self.logical_width = w;
+                    self.logical_height = h;
                     self.layer_surface.set_size(w, h);
                     self.layer_surface.commit();
+                    self.sync_overlay_exclusion_rect();
                 }
                 HudAction::CancelActiveTools => {
                     self.state.cancel_active_tools();
@@ -760,6 +806,7 @@ impl CompositorHandler for WaylandLayerRunner {
                     let phys_h = self.logical_height.saturating_mul(factor as u32).max(1);
                     renderer.resize(phys_w, phys_h);
                 }
+                self.sync_overlay_exclusion_rect();
                 self.needs_redraw = true;
             }
         }
@@ -791,18 +838,28 @@ impl CompositorHandler for WaylandLayerRunner {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _surface: &wl_surface::WlSurface,
-        _output: &wl_output::WlOutput,
+        surface: &wl_surface::WlSurface,
+        output: &wl_output::WlOutput,
     ) {
+        if *surface == *self.layer_surface.wl_surface() {
+            self.active_output = Some(output.clone());
+            self.sync_overlay_exclusion_rect();
+        }
     }
 
     fn surface_leave(
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _surface: &wl_surface::WlSurface,
-        _output: &wl_output::WlOutput,
+        surface: &wl_surface::WlSurface,
+        output: &wl_output::WlOutput,
     ) {
+        if *surface == *self.layer_surface.wl_surface()
+            && self.active_output.as_ref() == Some(output)
+        {
+            self.active_output = None;
+            self.sync_overlay_exclusion_rect();
+        }
     }
 }
 
@@ -817,6 +874,7 @@ impl OutputHandler for WaylandLayerRunner {
         _qh: &QueueHandle<Self>,
         _output: wl_output::WlOutput,
     ) {
+        self.sync_overlay_exclusion_rect();
     }
 
     fn update_output(
@@ -825,14 +883,19 @@ impl OutputHandler for WaylandLayerRunner {
         _qh: &QueueHandle<Self>,
         _output: wl_output::WlOutput,
     ) {
+        self.sync_overlay_exclusion_rect();
     }
 
     fn output_destroyed(
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _output: wl_output::WlOutput,
+        output: wl_output::WlOutput,
     ) {
+        if self.active_output.as_ref() == Some(&output) {
+            self.active_output = None;
+        }
+        self.sync_overlay_exclusion_rect();
     }
 }
 
@@ -911,6 +974,7 @@ impl LayerShellHandler for WaylandLayerRunner {
         }
 
         self.state.set_display_scale(scale as f32);
+        self.sync_overlay_exclusion_rect();
         self.last_input_rects = None;
         self.frame_callback_pending = false;
         self.urgent_redraw = true;
@@ -1511,6 +1575,7 @@ pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()>
         bridge,
         egui_ctx,
         corner,
+        active_output: None,
         logical_width: init_w,
         logical_height: init_h,
         scale_factor: 1,

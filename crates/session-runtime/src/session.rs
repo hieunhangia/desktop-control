@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -5,8 +6,8 @@ use anyhow::Result;
 use bytes::Bytes;
 use gemini_live::client::GeminiSessionConfig;
 use live_session::{
-    ServerActivity, ServerActivityState, SessionEvent, SessionHandle, SessionUiSnapshot,
-    SessionUiState, StartSessionOptions, ToolRegistry, spawn_session,
+    NormalizedRect, ServerActivity, ServerActivityState, SessionEvent, SessionHandle,
+    SessionUiSnapshot, SessionUiState, StartSessionOptions, ToolRegistry, spawn_session,
 };
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -14,6 +15,18 @@ use voice_audio::engine::{AudioEngineConfig, AudioEvent, CaptureEvent, VoiceAudi
 
 const AUDIO_CHANNEL_CAPACITY: usize = 64;
 const EVENT_CHANNEL_CAPACITY: usize = 128;
+
+/// Already-started native audio engine and its channels, allowing Desktop callers to
+/// initialize audio before OS capture dialogs and attach it to [`LiveVoiceSession`].
+pub struct PrestartedAudio {
+    pub engine: VoiceAudioEngine,
+    pub capture_rx: mpsc::Receiver<CaptureEvent>,
+    pub event_rx: mpsc::Receiver<AudioEvent>,
+}
+
+fn should_forward_capture_audio(ready: bool, reconnecting: bool) -> bool {
+    ready && !reconnecting
+}
 
 /// Options controlling a [`LiveVoiceSession`].
 #[derive(Clone)]
@@ -79,21 +92,37 @@ pub struct LiveVoiceSession {
 impl LiveVoiceSession {
     /// Start a live Gemini session + optional native voice audio engine on the current Tokio runtime.
     pub fn start(opts: LiveVoiceSessionOptions) -> Result<(Self, mpsc::Receiver<LiveVoiceSessionEvent>)> {
-        let (audio_arc, capture_rx, audio_event_rx) = if opts.enable_audio {
+        let prestarted = if opts.enable_audio {
             let (capture_tx, capture_rx) = mpsc::channel::<CaptureEvent>(AUDIO_CHANNEL_CAPACITY);
             let (audio_event_tx, audio_event_rx) =
                 mpsc::channel::<AudioEvent>(AUDIO_CHANNEL_CAPACITY);
-            let engine = VoiceAudioEngine::start(opts.audio, capture_tx, audio_event_tx)?;
-            if opts.initial_mic_muted {
-                engine.set_mic_muted(true);
-            }
-            (
-                Arc::new(Mutex::new(Some(engine))),
-                Some(capture_rx),
-                Some(audio_event_rx),
-            )
+            let engine = VoiceAudioEngine::start(opts.audio.clone(), capture_tx, audio_event_tx)?;
+            Some(PrestartedAudio {
+                engine,
+                capture_rx,
+                event_rx: audio_event_rx,
+            })
         } else {
-            (Arc::new(Mutex::new(None)), None, None)
+            None
+        };
+        Self::start_with_audio(opts, prestarted)
+    }
+
+    /// Start a live Gemini session attaching an optional pre-started [`VoiceAudioEngine`].
+    pub fn start_with_audio(
+        opts: LiveVoiceSessionOptions,
+        prestarted: Option<PrestartedAudio>,
+    ) -> Result<(Self, mpsc::Receiver<LiveVoiceSessionEvent>)> {
+        let (audio_arc, capture_rx, audio_event_rx) = match prestarted {
+            Some(pre) => {
+                pre.engine.set_mic_muted(opts.initial_mic_muted);
+                (
+                    Arc::new(Mutex::new(Some(pre.engine))),
+                    Some(pre.capture_rx),
+                    Some(pre.event_rx),
+                )
+            }
+            None => (Arc::new(Mutex::new(None)), None, None),
         };
 
         let mut initial_ui = SessionUiState {
@@ -104,14 +133,25 @@ impl LiveVoiceSession {
         initial_ui.on_connect_started();
         let ui_state = Arc::new(Mutex::new(initial_ui));
 
+        let session_ready = Arc::new(AtomicBool::new(false));
+        let session_reconnecting = Arc::new(AtomicBool::new(false));
+
         let (out_tx, out_rx) = mpsc::channel::<LiveVoiceSessionEvent>(EVENT_CHANNEL_CAPACITY);
         let (handle, mut session_rx, session_task) =
             spawn_session(opts.gemini, opts.tools, opts.session_options);
 
         let audio_capture_task = capture_rx.map(|mut rx| {
             let cap_handle = handle.clone();
+            let cap_ready = Arc::clone(&session_ready);
+            let cap_reconnecting = Arc::clone(&session_reconnecting);
             tokio::spawn(async move {
                 while let Some(ev) = rx.recv().await {
+                    if !should_forward_capture_audio(
+                        cap_ready.load(Ordering::Acquire),
+                        cap_reconnecting.load(Ordering::Acquire),
+                    ) {
+                        continue;
+                    }
                     match ev {
                         CaptureEvent::Chunk(pcm) => {
                             let _ = cap_handle.try_send_audio_pcm(pcm);
@@ -127,6 +167,7 @@ impl LiveVoiceSession {
         });
 
         let audio_event_task = audio_event_rx.map(|mut rx| {
+            let ev_handle = handle.clone();
             let ev_tx = out_tx.clone();
             let ev_ui = Arc::clone(&ui_state);
             let emit_ref = opts.emit_playback_reference;
@@ -147,6 +188,7 @@ impl LiveVoiceSession {
                             }
                         }
                         AudioEvent::PlaybackStateChanged(playing) => {
+                            let _ = ev_handle.try_send_playback_state(playing);
                             let snap = ev_ui.lock().ok().map(|mut st| {
                                 st.on_playback_changed(playing);
                                 st.snapshot()
@@ -176,6 +218,8 @@ impl LiveVoiceSession {
 
         let pump_audio = Arc::clone(&audio_arc);
         let pump_ui = Arc::clone(&ui_state);
+        let pump_ready = Arc::clone(&session_ready);
+        let pump_reconnecting = Arc::clone(&session_reconnecting);
         let pump_tx = out_tx;
         let audio_capture_abort = audio_capture_task.as_ref().map(JoinHandle::abort_handle);
         let audio_event_abort = audio_event_task.as_ref().map(JoinHandle::abort_handle);
@@ -188,6 +232,7 @@ impl LiveVoiceSession {
                         voice,
                         web_search_enabled,
                     } => {
+                        pump_ready.store(true, Ordering::Release);
                         let snap = pump_ui.lock().ok().map(|mut st| {
                             st.on_ready();
                             st.snapshot()
@@ -211,6 +256,10 @@ impl LiveVoiceSession {
                         }
                     }
                     SessionEvent::Activity(activity) => {
+                        pump_reconnecting.store(
+                            activity.state == ServerActivityState::Reconnecting,
+                            Ordering::Release,
+                        );
                         let snap = pump_ui.lock().ok().map(|mut st| {
                             st.on_server_activity(activity.clone());
                             st.snapshot()
@@ -330,6 +379,10 @@ impl LiveVoiceSession {
         self.handle.try_send_video_frame(mime_type, data)
     }
 
+    pub fn try_send_video_exclusion_rect(&self, rect: Option<NormalizedRect>) -> bool {
+        self.handle.try_send_video_exclusion_rect(rect)
+    }
+
     pub async fn send_text(&self, text: String) -> Result<()> {
         self.handle.send_text(text).await
     }
@@ -401,5 +454,18 @@ impl Drop for LiveVoiceSession {
         }
         self.pump_task.abort();
         self.session_task.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_forward_capture_audio_requires_ready_and_not_reconnecting() {
+        assert!(!should_forward_capture_audio(false, false));
+        assert!(!should_forward_capture_audio(false, true));
+        assert!(!should_forward_capture_audio(true, true));
+        assert!(should_forward_capture_audio(true, false));
     }
 }

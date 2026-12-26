@@ -3234,8 +3234,8 @@
 
         tokio::time::sleep(Duration::from_millis(120)).await;
 
-        // First post-timeout frame anchors silently; second distinct frame sends.
-        assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"post-timeout-anchor")));
+        // First post-timeout frame matching the cached baseline is suppressed; real change sends.
+        assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"during-gate")));
         assert!(handle.try_send_video_frame("image/jpeg", Bytes::from_static(b"after-timeout-change")));
 
         tokio::time::sleep(Duration::from_millis(50)).await;

@@ -8,5 +8,5 @@ pub use config::{
     VoiceFxSettings,
 };
 pub use session::{
-    LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions,
+    LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions, PrestartedAudio,
 };

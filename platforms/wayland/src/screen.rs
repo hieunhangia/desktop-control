@@ -19,7 +19,7 @@ use pw::spa::pod::serialize::PodSerializer;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use platform_desktop_common::cursor::{CursorCoordinateSpace, GlobalCursorSample, cursor_sample_changed};
-use platform_desktop_common::screen_frame::{EncodedFrame, RawFrame, draw_cursor_marker};
+use platform_desktop_common::screen_frame::{RawFrame, draw_cursor_marker};
 use crate::pipewire_common::{
     StreamVideoFormat, build_buffers_param_pod, build_enum_format_pod, extract_raw_frame,
     parse_raw_video_format,
@@ -186,7 +186,6 @@ async fn run_wayland_session(
         .spawn(move || {
             let interval = enc_config.capture_interval;
             let mut pending_raw: Option<RawFrame> = None;
-            let mut last_encoded: Option<EncodedFrame> = None;
             let mut next_emit_at: Option<Instant> = None;
 
             while enc_running.load(Ordering::Acquire) {
@@ -196,7 +195,7 @@ async fn run_wayland_session(
                             if !enc_running.load(Ordering::Acquire) {
                                 break;
                             }
-                            last_encoded = encode_and_emit_frame(&frame, &enc_config, &enc_event_tx);
+                            let _ = encode_and_emit_frame(&frame, &enc_config, &enc_event_tx);
                             next_emit_at = Some(Instant::now() + interval);
                         }
                         Err(_) => break,
@@ -214,15 +213,12 @@ async fn run_wayland_session(
                             break;
                         }
                         if let Some(frame) = pending_raw.take() {
-                            if let Some(encoded) =
-                                encode_and_emit_frame(&frame, &enc_config, &enc_event_tx)
-                            {
-                                last_encoded = Some(encoded);
-                            }
-                        } else if let Some(encoded) = &last_encoded {
-                            let _ = enc_event_tx.try_send(ScreenEvent::Frame(encoded.clone()));
+                            let _ = encode_and_emit_frame(&frame, &enc_config, &enc_event_tx);
+                            next_emit_at = Some(Instant::now() + interval);
+                        } else {
+                            // Screen is completely static; sleep until PipeWire sends a new frame.
+                            next_emit_at = None;
                         }
-                        next_emit_at = Some(Instant::now() + interval);
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
                 }

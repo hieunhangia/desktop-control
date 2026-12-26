@@ -250,9 +250,14 @@ impl ProactiveVideoGate {
 
     /// Cache the latest screen frame received while the session is busy or cooling down
     /// so an on-demand user turn can flush up-to-date context without sending proactively.
+    /// Also anchors the initial baseline if none exists yet so the first real change after
+    /// greeting/cooldown triggers proactive video immediately.
     pub fn cache_frame(&mut self, mime_type: &'static str, data: Bytes) {
         let raw_len = data.len();
         let raw_hash = fnv1a_hash(&data);
+        if self.baseline.is_none() {
+            self.baseline = Some(VisualSignature::from_bytes(raw_len, raw_hash, &data));
+        }
         self.latest_frame = Some(CachedFrame {
             mime_type,
             data,
@@ -657,5 +662,34 @@ mod tests {
             gate.evaluate_periodic("image/jpeg", b2, t1),
             PeriodicVideoDecision::SendNow
         );
+    }
+
+    #[test]
+    fn cache_frame_anchors_first_baseline_so_first_real_change_sends_immediately() {
+        let mut gate = ProactiveVideoGate::new();
+        let t0 = Instant::now();
+        let base = encode_png(&make_solid_image(320, 180, [20, 25, 30]));
+        let mut changed_img = make_solid_image(320, 180, [20, 25, 30]);
+        paint_rect(&mut changed_img, 40, 40, 200, 140, [220, 210, 200]);
+        let changed = encode_png(&changed_img);
+
+        gate.cache_frame("image/png", base.clone());
+        assert!(gate.has_baseline());
+
+        // Same frame after cooldown is suppressed.
+        assert_eq!(
+            gate.evaluate_periodic("image/png", base.clone(), t0),
+            PeriodicVideoDecision::Suppress
+        );
+        // First real change after cooldown sends immediately instead of being swallowed as anchor.
+        assert_eq!(
+            gate.evaluate_periodic("image/png", changed, t0),
+            PeriodicVideoDecision::SendNow
+        );
+
+        // On-demand flush still sends a cached frame if nothing was sent yet.
+        let mut gate2 = ProactiveVideoGate::new();
+        gate2.cache_frame("image/png", base.clone());
+        assert_eq!(gate2.take_context_flush_frame(t0), Some(("image/png", base)));
     }
 }

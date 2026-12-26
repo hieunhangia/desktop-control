@@ -17,9 +17,11 @@ use crate::platform::{
     GlobalCursorSample, GlobalCursorTracker, ScreenCaptureConfig, ScreenCaptureEngine, ScreenEvent,
     create_screen_off_sentinel_jpeg,
 };
-use live_session::runner::{SessionEvent, SessionHandle, StartSessionOptions, spawn_session};
 use live_session::state::{ServerActivity, ServerActivityState};
-use live_session::ToolRegistry;
+use live_session::{NormalizedRect, StartSessionOptions, ToolRegistry};
+use session_runtime::{
+    LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions, PrestartedAudio,
+};
 
 const _: () = assert!(
     crate::platform::MAX_VIDEO_FRAME_BYTES
@@ -47,6 +49,7 @@ pub enum ControllerCommand {
     Start { run_id: u64, mic_muted: bool },
     Stop { run_id: u64 },
     SetMicMuted(bool),
+    SetOverlayExclusionRect(Option<NormalizedRect>),
     SendText { run_id: u64, text: String },
     CancelActiveTools { run_id: u64 },
 }
@@ -181,6 +184,7 @@ pub async fn run_controller_loop(
 ) {
     let mut active: Option<ActiveRuntime> = None;
     let mut pending_start: Option<(u64, bool)> = None;
+    let mut latest_exclusion_rect: Option<NormalizedRect> = None;
 
     loop {
         if let Some((run_id, mic_muted)) = pending_start.take() {
@@ -194,6 +198,7 @@ pub async fn run_controller_loop(
                 wake.as_ref(),
                 run_id,
                 mic_muted,
+                &mut latest_exclusion_rect,
             )
             .await
             {
@@ -221,6 +226,9 @@ pub async fn run_controller_loop(
                         break;
                     }
                 }
+                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
+                    latest_exclusion_rect = rect;
+                }
                 Some(ControllerCommand::SetMicMuted(_))
                 | Some(ControllerCommand::SendText { .. })
                 | Some(ControllerCommand::CancelActiveTools { .. }) => {}
@@ -239,7 +247,12 @@ pub async fn run_controller_loop(
                     }
                 }
                 Some(ControllerCommand::SetMicMuted(muted)) => {
-                    rt.audio.set_mic_muted(muted);
+                    let _ = rt.live.set_mic_muted(muted);
+                    RuntimeStep::Continue
+                }
+                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
+                    latest_exclusion_rect = rect;
+                    rt.live.try_send_video_exclusion_rect(rect);
                     RuntimeStep::Continue
                 }
                 Some(ControllerCommand::SendText { run_id, text }) => {
@@ -250,7 +263,7 @@ pub async fn run_controller_loop(
                         if trimmed.is_empty() {
                             RuntimeStep::Continue
                         } else if rt.ready && !rt.is_reconnecting {
-                            if let Err(err) = rt.session.send_text(trimmed.to_string()).await {
+                            if let Err(err) = rt.live.send_text(trimmed.to_string()).await {
                                 tracing::warn!(
                                     error = %err,
                                     run_id,
@@ -290,31 +303,113 @@ pub async fn run_controller_loop(
                 }
                 Some(ControllerCommand::CancelActiveTools { run_id }) => {
                     if run_id == rt.run_id {
-                        let _ = rt.session.cancel_active_tools().await;
+                        let _ = rt.live.cancel_active_tools().await;
                     }
                     RuntimeStep::Continue
                 }
             },
-            capture_ev = recv_opt(&mut rt.capture_rx) => match capture_ev {
-                Some(CaptureEvent::Chunk(pcm)) => {
+            screen_ev = recv_opt(&mut rt.screen_rx) => match screen_ev {
+                Some(ScreenEvent::Frame(frame)) => {
                     if rt.ready && !rt.is_reconnecting {
-                        rt.session.try_send_audio_pcm(pcm);
+                        rt.live.try_send_video_frame(frame.mime_type, frame.data);
                     }
                     RuntimeStep::Continue
                 }
-                Some(CaptureEvent::StreamEnded) => {
-                    if rt.ready && !rt.is_reconnecting {
-                        let _ = rt.session.send_audio_stream_end().await;
+                Some(ScreenEvent::StateChanged { active: screen_active }) => {
+                    let step = emit_ui_event(
+                        &event_tx,
+                        wake.as_ref(),
+                        UiRuntimeEvent::ScreenStateChanged {
+                            run_id: rt.run_id,
+                            active: screen_active,
+                        },
+                    );
+                    if matches!(step, RuntimeStep::Exit) {
+                        step
+                    } else {
+                        if rt.ready {
+                            let _ = rt.live.set_screen_active(screen_active).await;
+                        }
+                        if !screen_active && rt.ready && !rt.is_reconnecting {
+                            if rt.screen_off_sentinel.is_none()
+                                && let Ok(sentinel) = create_screen_off_sentinel_jpeg()
+                            {
+                                rt.screen_off_sentinel = Some(sentinel);
+                            }
+                            if let Some(sentinel) = rt.screen_off_sentinel.clone() {
+                                rt.live.try_send_video_frame("image/jpeg", sentinel);
+                            }
+                        }
+                        RuntimeStep::Continue
                     }
-                    RuntimeStep::Continue
+                }
+                Some(ScreenEvent::Error(msg)) => {
+                    emit_ui_event(
+                        &event_tx,
+                        wake.as_ref(),
+                        UiRuntimeEvent::Notice {
+                            run_id: Some(rt.run_id),
+                            notice: NoticeBanner {
+                                kind: NoticeKind::Warning,
+                                message: msg,
+                            },
+                        },
+                    )
                 }
                 None => {
-                    rt.capture_rx = None;
+                    rt.screen_rx = None;
                     RuntimeStep::Continue
                 }
             },
-            audio_ev = recv_opt(&mut rt.audio_rx) => match audio_ev {
-                Some(AudioEvent::PlaybackReferenceChunk {
+            live_ev = rt.live_rx.recv() => match live_ev {
+                Some(LiveVoiceSessionEvent::Ready { .. }) => {
+                    rt.ready = true;
+                    let step = emit_ui_event(
+                        &event_tx,
+                        wake.as_ref(),
+                        UiRuntimeEvent::SessionReady { run_id: rt.run_id },
+                    );
+                    if matches!(step, RuntimeStep::Exit) {
+                        step
+                    } else {
+                        let initial_sample = *rt.cursor_rx.borrow_and_update();
+                        if let Some(sample) = initial_sample {
+                            emit_ui_event(
+                                &event_tx,
+                                wake.as_ref(),
+                                UiRuntimeEvent::CursorSample(sample),
+                            )
+                        } else {
+                            RuntimeStep::Continue
+                        }
+                    }
+                }
+                Some(LiveVoiceSessionEvent::UiStateChanged(_)) => RuntimeStep::Continue,
+                Some(LiveVoiceSessionEvent::Activity(activity)) => {
+                    rt.is_reconnecting = activity.state == ServerActivityState::Reconnecting;
+                    emit_ui_event(
+                        &event_tx,
+                        wake.as_ref(),
+                        UiRuntimeEvent::Activity {
+                            run_id: rt.run_id,
+                            activity,
+                        },
+                    )
+                }
+                Some(LiveVoiceSessionEvent::ToolError { message, .. }) => {
+                    emit_ui_event(
+                        &event_tx,
+                        wake.as_ref(),
+                        UiRuntimeEvent::Notice {
+                            run_id: Some(rt.run_id),
+                            notice: NoticeBanner {
+                                kind: NoticeKind::Warning,
+                                message,
+                            },
+                        },
+                    )
+                }
+                Some(LiveVoiceSessionEvent::PlaybackReferenceChunk {
                     sample_rate,
                     samples,
                 }) => {
@@ -331,7 +426,7 @@ pub async fn run_controller_loop(
                         RuntimeStep::Continue
                     }
                 }
-                Some(AudioEvent::PlaybackStateChanged(playing)) => {
+                Some(LiveVoiceSessionEvent::PlaybackChanged(playing)) => {
                     let step = emit_ui_event(
                         &event_tx,
                         wake.as_ref(),
@@ -357,7 +452,7 @@ pub async fn run_controller_loop(
                         RuntimeStep::Continue
                     }
                 }
-                Some(AudioEvent::BargeInStateChanged(active_barge)) => {
+                Some(LiveVoiceSessionEvent::BargeInChanged(active_barge)) => {
                     emit_ui_event(
                         &event_tx,
                         wake.as_ref(),
@@ -367,130 +462,7 @@ pub async fn run_controller_loop(
                         },
                     )
                 }
-                Some(AudioEvent::Error(msg)) => {
-                    emit_ui_event(
-                        &event_tx,
-                        wake.as_ref(),
-                        UiRuntimeEvent::Notice {
-                            run_id: Some(rt.run_id),
-                            notice: NoticeBanner {
-                                kind: NoticeKind::Error,
-                                message: msg,
-                            },
-                        },
-                    )
-                }
-                None => {
-                    rt.audio_rx = None;
-                    RuntimeStep::Continue
-                }
-            },
-            screen_ev = recv_opt(&mut rt.screen_rx) => match screen_ev {
-                Some(ScreenEvent::Frame(frame)) => {
-                    if rt.ready && !rt.is_reconnecting {
-                        rt.session.try_send_video_frame(frame.mime_type, frame.data);
-                    }
-                    RuntimeStep::Continue
-                }
-                Some(ScreenEvent::StateChanged { active: screen_active }) => {
-                    let step = emit_ui_event(
-                        &event_tx,
-                        wake.as_ref(),
-                        UiRuntimeEvent::ScreenStateChanged {
-                            run_id: rt.run_id,
-                            active: screen_active,
-                        },
-                    );
-                    if matches!(step, RuntimeStep::Exit) {
-                        step
-                    } else {
-                        if rt.ready {
-                            let _ = rt.session.send_screen_state(screen_active).await;
-                        }
-                        if !screen_active && rt.ready && !rt.is_reconnecting {
-                            if rt.screen_off_sentinel.is_none()
-                                && let Ok(sentinel) = create_screen_off_sentinel_jpeg()
-                            {
-                                rt.screen_off_sentinel = Some(sentinel);
-                            }
-                            if let Some(sentinel) = rt.screen_off_sentinel.clone() {
-                                rt.session.try_send_video_frame("image/jpeg", sentinel);
-                            }
-                        }
-                        RuntimeStep::Continue
-                    }
-                }
-                Some(ScreenEvent::Error(msg)) => {
-                    emit_ui_event(
-                        &event_tx,
-                        wake.as_ref(),
-                        UiRuntimeEvent::Notice {
-                            run_id: Some(rt.run_id),
-                            notice: NoticeBanner {
-                                kind: NoticeKind::Warning,
-                                message: msg,
-                            },
-                        },
-                    )
-                }
-                None => {
-                    rt.screen_rx = None;
-                    RuntimeStep::Continue
-                }
-            },
-            session_ev = rt.session_rx.recv() => match session_ev {
-                Some(SessionEvent::Ready { .. }) => {
-                    rt.ready = true;
-                    let step = emit_ui_event(
-                        &event_tx,
-                        wake.as_ref(),
-                        UiRuntimeEvent::SessionReady { run_id: rt.run_id },
-                    );
-                    if matches!(step, RuntimeStep::Exit) {
-                        step
-                    } else {
-                        let initial_sample = *rt.cursor_rx.borrow_and_update();
-                        if let Some(sample) = initial_sample {
-                            emit_ui_event(
-                                &event_tx,
-                                wake.as_ref(),
-                                UiRuntimeEvent::CursorSample(sample),
-                            )
-                        } else {
-                            RuntimeStep::Continue
-                        }
-                    }
-                }
-                Some(SessionEvent::AudioOutput { pcm_data, .. }) => {
-                    rt.audio.enqueue_pcm24k(&pcm_data);
-                    RuntimeStep::Continue
-                }
-                Some(SessionEvent::Activity(activity)) => {
-                    rt.is_reconnecting = activity.state == ServerActivityState::Reconnecting;
-                    emit_ui_event(
-                        &event_tx,
-                        wake.as_ref(),
-                        UiRuntimeEvent::Activity {
-                            run_id: rt.run_id,
-                            activity,
-                        },
-                    )
-                }
-                Some(SessionEvent::ToolError { message, .. }) => {
-                    emit_ui_event(
-                        &event_tx,
-                        wake.as_ref(),
-                        UiRuntimeEvent::Notice {
-                            run_id: Some(rt.run_id),
-                            notice: NoticeBanner {
-                                kind: NoticeKind::Warning,
-                                message,
-                            },
-                        },
-                    )
-                }
-                Some(SessionEvent::Interrupted) => {
-                    rt.audio.interrupt_playback();
+                Some(LiveVoiceSessionEvent::Interrupted) => {
                     if let Some(sample) = rt.lip_sync.reset()
                         && matches!(
                             emit_ui_event(
@@ -513,15 +485,14 @@ pub async fn run_controller_loop(
                         )
                     }
                 }
-                Some(SessionEvent::TurnComplete) => {
-                    rt.audio.flush_playback_fx();
+                Some(LiveVoiceSessionEvent::TurnComplete) => {
                     emit_ui_event(
                         &event_tx,
                         wake.as_ref(),
                         UiRuntimeEvent::TurnComplete { run_id: rt.run_id },
                     )
                 }
-                Some(SessionEvent::GoAway { time_left }) => {
+                Some(LiveVoiceSessionEvent::GoAway { time_left }) => {
                     emit_ui_event(
                         &event_tx,
                         wake.as_ref(),
@@ -534,7 +505,8 @@ pub async fn run_controller_loop(
                         },
                     )
                 }
-                Some(SessionEvent::Error { message }) => {
+                Some(LiveVoiceSessionEvent::AudioError(message))
+                | Some(LiveVoiceSessionEvent::Error(message)) => {
                     emit_ui_event(
                         &event_tx,
                         wake.as_ref(),
@@ -547,7 +519,7 @@ pub async fn run_controller_loop(
                         },
                     )
                 }
-                Some(SessionEvent::Stopped) | None => RuntimeStep::StopCurrent,
+                Some(LiveVoiceSessionEvent::Stopped) | None => RuntimeStep::StopCurrent,
             },
             avatar_cmd = recv_broadcast_opt(&mut rt.avatar_state_rx) => match avatar_cmd {
                 Ok(command) => {
@@ -711,12 +683,8 @@ struct ActiveRuntime {
     run_id: u64,
     ready: bool,
     is_reconnecting: bool,
-    session: SessionHandle,
-    session_rx: mpsc::Receiver<SessionEvent>,
-    session_join: JoinHandle<()>,
-    audio: VoiceAudioEngine,
-    capture_rx: Option<mpsc::Receiver<CaptureEvent>>,
-    audio_rx: Option<mpsc::Receiver<AudioEvent>>,
+    live: LiveVoiceSession,
+    live_rx: mpsc::Receiver<LiveVoiceSessionEvent>,
     lip_sync: LipSyncBridge,
     screen: Option<ScreenCaptureEngine>,
     screen_rx: Option<mpsc::Receiver<ScreenEvent>>,
@@ -772,6 +740,7 @@ async fn start_runtime(
     wake: Option<&WakeCallback>,
     run_id: u64,
     mut mic_muted: bool,
+    latest_exclusion_rect: &mut Option<NormalizedRect>,
 ) -> StartOutcome {
     tracing::debug!(run_id, "start_runtime: start");
     let Some(app_cfg) = runtime_cfg.app_config.as_ref() else {
@@ -825,6 +794,9 @@ async fn start_runtime(
                 }
                 Some(ControllerCommand::SetMicMuted(m)) => {
                     mic_muted = m;
+                }
+                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
+                    *latest_exclusion_rect = rect;
                 }
                 Some(ControllerCommand::Stop { run_id: stop_id }) if stop_id == run_id => {
                     spawn_stop_pending_audio(audio_join);
@@ -882,6 +854,10 @@ async fn start_runtime(
                 }
                 Some(ControllerCommand::SetMicMuted(m)) => {
                     audio.set_mic_muted(m);
+                    mic_muted = m;
+                }
+                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
+                    *latest_exclusion_rect = rect;
                 }
                 Some(ControllerCommand::Stop { run_id: stop_id }) if stop_id == run_id => {
                     stop_pending_screen_and_audio(audio, cursor_tracker, screen_cancel_tx, screen_join).await;
@@ -982,10 +958,16 @@ async fn start_runtime(
 
     let tool_policy: Arc<dyn live_session::ToolPolicy> =
         Arc::new(crate::tools::policy::DesktopToolPolicy::new());
-    let (session, session_rx, session_join) = spawn_session(
-        gemini_live::client::GeminiSessionConfig::from(app_cfg),
-        Arc::clone(&runtime_cfg.tools),
-        StartSessionOptions {
+    let live_opts = LiveVoiceSessionOptions {
+        gemini: gemini_live::client::GeminiSessionConfig::from(app_cfg),
+        audio: AudioEngineConfig {
+            voice_fx: runtime_cfg.voice_fx_config.clone(),
+            ..Default::default()
+        },
+        enable_audio: true,
+        initial_mic_muted: mic_muted,
+        emit_playback_reference: true,
+        session_options: StartSessionOptions {
             voice_override: None,
             initial_screen_active,
             greet_on_connect: true,
@@ -993,7 +975,37 @@ async fn start_runtime(
             tool_policy: Some(tool_policy),
             prompt_profile: None,
         },
-    );
+        tools: Arc::clone(&runtime_cfg.tools),
+    };
+    let (live, live_rx) = match LiveVoiceSession::start_with_audio(
+        live_opts,
+        Some(PrestartedAudio {
+            engine: audio,
+            capture_rx,
+            event_rx: audio_rx,
+        }),
+    ) {
+        Ok(pair) => pair,
+        Err(err) => {
+            let _ = tokio::time::timeout(
+                MEDIA_STOP_TIMEOUT,
+                tokio::task::spawn_blocking(move || {
+                    cursor_tracker.stop();
+                    if let Some(screen) = screen {
+                        screen.stop();
+                    }
+                }),
+            )
+            .await;
+            return emit_startup_error_and_stopped(
+                event_tx,
+                wake,
+                run_id,
+                format!("Không thể khởi tạo phiên trợ lý: {err}"),
+            );
+        }
+    };
+    live.try_send_video_exclusion_rect(*latest_exclusion_rect);
     tracing::debug!(run_id, "start_runtime: session spawned");
 
     let screen_rx_opt = if screen.is_some() {
@@ -1006,12 +1018,8 @@ async fn start_runtime(
         run_id,
         ready: false,
         is_reconnecting: false,
-        session,
-        session_rx,
-        session_join,
-        audio,
-        capture_rx: Some(capture_rx),
-        audio_rx: Some(audio_rx),
+        live,
+        live_rx,
         lip_sync: LipSyncBridge::new(voice_audio::CAPTURE_SAMPLE_RATE),
         screen,
         screen_rx: screen_rx_opt,
@@ -1050,26 +1058,26 @@ async fn stop_pending_screen_and_audio(
 async fn teardown_active(rt: ActiveRuntime) {
     let run_id = rt.run_id;
     tracing::debug!(run_id, "teardown_active: start");
-    rt.session.request_stop();
+    rt.live.request_stop();
 
     let screen = rt.screen;
-    let audio = rt.audio;
     let cursor_tracker = rt.cursor_tracker;
-    let media_stop = tokio::task::spawn_blocking(move || {
-        cursor_tracker.stop();
-        if let Some(screen) = screen {
-            screen.stop();
+    let media_stop = async move {
+        let handle = tokio::task::spawn_blocking(move || {
+            cursor_tracker.stop();
+            if let Some(screen) = screen {
+                screen.stop();
+            }
+        });
+        if tokio::time::timeout(MEDIA_STOP_TIMEOUT, handle)
+            .await
+            .is_err()
+        {
+            tracing::warn!(run_id, "teardown_active: timed out waiting for media stop");
         }
-        audio.stop();
-    });
+    };
 
-    let _ = tokio::time::timeout(SESSION_JOIN_TIMEOUT, rt.session_join).await;
-    if tokio::time::timeout(MEDIA_STOP_TIMEOUT, media_stop)
-        .await
-        .is_err()
-    {
-        tracing::warn!(run_id, "teardown_active: timed out waiting for media stop");
-    }
+    tokio::join!(rt.live.stop(SESSION_JOIN_TIMEOUT), media_stop);
     tracing::debug!(run_id, "teardown_active: done");
 }
 

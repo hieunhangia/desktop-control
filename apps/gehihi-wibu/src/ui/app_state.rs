@@ -13,6 +13,7 @@ use crate::platform::{
     AvatarAnchor, DEFAULT_EYE_VIEWPORT_UV, GlobalCursorSample, NormalizedGaze,
     cursor_to_gaze_with_eye_uv,
 };
+use live_session::NormalizedRect;
 use live_session::ui_state::{ConnectionPhase, SessionUiState, UiStatusKind};
 use crate::ui::controller::{
     ControllerCommand, NoticeBanner, NoticeKind, RuntimeConfig, UiRuntimeEvent,
@@ -40,6 +41,7 @@ pub struct AvatarAppState {
     last_tick: Option<Instant>,
     last_global_cursor_at: Option<Instant>,
     last_global_cursor_sample: Option<GlobalCursorSample>,
+    last_overlay_exclusion_rect: Option<NormalizedRect>,
 }
 
 impl AvatarAppState {
@@ -176,11 +178,35 @@ impl AvatarAppState {
             last_tick: None,
             last_global_cursor_at: None,
             last_global_cursor_sample: None,
+            last_overlay_exclusion_rect: None,
         }
     }
 
     pub fn set_controller_sender(&mut self, tx: mpsc::UnboundedSender<ControllerCommand>) {
+        if let Some(rect) = self.last_overlay_exclusion_rect {
+            let _ = tx.send(ControllerCommand::SetOverlayExclusionRect(Some(rect)));
+        }
         self.controller_tx = Some(tx);
+    }
+
+    pub fn set_overlay_exclusion_rect(&mut self, rect: Option<NormalizedRect>) {
+        let changed = match (self.last_overlay_exclusion_rect, rect) {
+            (None, None) => false,
+            (Some(a), Some(b)) => {
+                (a.x - b.x).abs() >= 0.004
+                    || (a.y - b.y).abs() >= 0.004
+                    || (a.width - b.width).abs() >= 0.004
+                    || (a.height - b.height).abs() >= 0.004
+            }
+            _ => true,
+        };
+        if !changed {
+            return;
+        }
+        self.last_overlay_exclusion_rect = rect;
+        if let Some(tx) = self.controller_tx.as_ref() {
+            let _ = tx.send(ControllerCommand::SetOverlayExclusionRect(rect));
+        }
     }
 
     pub fn set_avatar_anchor(&mut self, anchor: AvatarAnchor) {
@@ -1851,5 +1877,58 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn set_overlay_exclusion_rect_deduplicates_small_jitter_and_emits_changes() {
+        let tmp = TempDirGuard::new("overlay_exclusion_rect");
+        let mut app = AvatarAppState::new(test_runtime_cfg(&tmp.path, None));
+        let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+        app.set_controller_sender(cmd_tx);
+
+        // None -> None is a no-op.
+        app.set_overlay_exclusion_rect(None);
+        assert!(cmd_rx.try_recv().is_err());
+
+        let r1 = NormalizedRect {
+            x: 0.80,
+            y: 0.01,
+            width: 0.14,
+            height: 0.30,
+        };
+        app.set_overlay_exclusion_rect(Some(r1));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(ControllerCommand::SetOverlayExclusionRect(Some(r))) if r == r1
+        ));
+
+        // Jitter < 0.004 is deduplicated.
+        app.set_overlay_exclusion_rect(Some(NormalizedRect {
+            x: 0.802,
+            y: 0.011,
+            width: 0.141,
+            height: 0.301,
+        }));
+        assert!(cmd_rx.try_recv().is_err());
+
+        // Meaningful shift >= 0.004 emits.
+        let r2 = NormalizedRect {
+            x: 0.805,
+            y: 0.01,
+            width: 0.14,
+            height: 0.30,
+        };
+        app.set_overlay_exclusion_rect(Some(r2));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(ControllerCommand::SetOverlayExclusionRect(Some(r))) if r == r2
+        ));
+
+        // Some -> None emits.
+        app.set_overlay_exclusion_rect(None);
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(ControllerCommand::SetOverlayExclusionRect(None))
+        ));
     }
 }
