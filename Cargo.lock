@@ -2172,6 +2172,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "gemini-live",
+ "image",
  "serde",
  "serde_json",
  "tokio",
