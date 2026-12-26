@@ -135,7 +135,7 @@ class SessionEventParserTest {
     }
 
     @Test
-    fun shouldCapturePeriodicScreenFrame_gatesOnPhaseScreenPlaybackAndActivity() {
+    fun shouldCapturePeriodicScreenFrame_streamsContinuouslyExceptToolRunningAndReconnecting() {
         val base = AgentSessionUiState(
             phase = SessionPhase.RUNNING,
             screenActive = true,
@@ -145,9 +145,9 @@ class SessionEventParserTest {
         )
         assertTrue(shouldCapturePeriodicScreenFrame(base))
         assertTrue(shouldCapturePeriodicScreenFrame(base.copy(micMuted = true)))
-        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(playing = true)))
+        assertTrue(shouldCapturePeriodicScreenFrame(base.copy(playing = true)))
+        assertTrue(shouldCapturePeriodicScreenFrame(base.copy(activityState = "thinking")))
         assertFalse(shouldCapturePeriodicScreenFrame(base.copy(activityState = "tool_running")))
-        assertFalse(shouldCapturePeriodicScreenFrame(base.copy(activityState = "thinking")))
         assertFalse(shouldCapturePeriodicScreenFrame(base.copy(activityState = "reconnecting")))
         assertFalse(shouldCapturePeriodicScreenFrame(base.copy(screenActive = false)))
         assertFalse(shouldCapturePeriodicScreenFrame(base.copy(phase = SessionPhase.IDLE)))

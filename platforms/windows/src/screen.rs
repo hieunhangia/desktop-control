@@ -149,7 +149,7 @@ impl CaptureSession {
         }
     }
 
-    fn next_frame(&mut self) -> Result<Option<&RawFrame>> {
+    fn next_frame(&mut self) -> Result<&RawFrame> {
         if let Some((_, receiver)) = &self.recorder {
             let mut received_any = false;
             let mut latest: Option<RawFrame> = None;
@@ -179,9 +179,8 @@ impl CaptureSession {
             {
                 RecorderDrainOutcome::Fresh => {
                     self.last_frame = latest;
-                    Ok(self.last_frame.as_ref())
                 }
-                RecorderDrainOutcome::StaticReuse => Ok(None),
+                RecorderDrainOutcome::StaticReuse => {}
                 RecorderDrainOutcome::FallbackToImage => {
                     if received_any {
                         tracing::warn!(
@@ -191,14 +190,14 @@ impl CaptureSession {
                     }
                     let raw = capture_monitor_frame(&self.monitor)?;
                     self.last_frame = Some(raw);
-                    Ok(self.last_frame.as_ref())
                 }
             }
         } else {
             let raw = capture_monitor_frame(&self.monitor)?;
             self.last_frame = Some(raw);
-            Ok(self.last_frame.as_ref())
         }
+
+        Ok(self.last_frame.as_ref().expect("last_frame initialized above"))
     }
 }
 
@@ -285,14 +284,11 @@ impl WindowsCaptureHandle {
                             session = Some(CaptureSession::open(target_fps)?);
                         }
                         let active_session = session.as_mut().expect("session initialized above");
-                        if let Some(frame) = active_session.next_frame()? {
-                            if recovery.on_success() {
-                                let _ = event_tx.try_send(ScreenEvent::StateChanged { active: true });
-                            }
-                            let _ = encode_and_emit_frame(frame, &config, &event_tx);
-                        } else if recovery.on_success() {
+                        let frame = active_session.next_frame()?;
+                        if recovery.on_success() {
                             let _ = event_tx.try_send(ScreenEvent::StateChanged { active: true });
                         }
+                        let _ = encode_and_emit_frame(frame, &config, &event_tx);
                         Ok(())
                     })();
 

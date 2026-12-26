@@ -154,8 +154,7 @@ class AgentForegroundService : Service() {
                     AgentRuntimeHub.cancelActiveTools()
                 }
             },
-            onStop = { shutdownService(resetToIdle = true) },
-            onBoundsChanged = { rect -> AgentRuntimeHub.setVideoExclusionRect(rect) }
+            onStop = { shutdownService(resetToIdle = true) }
         ).also { pillOverlay = it }
         overlay.show()
         AgentRuntimeHub.attachOverlayVisibilityHook { hidden ->

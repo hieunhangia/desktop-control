@@ -18,7 +18,7 @@ use crate::platform::{
     create_screen_off_sentinel_jpeg,
 };
 use live_session::state::{ServerActivity, ServerActivityState};
-use live_session::{NormalizedRect, StartSessionOptions, ToolRegistry};
+use live_session::{StartSessionOptions, ToolRegistry};
 use session_runtime::{
     LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions, PrestartedAudio,
 };
@@ -49,7 +49,6 @@ pub enum ControllerCommand {
     Start { run_id: u64, mic_muted: bool },
     Stop { run_id: u64 },
     SetMicMuted(bool),
-    SetOverlayExclusionRect(Option<NormalizedRect>),
     SendText { run_id: u64, text: String },
     CancelActiveTools { run_id: u64 },
 }
@@ -184,7 +183,6 @@ pub async fn run_controller_loop(
 ) {
     let mut active: Option<ActiveRuntime> = None;
     let mut pending_start: Option<(u64, bool)> = None;
-    let mut latest_exclusion_rect: Option<NormalizedRect> = None;
 
     loop {
         if let Some((run_id, mic_muted)) = pending_start.take() {
@@ -198,7 +196,6 @@ pub async fn run_controller_loop(
                 wake.as_ref(),
                 run_id,
                 mic_muted,
-                &mut latest_exclusion_rect,
             )
             .await
             {
@@ -226,9 +223,6 @@ pub async fn run_controller_loop(
                         break;
                     }
                 }
-                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
-                    latest_exclusion_rect = rect;
-                }
                 Some(ControllerCommand::SetMicMuted(_))
                 | Some(ControllerCommand::SendText { .. })
                 | Some(ControllerCommand::CancelActiveTools { .. }) => {}
@@ -248,11 +242,6 @@ pub async fn run_controller_loop(
                 }
                 Some(ControllerCommand::SetMicMuted(muted)) => {
                     let _ = rt.live.set_mic_muted(muted);
-                    RuntimeStep::Continue
-                }
-                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
-                    latest_exclusion_rect = rect;
-                    rt.live.try_send_video_exclusion_rect(rect);
                     RuntimeStep::Continue
                 }
                 Some(ControllerCommand::SendText { run_id, text }) => {
@@ -740,7 +729,6 @@ async fn start_runtime(
     wake: Option<&WakeCallback>,
     run_id: u64,
     mut mic_muted: bool,
-    latest_exclusion_rect: &mut Option<NormalizedRect>,
 ) -> StartOutcome {
     tracing::debug!(run_id, "start_runtime: start");
     let Some(app_cfg) = runtime_cfg.app_config.as_ref() else {
@@ -794,9 +782,6 @@ async fn start_runtime(
                 }
                 Some(ControllerCommand::SetMicMuted(m)) => {
                     mic_muted = m;
-                }
-                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
-                    *latest_exclusion_rect = rect;
                 }
                 Some(ControllerCommand::Stop { run_id: stop_id }) if stop_id == run_id => {
                     spawn_stop_pending_audio(audio_join);
@@ -855,9 +840,6 @@ async fn start_runtime(
                 Some(ControllerCommand::SetMicMuted(m)) => {
                     audio.set_mic_muted(m);
                     mic_muted = m;
-                }
-                Some(ControllerCommand::SetOverlayExclusionRect(rect)) => {
-                    *latest_exclusion_rect = rect;
                 }
                 Some(ControllerCommand::Stop { run_id: stop_id }) if stop_id == run_id => {
                     stop_pending_screen_and_audio(audio, cursor_tracker, screen_cancel_tx, screen_join).await;
@@ -1005,7 +987,6 @@ async fn start_runtime(
             );
         }
     };
-    live.try_send_video_exclusion_rect(*latest_exclusion_rect);
     tracing::debug!(run_id, "start_runtime: session spawned");
 
     let screen_rx_opt = if screen.is_some() {

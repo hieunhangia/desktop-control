@@ -18,55 +18,16 @@ import androidx.core.graphics.toColorInt
 import com.gehihiwibu.android.R
 import com.gehihiwibu.android.service.AgentSessionUiState
 import com.gehihiwibu.android.service.SessionPhase
-import com.gehihiwibu.android.uniffi.AndroidNormalizedRect
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-internal const val OVERLAY_RECT_EPSILON = 0.004f
-
-internal fun computeNormalizedOverlayRect(
-    leftPx: Int,
-    topPx: Int,
-    widthPx: Int,
-    heightPx: Int,
-    screenWidthPx: Int,
-    screenHeightPx: Int
-): AndroidNormalizedRect? {
-    if (widthPx <= 0 || heightPx <= 0 || screenWidthPx <= 0 || screenHeightPx <= 0) {
-        return null
-    }
-    val x0 = (leftPx.toFloat() / screenWidthPx.toFloat()).coerceIn(0f, 1f)
-    val y0 = (topPx.toFloat() / screenHeightPx.toFloat()).coerceIn(0f, 1f)
-    val x1 = ((leftPx + widthPx).toFloat() / screenWidthPx.toFloat()).coerceIn(0f, 1f)
-    val y1 = ((topPx + heightPx).toFloat() / screenHeightPx.toFloat()).coerceIn(0f, 1f)
-    val w = x1 - x0
-    val h = y1 - y0
-    if (w <= 0f || h <= 0f) {
-        return null
-    }
-    return AndroidNormalizedRect(x = x0, y = y0, width = w, height = h)
-}
-
-internal fun overlayRectChangedSignificantly(
-    previous: AndroidNormalizedRect?,
-    next: AndroidNormalizedRect?
-): Boolean {
-    if (previous == null && next == null) return false
-    if (previous == null || next == null) return true
-    return abs(previous.x - next.x) >= OVERLAY_RECT_EPSILON ||
-        abs(previous.y - next.y) >= OVERLAY_RECT_EPSILON ||
-        abs(previous.width - next.width) >= OVERLAY_RECT_EPSILON ||
-        abs(previous.height - next.height) >= OVERLAY_RECT_EPSILON
-}
-
 class FloatingPillOverlay(
     context: Context,
     private val onMicToggle: () -> Unit,
     private val onCancelTools: () -> Unit,
-    private val onStop: () -> Unit,
-    private val onBoundsChanged: (AndroidNormalizedRect?) -> Unit = {}
+    private val onStop: () -> Unit
 ) {
     private val appContext: Context = context.applicationContext
     private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -83,7 +44,6 @@ class FloatingPillOverlay(
     private var attached: Boolean = false
     private var temporarilyHidden: Boolean = false
     private var lastState: AgentSessionUiState = AgentSessionUiState()
-    private var lastReportedRect: AndroidNormalizedRect? = null
 
     fun show() {
         runOnMain { showInternal() }
@@ -219,11 +179,7 @@ class FloatingPillOverlay(
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val wasDragging = dragging
                     dragging = false
-                    if (wasDragging && attached) {
-                        v.post { reportOverlayBounds() }
-                    }
                     true
                 }
 
@@ -231,7 +187,6 @@ class FloatingPillOverlay(
             }
         }
         view.setOnTouchListener(dragListener)
-        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> reportOverlayBounds() }
 
         view.visibility = if (temporarilyHidden) View.INVISIBLE else View.VISIBLE
 
@@ -267,30 +222,6 @@ class FloatingPillOverlay(
             }
         }
         cleanupRefs()
-        reportOverlayBounds()
-    }
-
-    private fun reportOverlayBounds() {
-        val view = rootView
-        val next = if (attached && view != null && view.width > 0 && view.height > 0) {
-            val loc = IntArray(2)
-            view.getLocationOnScreen(loc)
-            val screen = windowManager.currentWindowMetrics.bounds
-            computeNormalizedOverlayRect(
-                leftPx = loc[0],
-                topPx = loc[1],
-                widthPx = view.width,
-                heightPx = view.height,
-                screenWidthPx = screen.width(),
-                screenHeightPx = screen.height()
-            )
-        } else {
-            null
-        }
-        if (overlayRectChangedSignificantly(lastReportedRect, next)) {
-            lastReportedRect = next
-            onBoundsChanged(next)
-        }
     }
 
     private fun bindState(state: AgentSessionUiState) {

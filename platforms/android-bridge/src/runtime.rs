@@ -5,8 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use live_session::{
-    NormalizedRect, PlatformPromptProfile, StartSessionOptions, ToolRegistry,
-    validate_video_frame_bytes,
+    PlatformPromptProfile, StartSessionOptions, ToolRegistry, validate_video_frame_bytes,
 };
 use session_runtime::{LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions};
 use tokio::runtime::{Builder, Runtime};
@@ -14,8 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::device_control::DeviceControlTool;
 use crate::ffi::{
-    AndroidBridgeEvent, AndroidHostCallback, AndroidNormalizedRect, AndroidSessionConfig,
-    AndroidUiStatus, BridgeError,
+    AndroidBridgeEvent, AndroidHostCallback, AndroidSessionConfig, AndroidUiStatus, BridgeError,
 };
 use crate::ports::build_platform_ports;
 
@@ -43,7 +41,6 @@ pub struct AndroidRuntime {
     rt: Runtime,
     host: Arc<dyn AndroidHostCallback>,
     active: Arc<Mutex<Option<ActiveSession>>>,
-    exclusion_rect: Mutex<Option<NormalizedRect>>,
     next_gen: AtomicU64,
 }
 
@@ -138,18 +135,6 @@ impl AndroidRuntime {
         Ok(handle.try_send_video_frame(normalized, bytes))
     }
 
-    pub fn set_video_exclusion_rect(&self, rect: Option<AndroidNormalizedRect>) {
-        let normalized = rect.map(NormalizedRect::from);
-        if let Ok(mut cached) = self.exclusion_rect.lock() {
-            *cached = normalized;
-        }
-        if let Ok(guard) = self.active.lock()
-            && let Some(session) = guard.as_ref().and_then(|s| s.session.as_ref())
-        {
-            let _ = session.try_send_video_exclusion_rect(normalized);
-        }
-    }
-
     pub fn send_text(&self, text: String) -> Result<(), BridgeError> {
         let handle = self.active_handle().map_err(BridgeError::from)?;
         self.rt.block_on(handle.send_text(text)).map_err(Into::into)
@@ -177,7 +162,6 @@ impl AndroidRuntime {
             rt,
             host,
             active: Arc::new(Mutex::new(None)),
-            exclusion_rect: Mutex::new(None),
             next_gen: AtomicU64::new(1),
         }))
     }
@@ -235,10 +219,6 @@ impl AndroidRuntime {
             },
             tools,
         })?;
-
-        if let Some(rect) = self.exclusion_rect.lock().ok().and_then(|g| *g) {
-            let _ = session.try_send_video_exclusion_rect(Some(rect));
-        }
 
         let session_gen = self.next_gen.fetch_add(1, Ordering::Relaxed);
         let fwd_host = Arc::clone(&self.host);
@@ -462,12 +442,6 @@ mod tests {
         };
         let mut ready_rx = host.ready_tx.subscribe();
         let mut stopped_rx = host.stopped_tx.subscribe();
-        rt.set_video_exclusion_rect(Some(AndroidNormalizedRect {
-            x: 0.05,
-            y: 0.14,
-            width: 0.45,
-            height: 0.06,
-        }));
         rt.start_session(cfg).unwrap();
         tokio::time::timeout(Duration::from_secs(5), ready_rx.wait_for(|v| *v))
             .await
@@ -476,7 +450,6 @@ mod tests {
         assert!(rt.is_running());
         assert!(saw_android_prompt.load(Ordering::SeqCst));
         assert!(rt.set_mic_muted(true).is_err());
-        rt.set_video_exclusion_rect(None);
 
         let rt_for_screen = Arc::clone(&rt);
         tokio::task::spawn_blocking(move || rt_for_screen.set_screen_active(false))

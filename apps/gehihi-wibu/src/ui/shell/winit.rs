@@ -51,7 +51,6 @@ struct WinitDesktopRunner {
     next_frame_at: Instant,
     minimized: bool,
     click_through: bool,
-    hide_from_capture: bool,
     pointer_probe: GlobalPointerProbe,
     cursor_hittest: bool,
     hud_interactive_rects: Vec<egui::Rect>,
@@ -69,32 +68,6 @@ impl WinitDesktopRunner {
         for ev in self.bridge.drain_events() {
             self.state.handle_runtime_event(ev);
         }
-    }
-
-    fn sync_overlay_exclusion_rect(&mut self, window: &Window) {
-        if cfg!(target_os = "windows") && self.hide_from_capture {
-            self.state.set_overlay_exclusion_rect(None);
-            return;
-        }
-        let rect = match (window.outer_position().ok(), window.current_monitor()) {
-            (Some(pos), Some(mon)) => {
-                let win_size = window.outer_size();
-                let mon_pos = mon.position();
-                let mon_size = mon.size();
-                super::compute_window_overlay_rect(
-                    pos.x,
-                    pos.y,
-                    win_size.width,
-                    win_size.height,
-                    mon_pos.x,
-                    mon_pos.y,
-                    mon_size.width,
-                    mon_size.height,
-                )
-            }
-            _ => None,
-        };
-        self.state.set_overlay_exclusion_rect(rect);
     }
 
     fn sync_window_activation(&mut self, window: &Window) {
@@ -198,7 +171,7 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
             self.windows_no_activate = set_windows_no_activate(&window, true);
         }
 
-        if self.hide_from_capture {
+        if hide_from_capture_from_env() {
             #[cfg(target_os = "windows")]
             {
                 apply_windows_capture_exclusion(&window);
@@ -236,7 +209,6 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
         };
 
         self.state.set_display_scale(scale_factor);
-        self.sync_overlay_exclusion_rect(&window);
         window.request_redraw();
 
         tracing::info!(
@@ -334,22 +306,17 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
                 self.bridge.shutdown();
                 event_loop.exit();
             }
-            WindowEvent::Moved(_) => {
-                self.sync_overlay_exclusion_rect(&window);
-            }
             WindowEvent::Resized(size) => {
                 self.minimized = size.width == 0 || size.height == 0;
                 if let Some(renderer) = self.renderer.as_mut() {
                     renderer.resize(size.width, size.height);
                 }
-                self.sync_overlay_exclusion_rect(&window);
                 if !self.minimized {
                     window.request_redraw();
                 }
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.state.set_display_scale(scale_factor as f32);
-                self.sync_overlay_exclusion_rect(&window);
                 window.request_redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -568,7 +535,6 @@ pub fn run_winit_window(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
         next_frame_at: Instant::now() + initial_frame_interval,
         minimized: false,
         click_through: click_through_from_env(),
-        hide_from_capture: hide_from_capture_from_env(),
         pointer_probe: GlobalPointerProbe::new(),
         cursor_hittest: true,
         hud_interactive_rects: Vec::new(),

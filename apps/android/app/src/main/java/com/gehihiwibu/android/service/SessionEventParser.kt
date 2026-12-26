@@ -101,13 +101,13 @@ fun reduceSessionState(
 }
 
 /**
- * Determines whether the periodic background screen stream should capture a frame.
- * Deliberately ignores [AgentSessionUiState.micMuted] so proactive video remains active
- * when the microphone is muted.
+ * Determines whether the periodic 1 FPS background screen stream should capture a frame.
+ * Streams continuously while the session is running and screen sharing is enabled, pausing
+ * only while tools are executing (to avoid screenshot lock contention) or reconnecting.
  */
 internal fun shouldCapturePeriodicScreenFrame(state: AgentSessionUiState): Boolean {
     return state.phase == SessionPhase.RUNNING &&
         state.screenActive &&
-        !state.playing &&
-        state.activityState == "idle"
+        state.activityState != "tool_running" &&
+        state.activityState != "reconnecting"
 }
