@@ -94,22 +94,26 @@ impl Tool for TypeTextTool {
     }
 
     fn declaration(&self) -> FunctionDeclaration {
+        let mut properties = json!({
+            "text": {
+                "type": "string",
+                "description": "Exact printable text to type at the current cursor position (1 to 2000 Unicode characters: letters, numbers, spaces, punctuation, symbols). Must NOT contain Enter/newlines, Tab, control characters, or keyboard shortcuts."
+            }
+        });
+        if self.include_paste_shortcut_hints {
+            properties["paste_shortcut"] = json!({
+                "type": "string",
+                "enum": ["ctrl_v", "ctrl_shift_v", "shift_insert"],
+                "description": "Paste shortcut to use. Default 'ctrl_v' for normal apps; use 'ctrl_shift_v' (or 'shift_insert') when typing into a terminal emulator."
+            });
+        }
+
         FunctionDeclaration {
             name: TYPE_TEXT_TOOL_NAME.to_string(),
             description: "Type exact printable text at the user's current cursor position. Use only when it helps fulfill the user's request. When the text is clear, execute immediately without asking for confirmation again. Printable characters only (letters, numbers, spaces, punctuation, symbols); NEVER include Enter/newlines, Tab, control characters, or hotkeys. This tool never submits or presses Enter.".to_string(),
             parameters: json!({
                 "type": "object",
-                "properties": {
-                    "text": {
-                        "type": "string",
-                        "description": "Exact printable text to type at the current cursor position (1 to 2000 Unicode characters: letters, numbers, spaces, punctuation, symbols). Must NOT contain Enter/newlines, Tab, control characters, or keyboard shortcuts."
-                    },
-                    "paste_shortcut": {
-                        "type": "string",
-                        "enum": ["ctrl_v", "ctrl_shift_v", "shift_insert"],
-                        "description": "Paste shortcut to use. Default 'ctrl_v' for normal apps; use 'ctrl_shift_v' (or 'shift_insert') when typing into a terminal emulator."
-                    }
-                },
+                "properties": properties,
                 "required": ["text"]
             }),
         }
@@ -341,6 +345,22 @@ mod tests {
             gemini_live::protocol::FunctionBehavior::Blocking
         );
         assert_eq!(reg.resolve_scheduling(TYPE_TEXT_TOOL_NAME, None), None);
+    }
+
+    #[test]
+    fn declaration_omits_paste_shortcut_when_hints_disabled() {
+        let mobile_tool = TypeTextTool::new(Arc::new(MockTyper::ok()))
+            .with_paste_shortcut_hints(false);
+        let decl = mobile_tool.declaration();
+        let props = decl.parameters["properties"].as_object().unwrap();
+        assert_eq!(props.len(), 1);
+        assert!(props.contains_key("text"));
+        assert!(!props.contains_key("paste_shortcut"));
+
+        let instruction = mobile_tool.system_instruction().unwrap();
+        assert!(!instruction.contains("paste_shortcut"));
+        assert!(!instruction.contains("ctrl_shift_v"));
+        assert!(!instruction.contains("shift_insert"));
     }
 
     #[tokio::test]

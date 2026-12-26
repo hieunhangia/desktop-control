@@ -7,7 +7,7 @@ use platform_ports::{
     LaunchedAppInfo, SystemStatus, UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
 };
 use session_runtime::{CoreSessionConfig, DEFAULT_VOICE, DEFAULT_VOICE_FX_PRESET, VoiceFxSettings};
-use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClient, VlmClientConfig};
+use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum BridgeError {
@@ -152,12 +152,12 @@ impl AndroidVlmConfig {
             api_key,
             timeout,
         };
-        let _ = VlmClient::new(cfg.clone())?;
+        cfg.validate()?;
         Ok(cfg)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Clone, PartialEq, uniffi::Record)]
 pub struct AndroidSessionConfig {
     pub gemini_api_key: String,
     pub gemini_ws_url: Option<String>,
@@ -174,6 +174,31 @@ pub struct AndroidSessionConfig {
     pub tavily_api_key: Option<String>,
     pub tavily_api_url: Option<String>,
     pub vlm: Option<AndroidVlmConfig>,
+}
+
+impl fmt::Debug for AndroidSessionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AndroidSessionConfig")
+            .field("gemini_api_key", &"[REDACTED]")
+            .field("gemini_ws_url", &self.gemini_ws_url)
+            .field("voice", &self.voice)
+            .field("thinking_level", &self.thinking_level)
+            .field("media_resolution", &self.media_resolution)
+            .field("voice_fx", &self.voice_fx)
+            .field("max_tool_calls_per_turn", &self.max_tool_calls_per_turn)
+            .field("enabled_tools", &self.enabled_tools)
+            .field("enable_session_resumption", &self.enable_session_resumption)
+            .field("initial_screen_active", &self.initial_screen_active)
+            .field("greet_on_connect", &self.greet_on_connect)
+            .field("enable_audio", &self.enable_audio)
+            .field(
+                "tavily_api_key",
+                &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
+            )
+            .field("tavily_api_url", &self.tavily_api_url)
+            .field("vlm", &self.vlm)
+            .finish()
+    }
 }
 
 impl Default for AndroidSessionConfig {
@@ -724,5 +749,25 @@ mod tests {
         assert!(cfg.vlm.is_none());
         let core = cfg.to_core_config().unwrap();
         assert!(core.vlm.is_none());
+    }
+
+    #[test]
+    fn session_config_debug_redacts_api_keys() {
+        let with_keys = AndroidSessionConfig {
+            gemini_api_key: "super-secret-android-gemini-key".to_string(),
+            tavily_api_key: Some("super-secret-android-tavily-key".to_string()),
+            ..AndroidSessionConfig::default()
+        };
+        let dbg = format!("{with_keys:?}");
+        assert!(!dbg.contains("super-secret-android-gemini-key"));
+        assert!(!dbg.contains("super-secret-android-tavily-key"));
+        assert!(dbg.contains("gemini_api_key: \"[REDACTED]\""));
+        assert!(dbg.contains("tavily_api_key: Some(\"[REDACTED]\")"));
+
+        let without_tavily = AndroidSessionConfig {
+            tavily_api_key: None,
+            ..with_keys
+        };
+        assert!(format!("{without_tavily:?}").contains("tavily_api_key: None"));
     }
 }

@@ -19,7 +19,11 @@ use crate::ui::hud::{
 use crate::ui::renderer::NativeRenderer;
 use crate::ui::theme;
 #[cfg(target_os = "windows")]
-use crate::ui::shell::win32::{apply_windows_capture_exclusion, set_windows_no_activate, win_clipboard};
+use crate::ui::shell::win32::{apply_windows_capture_exclusion, set_windows_no_activate};
+#[cfg(target_os = "windows")]
+use platform_ports::ClipboardPort as _;
+#[cfg(target_os = "windows")]
+use platform_windows::WindowsClipboard;
 
 pub const HIDE_FROM_CAPTURE_ENV: &str = "GEHIHI_HIDE_FROM_CAPTURE";
 
@@ -284,7 +288,9 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
                         ) && mods.shift;
                     if is_paste {
                         // Always overwrite fallback clipboard so an empty OS clipboard never pastes stale text.
-                        egui_state.set_clipboard_text(win_clipboard::read_text().unwrap_or_default());
+                        egui_state.set_clipboard_text(
+                            WindowsClipboard.get_text().ok().flatten().unwrap_or_default(),
+                        );
                     }
                 }
             }
@@ -404,8 +410,10 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
 
                 #[cfg(target_os = "windows")]
                 for cmd in &full_output.platform_output.commands {
-                    if let egui::OutputCommand::CopyText(text) = cmd {
-                        win_clipboard::write_text(text);
+                    if let egui::OutputCommand::CopyText(text) = cmd
+                        && let Err(err) = WindowsClipboard.set_text(text)
+                    {
+                        tracing::warn!(error = %err, "Failed to write text to Windows clipboard");
                     }
                 }
 

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 use serde_json::{Value, json};
 
@@ -118,14 +118,10 @@ impl CallSignature {
 fn canonicalize_json(value: &Value) -> Value {
     match value {
         Value::Object(map) => {
-            let sorted: BTreeMap<&str, Value> = map
+            let out: serde_json::Map<String, Value> = map
                 .iter()
-                .map(|(k, v)| (k.as_str(), canonicalize_json(v)))
+                .map(|(k, v)| (k.clone(), canonicalize_json(v)))
                 .collect();
-            let mut out = serde_json::Map::with_capacity(sorted.len());
-            for (k, v) in sorted {
-                out.insert(k.to_string(), v);
-            }
             Value::Object(out)
         }
         Value::Array(items) => Value::Array(items.iter().map(canonicalize_json).collect()),
@@ -317,7 +313,7 @@ impl SessionGuard {
             self.history.pop_front();
         }
         self.history.push_back(CompletedStep {
-            signature: signature.clone(),
+            signature,
             ineffective,
             screen_fingerprint: observation.and_then(|o| o.screen_fingerprint),
         });
@@ -333,10 +329,13 @@ impl SessionGuard {
         }
 
         let repeat_threshold = self.cfg.max_repeat_ineffective_calls.saturating_sub(1).max(1);
-        if ineffective && self.trailing_ineffective_count(&signature) >= repeat_threshold {
+        if ineffective
+            && let Some(last) = self.history.back()
+            && self.trailing_ineffective_count(&last.signature) >= repeat_threshold
+        {
             warnings.push(format!(
                 "Repeating ineffective call '{}' will be blocked next time; change strategy.",
-                signature.tool_name
+                last.signature.tool_name
             ));
         }
 
@@ -424,8 +423,8 @@ pub fn inject_guardrail_warning(response: &mut Value, warning: Value) {
 mod tests {
     use super::*;
 
-    fn allow(guard: &mut SessionGuard, tool: &str, args: Value) -> CallSignature {
-        match guard.before_call(tool, &args) {
+    fn allow(guard: &mut SessionGuard, tool: &str, args: &Value) -> CallSignature {
+        match guard.before_call(tool, args) {
             PreCallDecision::Allow { signature } => signature,
             PreCallDecision::Block(block) => {
                 panic!("expected Allow for '{tool}', got Block({block:?})")
@@ -433,8 +432,8 @@ mod tests {
         }
     }
 
-    fn block(guard: &mut SessionGuard, tool: &str, args: Value) -> GuardBlock {
-        match guard.before_call(tool, &args) {
+    fn block(guard: &mut SessionGuard, tool: &str, args: &Value) -> GuardBlock {
+        match guard.before_call(tool, args) {
             PreCallDecision::Block(block) => block,
             PreCallDecision::Allow { .. } => {
                 panic!("expected Block for '{tool}', got Allow")
@@ -487,12 +486,12 @@ mod tests {
         });
 
         for i in 0..3 {
-            let sig = allow(&mut guard, "step", json!({ "i": i }));
+            let sig = allow(&mut guard, "step", &json!({ "i": i }));
             assert!(guard.after_call(sig, false, None).is_none());
         }
 
         // 4/5 = 80% -> soft warning
-        let sig4 = allow(&mut guard, "step", json!({ "i": 3 }));
+        let sig4 = allow(&mut guard, "step", &json!({ "i": 3 }));
         let warn = guard
             .after_call(sig4, false, None)
             .expect("expected 80% budget warning");
@@ -500,11 +499,11 @@ mod tests {
         assert_eq!(warn["max_tool_calls"], 5);
 
         // 5/5 -> allowed without 80% warning (since tool_calls_used == max)
-        let sig5 = allow(&mut guard, "step", json!({ "i": 4 }));
+        let sig5 = allow(&mut guard, "step", &json!({ "i": 4 }));
         assert!(guard.after_call(sig5, false, None).is_none());
 
         // 6th call -> hard-stopped BudgetExhausted
-        let blk = block(&mut guard, "step", json!({ "i": 5 }));
+        let blk = block(&mut guard, "step", &json!({ "i": 5 }));
         assert_eq!(blk.reason, GuardBlockReason::BudgetExhausted);
         assert!(blk.hard_stop);
         assert!(guard.is_hard_stopped());
@@ -522,7 +521,7 @@ mod tests {
 
         // 5 identical scroll calls that change the screen are all allowed
         for _ in 0..5 {
-            let sig = allow(&mut guard, "scroll_screen", json!({ "dir": "down" }));
+            let sig = allow(&mut guard, "scroll_screen", &json!({ "dir": "down" }));
             let warn = guard.after_call(
                 sig,
                 false,
@@ -541,13 +540,13 @@ mod tests {
             screen_changed: Some(false),
             screen_fingerprint: Some(100),
         });
-        let s1 = allow(&mut guard, "click", json!({ "x": 10, "y": 20 }));
+        let s1 = allow(&mut guard, "click", &json!({ "x": 10, "y": 20 }));
         assert!(guard.after_call(s1, false, obs_unchanged).is_none());
 
-        let s2 = allow(&mut guard, "click", json!({ "y": 20, "x": 10 }));
+        let s2 = allow(&mut guard, "click", &json!({ "y": 20, "x": 10 }));
         assert!(guard.after_call(s2, false, obs_unchanged).is_some());
 
-        let blk = block(&mut guard, "click", json!({ "x": 10, "y": 20 }));
+        let blk = block(&mut guard, "click", &json!({ "x": 10, "y": 20 }));
         assert_eq!(blk.reason, GuardBlockReason::RepeatedIneffectiveCall);
         assert!(!blk.hard_stop);
     }
@@ -560,16 +559,16 @@ mod tests {
             ..Default::default()
         });
 
-        let s1 = allow(&mut guard, "t1", json!({}));
+        let s1 = allow(&mut guard, "t1", &json!({}));
         assert!(guard.after_call(s1, true, None).is_none());
 
-        let s2 = allow(&mut guard, "t2", json!({}));
+        let s2 = allow(&mut guard, "t2", &json!({}));
         assert!(guard.after_call(s2, true, None).is_some());
 
-        let s3 = allow(&mut guard, "t3", json!({}));
+        let s3 = allow(&mut guard, "t3", &json!({}));
         let _ = guard.after_call(s3, true, None);
 
-        let blk = block(&mut guard, "t4", json!({}));
+        let blk = block(&mut guard, "t4", &json!({}));
         assert_eq!(blk.reason, GuardBlockReason::ConsecutiveFailures);
     }
 
@@ -587,18 +586,18 @@ mod tests {
             screen_fingerprint: Some(777),
         });
 
-        let s1 = allow(&mut guard, "click", json!({ "i": 1 }));
+        let s1 = allow(&mut guard, "click", &json!({ "i": 1 }));
         assert!(guard.after_call(s1, false, stagnant).is_none());
 
         // Interleaved non-desktop tool does NOT reset or increment stagnation
-        let w = allow(&mut guard, "web_search", json!({ "q": "rust" }));
+        let w = allow(&mut guard, "web_search", &json!({ "q": "rust" }));
         assert!(guard.after_call(w, false, None).is_none());
 
-        let s2 = allow(&mut guard, "click", json!({ "i": 2 }));
+        let s2 = allow(&mut guard, "click", &json!({ "i": 2 }));
         assert!(guard.after_call(s2, false, stagnant).is_some());
 
         // Small UI checkbox toggle: same coarse fingerprint, but screen_changed == Some(true)
-        let s3 = allow(&mut guard, "click", json!({ "i": 3 }));
+        let s3 = allow(&mut guard, "click", &json!({ "i": 3 }));
         let warn = guard.after_call(
             s3,
             false,
@@ -611,7 +610,7 @@ mod tests {
         assert!(warn.is_none());
 
         // Next call is allowed because stagnation was reset
-        let _ = allow(&mut guard, "click", json!({ "i": 4 }));
+        let _ = allow(&mut guard, "click", &json!({ "i": 4 }));
     }
 
     #[test]
@@ -629,19 +628,19 @@ mod tests {
             screen_fingerprint: Some(555),
         });
 
-        let a1 = allow(&mut guard, "a", json!({}));
+        let a1 = allow(&mut guard, "a", &json!({}));
         let _ = guard.after_call(a1, false, obs);
-        let b1 = allow(&mut guard, "b", json!({}));
+        let b1 = allow(&mut guard, "b", &json!({}));
         let _ = guard.after_call(b1, false, obs);
-        let a2 = allow(&mut guard, "a", json!({}));
+        let a2 = allow(&mut guard, "a", &json!({}));
         let _ = guard.after_call(a2, false, obs);
 
-        let blk1 = block(&mut guard, "b", json!({}));
+        let blk1 = block(&mut guard, "b", &json!({}));
         assert_eq!(blk1.reason, GuardBlockReason::CycleDetected);
         assert!(!blk1.hard_stop);
         assert!(!guard.is_hard_stopped());
 
-        let blk2 = block(&mut guard, "b", json!({}));
+        let blk2 = block(&mut guard, "b", &json!({}));
         assert_eq!(blk2.reason, GuardBlockReason::CycleDetected);
         assert!(blk2.hard_stop);
         assert!(guard.is_hard_stopped());
@@ -654,7 +653,7 @@ mod tests {
             ..Default::default()
         });
 
-        let sig = allow(&mut guard, "work", json!({}));
+        let sig = allow(&mut guard, "work", &json!({}));
         assert!(guard.after_call(sig, false, None).is_none());
 
         // Active tool prevents reset
@@ -666,22 +665,22 @@ mod tests {
         assert_eq!(guard.tool_calls_used(), 0);
 
         // Exhaust budget -> hard stop
-        let sig2 = allow(&mut guard, "work", json!({}));
+        let sig2 = allow(&mut guard, "work", &json!({}));
         let _ = guard.after_call(sig2, false, None);
-        let blk = block(&mut guard, "work", json!({}));
+        let blk = block(&mut guard, "work", &json!({}));
         assert!(blk.hard_stop);
 
         // TurnComplete does NOT unlock hard stop
         guard.on_turn_complete(0);
         assert!(guard.is_hard_stopped());
-        let blk_still = block(&mut guard, "work", json!({}));
+        let blk_still = block(&mut guard, "work", &json!({}));
         assert!(blk_still.hard_stop);
 
         // User input DOES unlock hard stop
         guard.on_user_input();
         assert!(!guard.is_hard_stopped());
         assert_eq!(guard.tool_calls_used(), 0);
-        let _ = allow(&mut guard, "work", json!({}));
+        let _ = allow(&mut guard, "work", &json!({}));
     }
 
     #[test]

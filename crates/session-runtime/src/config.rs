@@ -1,3 +1,5 @@
+use std::fmt;
+
 use agent_tools::{CommonToolEnableConfig, CommonToolsConfig};
 use anyhow::{Result, bail};
 use gemini_live::client::{DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_WS_URL, GeminiSessionConfig};
@@ -103,7 +105,7 @@ impl VoiceFxSettings {
 }
 
 /// Canonical OS-agnostic session configuration shared by Desktop and Android.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CoreSessionConfig {
     pub gemini_api_key: String,
     pub gemini_ws_url: Option<String>,
@@ -121,6 +123,35 @@ pub struct CoreSessionConfig {
     pub tavily_api_url: Option<String>,
     pub vlm: Option<VlmClientConfig>,
     pub include_desktop_paste_hints: bool,
+}
+
+impl fmt::Debug for CoreSessionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CoreSessionConfig")
+            .field("gemini_api_key", &"[REDACTED]")
+            .field("gemini_ws_url", &self.gemini_ws_url)
+            .field("voice", &self.voice)
+            .field("thinking_level", &self.thinking_level)
+            .field("media_resolution", &self.media_resolution)
+            .field("voice_fx", &self.voice_fx)
+            .field("max_tool_calls_per_turn", &self.max_tool_calls_per_turn)
+            .field("enabled_tools", &self.enabled_tools)
+            .field("enable_session_resumption", &self.enable_session_resumption)
+            .field("initial_screen_active", &self.initial_screen_active)
+            .field("greet_on_connect", &self.greet_on_connect)
+            .field("enable_audio", &self.enable_audio)
+            .field(
+                "tavily_api_key",
+                &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
+            )
+            .field("tavily_api_url", &self.tavily_api_url)
+            .field("vlm", &self.vlm)
+            .field(
+                "include_desktop_paste_hints",
+                &self.include_desktop_paste_hints,
+            )
+            .finish()
+    }
 }
 
 impl Default for CoreSessionConfig {
@@ -335,5 +366,25 @@ mod tests {
         };
         let errs = cfg.validate();
         assert_eq!(errs.len(), 2);
+    }
+
+    #[test]
+    fn debug_redacts_api_keys() {
+        let with_keys = CoreSessionConfig {
+            gemini_api_key: "super-secret-core-gemini-key".to_string(),
+            tavily_api_key: Some("super-secret-core-tavily-key".to_string()),
+            ..CoreSessionConfig::default()
+        };
+        let dbg = format!("{with_keys:?}");
+        assert!(!dbg.contains("super-secret-core-gemini-key"));
+        assert!(!dbg.contains("super-secret-core-tavily-key"));
+        assert!(dbg.contains("gemini_api_key: \"[REDACTED]\""));
+        assert!(dbg.contains("tavily_api_key: Some(\"[REDACTED]\")"));
+
+        let without_tavily = CoreSessionConfig {
+            tavily_api_key: None,
+            ..with_keys
+        };
+        assert!(format!("{without_tavily:?}").contains("tavily_api_key: None"));
     }
 }

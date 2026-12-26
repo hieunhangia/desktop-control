@@ -12,6 +12,7 @@ pub mod visual_diff;
 pub mod wait;
 pub mod web_search;
 
+use std::fmt;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -67,13 +68,31 @@ pub struct CommonToolPorts {
     pub system_control: Option<Arc<dyn SystemControlPort>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CommonToolsConfig {
     pub tavily_api_key: Option<String>,
     pub tavily_api_url: String,
     pub vlm: Option<vlm_client::VlmClientConfig>,
     pub enabled_tools: CommonToolEnableConfig,
     pub include_desktop_paste_hints: bool,
+}
+
+impl fmt::Debug for CommonToolsConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommonToolsConfig")
+            .field(
+                "tavily_api_key",
+                &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
+            )
+            .field("tavily_api_url", &self.tavily_api_url)
+            .field("vlm", &self.vlm)
+            .field("enabled_tools", &self.enabled_tools)
+            .field(
+                "include_desktop_paste_hints",
+                &self.include_desktop_paste_hints,
+            )
+            .finish()
+    }
 }
 
 impl Default for CommonToolsConfig {
@@ -91,7 +110,7 @@ impl Default for CommonToolsConfig {
 /// Register all enabled cross-platform common agent tools into `registry`.
 pub fn register_common_tools(
     registry: &mut ToolRegistry,
-    input_lock: Arc<tokio::sync::Mutex<()>>,
+    input_lock: &Arc<tokio::sync::Mutex<()>>,
     config: &CommonToolsConfig,
     ports: &CommonToolPorts,
 ) -> Result<()> {
@@ -101,7 +120,7 @@ pub fn register_common_tools(
     let vlm_grounder: Option<Arc<dyn ScreenGrounder>> = if needs_vlm_grounder {
         match &config.vlm {
             Some(vlm_cfg) => {
-                let client = vlm_client::VlmClient::new(vlm_cfg.clone())?;
+                let client = vlm_client::VlmClient::new(vlm_cfg)?;
                 Some(Arc::new(VlmScreenGrounder::new(client)))
             }
             None => None,
@@ -133,7 +152,7 @@ pub fn register_common_tools(
         let Some(typer) = ports.typer.clone() else {
             bail!("type_text tool requires a TextTyper port");
         };
-        let mut tool = TypeTextTool::with_exec_lock(typer, Arc::clone(&input_lock))
+        let mut tool = TypeTextTool::with_exec_lock(typer, Arc::clone(input_lock))
             .with_paste_shortcut_hints(config.include_desktop_paste_hints);
         if let Some(snapshot) = ports.snapshot.clone() {
             tool = tool.with_snapshot(snapshot);
@@ -147,7 +166,7 @@ pub fn register_common_tools(
         };
         registry.register(ClipboardTool::with_exec_lock(
             clipboard,
-            Arc::clone(&input_lock),
+            Arc::clone(input_lock),
         ))?;
     }
 
@@ -162,7 +181,7 @@ pub fn register_common_tools(
             Arc::clone(grounder),
             snapshot,
             pointer,
-            Arc::clone(&input_lock),
+            Arc::clone(input_lock),
         ))?;
     }
 
@@ -177,7 +196,7 @@ pub fn register_common_tools(
             vlm_grounder.clone(),
             snapshot,
             pointer,
-            Arc::clone(&input_lock),
+            Arc::clone(input_lock),
         ))?;
     }
 
@@ -192,7 +211,7 @@ pub fn register_common_tools(
             Arc::clone(grounder),
             snapshot,
             pointer,
-            Arc::clone(&input_lock),
+            Arc::clone(input_lock),
         ))?;
     }
 
@@ -204,7 +223,7 @@ pub fn register_common_tools(
     }
 
     if config.enabled_tools.wait {
-        registry.register(WaitTool::new().with_exec_lock(Arc::clone(&input_lock)))?;
+        registry.register(WaitTool::new().with_exec_lock(Arc::clone(input_lock)))?;
     }
 
     Ok(())
@@ -415,7 +434,7 @@ mod tests {
         let mut without_search = ToolRegistry::new();
         register_common_tools(
             &mut without_search,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig::default(),
             &all_stub_ports(),
         )
@@ -434,7 +453,7 @@ mod tests {
         let mut with_search = ToolRegistry::new();
         register_common_tools(
             &mut with_search,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 tavily_api_key: Some("tvly-123".to_string()),
                 ..Default::default()
@@ -460,7 +479,7 @@ mod tests {
         let mut empty = ToolRegistry::new();
         register_common_tools(
             &mut empty,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 tavily_api_key: Some("tvly-123".to_string()),
                 enabled_tools: all_disabled(),
@@ -474,7 +493,7 @@ mod tests {
         let mut type_only = ToolRegistry::new();
         register_common_tools(
             &mut type_only,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 enabled_tools: CommonToolEnableConfig {
                     type_text: true,
@@ -498,7 +517,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         register_common_tools(
             &mut reg,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 vlm: None,
                 enabled_tools: CommonToolEnableConfig {
@@ -526,7 +545,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         register_common_tools(
             &mut reg,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 vlm: Some(vlm_cfg),
                 ..Default::default()
@@ -560,7 +579,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 vlm: Some(invalid_vlm.clone()),
                 ..Default::default()
@@ -573,7 +592,7 @@ mod tests {
         let mut disabled_reg = ToolRegistry::new();
         register_common_tools(
             &mut disabled_reg,
-            Arc::new(tokio::sync::Mutex::new(())),
+            &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 vlm: Some(invalid_vlm),
                 enabled_tools: all_disabled(),
@@ -594,7 +613,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 enabled_tools: CommonToolEnableConfig {
                     type_text: true,
@@ -611,7 +630,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 enabled_tools: CommonToolEnableConfig {
                     clipboard: true,
@@ -628,7 +647,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 enabled_tools: CommonToolEnableConfig {
                     system_control: true,
@@ -648,7 +667,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 vlm: Some(vlm_cfg.clone()),
                 enabled_tools: CommonToolEnableConfig {
@@ -672,7 +691,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 vlm: Some(vlm_cfg.clone()),
                 enabled_tools: CommonToolEnableConfig {
@@ -696,7 +715,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 enabled_tools: CommonToolEnableConfig {
                     scroll_screen: true,
@@ -719,7 +738,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 enabled_tools: CommonToolEnableConfig {
                     scroll_screen: true,
@@ -742,7 +761,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 vlm: Some(vlm_cfg.clone()),
                 enabled_tools: CommonToolEnableConfig {
@@ -766,7 +785,7 @@ mod tests {
         let mut reg = ToolRegistry::new();
         let err = register_common_tools(
             &mut reg,
-            Arc::clone(&lock),
+            &lock,
             &CommonToolsConfig {
                 vlm: Some(vlm_cfg),
                 enabled_tools: CommonToolEnableConfig {
@@ -810,5 +829,22 @@ mod tests {
         assert!(with_prompt.contains("only when it helps fulfill the user's request"));
         assert!(with_prompt.contains("without asking for confirmation again"));
         assert!(with_prompt.contains("never include newlines/Enter"));
+    }
+
+    #[test]
+    fn common_tools_config_debug_redacts_tavily_api_key() {
+        let with_key = CommonToolsConfig {
+            tavily_api_key: Some("super-secret-tools-tavily-key".to_string()),
+            ..CommonToolsConfig::default()
+        };
+        let dbg = format!("{with_key:?}");
+        assert!(!dbg.contains("super-secret-tools-tavily-key"));
+        assert!(dbg.contains("tavily_api_key: Some(\"[REDACTED]\")"));
+
+        let without_key = CommonToolsConfig {
+            tavily_api_key: None,
+            ..with_key
+        };
+        assert!(format!("{without_key:?}").contains("tavily_api_key: None"));
     }
 }

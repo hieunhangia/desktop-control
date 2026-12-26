@@ -2552,11 +2552,11 @@ mod tests {
         }
     }
 
-    fn build_glb_from_json_and_bin(json_doc: serde_json::Value, mut bin: Vec<u8>) -> Vec<u8> {
+    fn build_glb_from_json_and_bin(json_doc: &serde_json::Value, mut bin: Vec<u8>) -> Vec<u8> {
         while !bin.len().is_multiple_of(4) {
             bin.push(0);
         }
-        let mut json_bytes = serde_json::to_vec(&json_doc).unwrap();
+        let mut json_bytes = serde_json::to_vec(json_doc).unwrap();
         while !json_bytes.len().is_multiple_of(4) {
             json_bytes.push(b' ');
         }
@@ -2683,7 +2683,7 @@ mod tests {
             }]
         });
 
-        let glb = build_glb_from_json_and_bin(json_doc, bin);
+        let glb = build_glb_from_json_and_bin(&json_doc, bin);
         let model = load_vrm_from_bytes(&glb).expect("sparse morph VRM should load");
 
         assert_eq!(model.gpu_mesh.morph_spans.len(), 1);
@@ -2824,7 +2824,7 @@ mod tests {
             ]
         });
 
-        let glb = build_glb_from_json_and_bin(json_doc, bin);
+        let glb = build_glb_from_json_and_bin(&json_doc, bin);
         let model = load_vrm_from_bytes(&glb).expect("multi-span VRM should load");
         assert_eq!(model.gpu_mesh.morph_spans.len(), 2);
 

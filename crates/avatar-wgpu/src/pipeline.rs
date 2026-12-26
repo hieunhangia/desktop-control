@@ -17,6 +17,7 @@ const MTOON_WGSL: &str = include_str!("shaders/mtoon.wgsl");
 const BLIT_WGSL: &str = include_str!("shaders/blit.wgsl");
 
 /// Avatar state passed to [`AvatarRenderPipeline::prepare`] for the current frame.
+#[derive(Clone, Copy)]
 pub struct AvatarRenderInput<'a> {
     pub model: &'a AvatarModel,
     pub snapshot: &'a FrameSnapshot,

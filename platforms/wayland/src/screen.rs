@@ -253,7 +253,7 @@ async fn run_wayland_session(
                 frame_tx,
                 pw_quit_rx,
                 pw_event_tx.clone(),
-                Rc::clone(&ready_tx),
+                &ready_tx,
             ) {
                 if let Some(tx) = ready_tx.borrow_mut().take() {
                     let _ = tx.send(Err(err));
@@ -542,7 +542,7 @@ fn run_pipewire_loop(
     frame_tx: std_mpsc::SyncSender<RawFrame>,
     quit_rx: pw::channel::Receiver<()>,
     event_tx: mpsc::Sender<ScreenEvent>,
-    ready_tx: Rc<RefCell<Option<oneshot::Sender<Result<()>>>>>,
+    ready_tx: &Rc<RefCell<Option<oneshot::Sender<Result<()>>>>>,
 ) -> Result<()> {
     pw::init();
 
@@ -593,8 +593,8 @@ fn run_pipewire_loop(
     let state_mainloop_weak = mainloop.downgrade();
     let state_running = Arc::clone(&running);
     let state_event_tx = event_tx;
-    let state_ready_tx = Rc::clone(&ready_tx);
-    let param_ready_tx = Rc::clone(&ready_tx);
+    let state_ready_tx = Rc::clone(ready_tx);
+    let param_ready_tx = Rc::clone(ready_tx);
 
     let _listener = stream
         .add_local_listener_with_user_data(user_data)

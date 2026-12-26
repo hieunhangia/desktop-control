@@ -51,10 +51,10 @@ impl PipeWireSnapshotReceiver {
                 if let Err(err) = run_snapshot_pw_loop(
                     fd,
                     node_id,
-                    thread_running,
-                    thread_immediate,
+                    &thread_running,
+                    &thread_immediate,
                     quit_rx,
-                    Arc::clone(&thread_state),
+                    &thread_state,
                 ) {
                     let (lock, cvar) = &*thread_state;
                     if let Ok(mut guard) = lock.lock() {
@@ -151,10 +151,10 @@ impl Drop for PipeWireSnapshotReceiver {
 fn run_snapshot_pw_loop(
     fd: OwnedFd,
     node_id: u32,
-    running: Arc<AtomicBool>,
-    immediate_flag: Arc<AtomicBool>,
+    running: &Arc<AtomicBool>,
+    immediate_flag: &Arc<AtomicBool>,
     quit_rx: pw::channel::Receiver<()>,
-    state: Arc<(Mutex<SnapshotState>, Condvar)>,
+    state: &Arc<(Mutex<SnapshotState>, Condvar)>,
 ) -> Result<()> {
     pw::init();
 
@@ -195,12 +195,12 @@ fn run_snapshot_pw_loop(
     };
 
     let state_changed_weak = mainloop.downgrade();
-    let state_changed_running = Arc::clone(&running);
-    let state_changed_store = Arc::clone(&state);
+    let state_changed_running = Arc::clone(running);
+    let state_changed_store = Arc::clone(state);
 
-    let proc_running = Arc::clone(&running);
-    let proc_immediate = Arc::clone(&immediate_flag);
-    let proc_state = Arc::clone(&state);
+    let proc_running = Arc::clone(running);
+    let proc_immediate = Arc::clone(immediate_flag);
+    let proc_state = Arc::clone(state);
 
     let _listener = stream
         .add_local_listener_with_user_data(user_data)
@@ -209,7 +209,7 @@ fn run_snapshot_pw_loop(
                 if state_changed_running.load(Ordering::Acquire) {
                     let (lock, cvar) = &*state_changed_store;
                     if let Ok(mut guard) = lock.lock() {
-                        guard.error = Some(msg.to_string());
+                        guard.error = Some(msg);
                     }
                     cvar.notify_all();
                     state_changed_running.store(false, Ordering::Release);

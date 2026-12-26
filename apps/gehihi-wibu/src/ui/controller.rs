@@ -745,6 +745,7 @@ async fn start_runtime(
         VoiceAudioEngine::start(
             AudioEngineConfig {
                 voice_fx,
+                emit_playback_reference: true,
                 ..Default::default()
             },
             capture_tx,
@@ -944,6 +945,7 @@ async fn start_runtime(
         gemini: gemini_live::client::GeminiSessionConfig::from(app_cfg),
         audio: AudioEngineConfig {
             voice_fx: runtime_cfg.voice_fx_config.clone(),
+            emit_playback_reference: true,
             ..Default::default()
         },
         enable_audio: true,

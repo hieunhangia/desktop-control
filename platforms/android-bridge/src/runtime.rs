@@ -58,8 +58,10 @@ impl AndroidRuntime {
         Self::from_arc(Arc::from(host)).map_err(Into::into)
     }
 
+    // UniFFI requires owned record parameters on exported methods.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn start_session(&self, config: AndroidSessionConfig) -> Result<(), BridgeError> {
-        self.start_session_inner(config).map_err(Into::into)
+        self.start_session_inner(&config).map_err(Into::into)
     }
 
     pub fn stop_session(&self) {
@@ -114,8 +116,7 @@ impl AndroidRuntime {
 
     pub fn set_screen_active(&self, active: bool) -> Result<(), BridgeError> {
         let handle = self.active_handle().map_err(BridgeError::from)?;
-        self.rt
-            .block_on(handle.send_screen_state(active))
+        self.block_on_safe(handle.send_screen_state(active))?
             .map_err(BridgeError::from)?;
         let ui = {
             let guard = self
@@ -134,6 +135,8 @@ impl AndroidRuntime {
         Ok(())
     }
 
+    // UniFFI requires owned `String` parameters on exported methods.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn send_video_frame(&self, mime_type: String, data: Vec<u8>) -> Result<bool, BridgeError> {
         let bytes = Bytes::from(data);
         let normalized = validate_video_frame_bytes(&mime_type, &bytes)
@@ -144,13 +147,12 @@ impl AndroidRuntime {
 
     pub fn send_text(&self, text: String) -> Result<(), BridgeError> {
         let handle = self.active_handle().map_err(BridgeError::from)?;
-        self.rt.block_on(handle.send_text(text)).map_err(Into::into)
+        self.block_on_safe(handle.send_text(text))?.map_err(Into::into)
     }
 
     pub fn cancel_active_tools(&self) -> Result<(), BridgeError> {
         let handle = self.active_handle().map_err(BridgeError::from)?;
-        self.rt
-            .block_on(handle.cancel_active_tools())
+        self.block_on_safe(handle.cancel_active_tools())?
             .map_err(Into::into)
     }
 }
@@ -184,7 +186,7 @@ fn build_android_tool_registry(
     non_pointer_cfg.enabled_tools.drag_screen = false;
     register_common_tools(
         &mut registry,
-        Arc::clone(&input_lock),
+        &input_lock,
         &non_pointer_cfg,
         &android_ports.common,
     )?;
@@ -214,7 +216,7 @@ fn build_android_tool_registry(
         if config.enabled_tools.click_screen || config.enabled_tools.drag_screen {
             match &tools_cfg.vlm {
                 Some(vlm_cfg) => {
-                    let client = VlmClient::new(vlm_cfg.clone())
+                    let client = VlmClient::new(vlm_cfg)
                         .context("failed to initialize VLM API client")?;
                     Some(Arc::new(VlmScreenGrounder::new(client)) as Arc<dyn ScreenGrounder>)
                 }
@@ -299,7 +301,7 @@ impl AndroidRuntime {
         }))
     }
 
-    fn start_session_inner(&self, config: AndroidSessionConfig) -> Result<()> {
+    fn start_session_inner(&self, config: &AndroidSessionConfig) -> Result<()> {
         let core_cfg = config.to_core_config()?;
         let gemini_cfg = core_cfg.to_gemini_config()?;
         let tools_cfg = core_cfg.to_common_tools_config()?;
@@ -316,7 +318,7 @@ impl AndroidRuntime {
 
         let android_ports = build_platform_ports(Arc::clone(&self.host));
         let tools = Arc::new(build_android_tool_registry(
-            &config,
+            config,
             &tools_cfg,
             &android_ports,
         )?);
@@ -403,6 +405,15 @@ impl AndroidRuntime {
         });
 
         Ok(())
+    }
+
+    fn block_on_safe<F: std::future::Future>(&self, fut: F) -> Result<F::Output, BridgeError> {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            return Err(BridgeError::new(
+                "cannot call blocking bridge method from inside Tokio runtime",
+            ));
+        }
+        Ok(self.rt.block_on(fut))
     }
 
     fn active_handle(&self) -> Result<live_session::SessionHandle> {
@@ -567,9 +578,25 @@ mod tests {
         assert!(saw_android_prompt.load(Ordering::SeqCst));
         assert!(rt.set_mic_muted(true).is_err());
 
+        // Calling blocking bridge methods directly inside a Tokio runtime must return Err instead of panicking.
+        let inner_err = rt.set_screen_active(false).unwrap_err();
+        assert!(inner_err.to_string().contains("inside Tokio runtime"));
+        assert!(
+            rt.send_text("hi".to_string())
+                .unwrap_err()
+                .to_string()
+                .contains("inside Tokio runtime")
+        );
+        assert!(
+            rt.cancel_active_tools()
+                .unwrap_err()
+                .to_string()
+                .contains("inside Tokio runtime")
+        );
+
         let rt_for_screen = Arc::clone(&rt);
-        tokio::task::spawn_blocking(move || rt_for_screen.set_screen_active(false))
-            .await
+        std::thread::spawn(move || rt_for_screen.set_screen_active(false))
+            .join()
             .unwrap()
             .unwrap();
         let events_after_screen_off = host.events();

@@ -3,14 +3,13 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use image::codecs::jpeg::JpegEncoder;
-use image::imageops::{FilterType, resize};
 use image::{Rgb, RgbImage};
 
 pub const MAX_VIDEO_FRAME_BYTES: usize = 1024 * 1024;
 
 pub const DEFAULT_MAX_DIMENSION: u32 = 768;
 pub const DEFAULT_JPEG_QUALITY: u8 = 78;
-pub const FALLBACK_JPEG_QUALITY: u8 = 55;
+const FALLBACK_JPEG_QUALITY: u8 = 55;
 pub const DEFAULT_CAPTURE_INTERVAL: Duration = Duration::from_millis(1000);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,8 +60,7 @@ pub fn compute_scaled_dimensions(width: u32, height: u32, max_dim: u32) -> (u32,
     }
 }
 
-/// Converts a 4-byte-per-pixel strided `RawFrame` into packed 3-byte RGB.
-pub fn convert_to_rgb_buffer(frame: &RawFrame) -> Result<Vec<u8>> {
+fn validate_raw_frame(frame: &RawFrame) -> Result<()> {
     if frame.width == 0 || frame.height == 0 {
         bail!("frame dimensions must be non-zero");
     }
@@ -95,6 +93,16 @@ pub fn convert_to_rgb_buffer(frame: &RawFrame) -> Result<Vec<u8>> {
         );
     }
 
+    Ok(())
+}
+
+/// Converts a 4-byte-per-pixel strided `RawFrame` into packed 3-byte RGB.
+fn convert_to_rgb_buffer(frame: &RawFrame) -> Result<Vec<u8>> {
+    validate_raw_frame(frame)?;
+
+    let width = frame.width as usize;
+    let height = frame.height as usize;
+    let row_bytes = width * 4;
     let rgb_len = width
         .checked_mul(height)
         .and_then(|pixels| pixels.checked_mul(3))
@@ -122,6 +130,71 @@ pub fn convert_to_rgb_buffer(frame: &RawFrame) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Box-averages a strided 4-bpp `RawFrame` directly into a `tw x th` `RgbImage`
+/// without allocating a full-resolution intermediate RGB buffer.
+fn downsample_strided_to_rgb_image(frame: &RawFrame, tw: u32, th: u32) -> Result<RgbImage> {
+    validate_raw_frame(frame)?;
+
+    let src_w = frame.width as usize;
+    let src_h = frame.height as usize;
+    let dst_w = tw as usize;
+    let dst_h = th as usize;
+    let out_len = dst_w
+        .checked_mul(dst_h)
+        .and_then(|pixels| pixels.checked_mul(3))
+        .context("RGB output buffer size overflow")?;
+    let mut out = Vec::with_capacity(out_len);
+
+    let swap_rb = matches!(frame.format, PixelFormat::Bgra | PixelFormat::Bgrx);
+    let mut x_ranges = Vec::with_capacity(dst_w);
+    for dx in 0..dst_w {
+        let x0 = ((dx as u64 * src_w as u64) / dst_w as u64) as usize;
+        let x1 = (((dx as u64 + 1) * src_w as u64) / dst_w as u64)
+            .max(x0 as u64 + 1)
+            .min(src_w as u64) as usize;
+        x_ranges.push((x0, x1));
+    }
+
+    for dy in 0..dst_h {
+        let y0 = ((dy as u64 * src_h as u64) / dst_h as u64) as usize;
+        let y1 = (((dy as u64 + 1) * src_h as u64) / dst_h as u64)
+            .max(y0 as u64 + 1)
+            .min(src_h as u64) as usize;
+        let y_count = (y1 - y0) as u64;
+
+        for &(x0, x1) in &x_ranges {
+            let mut sum_r = 0u64;
+            let mut sum_g = 0u64;
+            let mut sum_b = 0u64;
+
+            for sy in y0..y1 {
+                let row_start = sy * frame.stride;
+                let row = &frame.data[row_start + x0 * 4..row_start + x1 * 4];
+                let (chunks, _) = row.as_chunks::<4>();
+                for px in chunks {
+                    if swap_rb {
+                        sum_r += u64::from(px[2]);
+                        sum_g += u64::from(px[1]);
+                        sum_b += u64::from(px[0]);
+                    } else {
+                        sum_r += u64::from(px[0]);
+                        sum_g += u64::from(px[1]);
+                        sum_b += u64::from(px[2]);
+                    }
+                }
+            }
+
+            let count = y_count * (x1 - x0) as u64;
+            let half = count / 2;
+            out.push(((sum_r + half) / count) as u8);
+            out.push(((sum_g + half) / count) as u8);
+            out.push(((sum_b + half) / count) as u8);
+        }
+    }
+
+    RgbImage::from_raw(tw, th, out).context("failed to construct downsampled RgbImage")
+}
+
 fn encode_rgb_image_jpeg(img: &RgbImage, quality: u8) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     let mut encoder = JpegEncoder::new_with_quality(&mut buf, quality.clamp(10, 95));
@@ -138,21 +211,17 @@ pub fn encode_frame_jpeg(frame: &RawFrame, max_dim: u32, quality: u8) -> Result<
         bail!("cannot encode frame with zero target dimensions");
     }
 
-    let rgb = convert_to_rgb_buffer(frame)?;
-    let img = RgbImage::from_raw(frame.width, frame.height, rgb)
-        .context("failed to construct RgbImage from converted buffer")?;
-
-    let resized_storage;
     let target_img = if (tw, th) != (frame.width, frame.height) {
-        resized_storage = resize(&img, tw, th, FilterType::Triangle);
-        &resized_storage
+        downsample_strided_to_rgb_image(frame, tw, th)?
     } else {
-        &img
+        let rgb = convert_to_rgb_buffer(frame)?;
+        RgbImage::from_raw(frame.width, frame.height, rgb)
+            .context("failed to construct RgbImage from converted buffer")?
     };
 
-    let mut buf = encode_rgb_image_jpeg(target_img, quality)?;
+    let mut buf = encode_rgb_image_jpeg(&target_img, quality)?;
     if buf.len() > MAX_VIDEO_FRAME_BYTES {
-        buf = encode_rgb_image_jpeg(target_img, FALLBACK_JPEG_QUALITY)?;
+        buf = encode_rgb_image_jpeg(&target_img, FALLBACK_JPEG_QUALITY)?;
         if buf.len() > MAX_VIDEO_FRAME_BYTES {
             bail!(
                 "encoded JPEG ({} bytes) exceeds MAX_VIDEO_FRAME_BYTES ({} bytes) even at fallback quality",
@@ -417,5 +486,63 @@ mod tests {
             data: vec![0; 10],
         };
         draw_cursor_marker(&mut truncated, 8, 8);
+    }
+
+    #[test]
+    fn downsample_strided_handles_padded_stride_formats_and_two_tone_accuracy() {
+        // 4x2 padded stride (row width 16, stride 24): left half red, right half blue.
+        let stride = 24;
+        let mut rgba_data = vec![0xEE; stride * 2];
+        let mut bgrx_data = vec![0xEE; stride * 2];
+        for y in 0..2 {
+            let row = y * stride;
+            for x in 0..4 {
+                let off = row + x * 4;
+                let (r, g, b) = if x < 2 { (200, 20, 40) } else { (10, 60, 220) };
+                rgba_data[off..off + 4].copy_from_slice(&[r, g, b, 255]);
+                bgrx_data[off..off + 4].copy_from_slice(&[b, g, r, 0]);
+            }
+        }
+
+        let rgba_frame = RawFrame {
+            width: 4,
+            height: 2,
+            stride,
+            format: PixelFormat::Rgba,
+            data: rgba_data,
+        };
+        let bgrx_frame = RawFrame {
+            width: 4,
+            height: 2,
+            stride,
+            format: PixelFormat::Bgrx,
+            data: bgrx_data,
+        };
+
+        for frame in [&rgba_frame, &bgrx_frame] {
+            let img = downsample_strided_to_rgb_image(frame, 2, 1).unwrap();
+            assert_eq!(img.dimensions(), (2, 1));
+            assert_eq!(img.get_pixel(0, 0).0, [200, 20, 40]);
+            assert_eq!(img.get_pixel(1, 0).0, [10, 60, 220]);
+
+            let encoded = encode_frame_jpeg(frame, 2, DEFAULT_JPEG_QUALITY).unwrap();
+            assert_eq!((encoded.width, encoded.height), (2, 1));
+            assert!(encoded.data.starts_with(&[0xFF, 0xD8]));
+        }
+
+        // Solid BGRA with odd non-divisible aspect ratio 3x3 -> 2x2 and 10000x1 -> 768x1.
+        let bgra_3x3 = make_solid_frame(3, 3, PixelFormat::Bgra, [30, 120, 210, 255]);
+        let img_3x3 = downsample_strided_to_rgb_image(&bgra_3x3, 2, 2).unwrap();
+        assert_eq!(img_3x3.dimensions(), (2, 2));
+        for px in img_3x3.pixels() {
+            assert_eq!(px.0, [210, 120, 30]);
+        }
+
+        let strip = make_solid_frame(10_000, 1, PixelFormat::Rgba, [50, 100, 150, 255]);
+        let (sw, sh) = compute_scaled_dimensions(strip.width, strip.height, DEFAULT_MAX_DIMENSION);
+        assert_eq!((sw, sh), (768, 1));
+        let img_strip = downsample_strided_to_rgb_image(&strip, sw, sh).unwrap();
+        assert_eq!(img_strip.get_pixel(0, 0).0, [50, 100, 150]);
+        assert_eq!(img_strip.get_pixel(767, 0).0, [50, 100, 150]);
     }
 }

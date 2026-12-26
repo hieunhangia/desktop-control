@@ -1,5 +1,6 @@
 pub mod models;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::time::Duration;
 
@@ -23,6 +24,17 @@ pub struct VlmClientConfig {
     pub model: Option<String>,
     pub api_key: Option<String>,
     pub timeout: Duration,
+}
+
+impl VlmClientConfig {
+    /// Validate the VLM endpoint URL and request timeout without constructing an HTTP client.
+    pub fn validate(&self) -> Result<()> {
+        validate_base_url(&self.base_url)?;
+        if self.timeout.is_zero() {
+            bail!("VLM request timeout must be greater than zero");
+        }
+        Ok(())
+    }
 }
 
 impl fmt::Debug for VlmClientConfig {
@@ -79,8 +91,9 @@ impl fmt::Debug for VlmClient {
 }
 
 impl VlmClient {
-    pub fn new(config: VlmClientConfig) -> Result<Self> {
-        let base_url = validate_base_url(&config.base_url)?;
+    pub fn new(config: &VlmClientConfig) -> Result<Self> {
+        config.validate()?;
+        let base_url = config.base_url.trim().trim_end_matches('/').to_string();
 
         let model = config
             .model
@@ -96,10 +109,6 @@ impl VlmClient {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-
-        if config.timeout.is_zero() {
-            bail!("VLM request timeout must be greater than zero");
-        }
 
         let http = reqwest::Client::builder()
             .timeout(config.timeout)
@@ -119,8 +128,15 @@ impl VlmClient {
         validate_request(req)?;
 
         let mime_type = req.mime_type.trim();
-        let encoded_image = BASE64_STANDARD.encode(req.image_bytes);
-        let data_url = format!("data:{mime_type};base64,{encoded_image}");
+        let encoded_len = base64::encoded_len(req.image_bytes.len(), true)
+            .context("grounding image payload too large to base64-encode")?;
+        let mut data_url = String::with_capacity(
+            "data:".len() + mime_type.len() + ";base64,".len() + encoded_len,
+        );
+        data_url.push_str("data:");
+        data_url.push_str(mime_type);
+        data_url.push_str(";base64,");
+        BASE64_STANDARD.encode_string(req.image_bytes, &mut data_url);
         let body = self
             .adapter
             .build_request_body(&self.model, req, &data_url);
@@ -204,7 +220,7 @@ fn validate_request(req: &GroundingRequest<'_>) -> Result<()> {
     Ok(())
 }
 
-fn extract_openai_text(value: &Value) -> Result<String> {
+fn extract_openai_text(value: &Value) -> Result<Cow<'_, str>> {
     let content = value
         .get("choices")
         .and_then(Value::as_array)
@@ -213,8 +229,8 @@ fn extract_openai_text(value: &Value) -> Result<String> {
         .and_then(|m| m.get("content"))
         .context("VLM response missing choices[0].message.content")?;
 
-    let text = match content {
-        Value::String(s) => s.clone(),
+    let text: Cow<'_, str> = match content {
+        Value::String(s) => Cow::Borrowed(s.as_str()),
         Value::Array(parts) => {
             let mut out = String::new();
             for part in parts {
@@ -224,7 +240,7 @@ fn extract_openai_text(value: &Value) -> Result<String> {
                     out.push_str(segment);
                 }
             }
-            out
+            Cow::Owned(out)
         }
         _ => bail!("VLM message content must be a string or array of parts"),
     };
@@ -371,39 +387,54 @@ mod tests {
         assert!(!cfg_dbg.contains("super-secret-vlm-key"));
         assert!(cfg_dbg.contains("[REDACTED]"));
 
-        let client = VlmClient::new(cfg).unwrap();
+        cfg.validate().unwrap();
+        let client = VlmClient::new(&cfg).unwrap();
         let client_dbg = format!("{client:?}");
         assert!(!client_dbg.contains("super-secret-vlm-key"));
         assert!(client_dbg.contains("[REDACTED]"));
 
         assert!(
-            VlmClient::new(VlmClientConfig {
+            VlmClientConfig {
                 profile: GroundingProfile::Lfm3Vl,
                 base_url: "ftp://example.com".to_string(),
                 model: None,
                 api_key: None,
                 timeout: DEFAULT_VLM_TIMEOUT,
-            })
+            }
+            .validate()
             .is_err()
         );
         assert!(
-            VlmClient::new(VlmClientConfig {
+            VlmClientConfig {
                 profile: GroundingProfile::Lfm3Vl,
                 base_url: "http://".to_string(),
                 model: None,
                 api_key: None,
                 timeout: DEFAULT_VLM_TIMEOUT,
-            })
+            }
+            .validate()
             .is_err()
         );
         assert!(
-            VlmClient::new(VlmClientConfig {
+            VlmClientConfig {
                 profile: GroundingProfile::Lfm3Vl,
                 base_url: "http://127.0.0.1:8000/v1".to_string(),
                 model: None,
                 api_key: None,
                 timeout: Duration::ZERO,
-            })
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            VlmClientConfig {
+                profile: GroundingProfile::Lfm3Vl,
+                base_url: "http://bad host:8000/v1".to_string(),
+                model: None,
+                api_key: None,
+                timeout: DEFAULT_VLM_TIMEOUT,
+            }
+            .validate()
             .is_err()
         );
     }
@@ -421,7 +452,7 @@ mod tests {
         let (base_url, captured, handle) =
             spawn_mock_server("HTTP/1.1 200 OK", response_body, Duration::ZERO).await;
 
-        let client = VlmClient::new(VlmClientConfig {
+        let client = VlmClient::new(&VlmClientConfig {
             profile: GroundingProfile::Lfm3Vl,
             base_url: format!("{base_url}/v1"),
             model: Some("   ".to_string()),
@@ -473,7 +504,7 @@ mod tests {
         let (base_url, captured, handle) =
             spawn_mock_server("HTTP/1.1 200 OK", response_body, Duration::ZERO).await;
 
-        let client = VlmClient::new(VlmClientConfig {
+        let client = VlmClient::new(&VlmClientConfig {
             profile: GroundingProfile::Holo3_1,
             base_url: format!("{base_url}/v1/chat/completions"),
             model: Some("my-local-holo3.1".to_string()),
@@ -520,7 +551,7 @@ mod tests {
         )
         .await;
 
-        let client = VlmClient::new(VlmClientConfig {
+        let client = VlmClient::new(&VlmClientConfig {
             profile: GroundingProfile::Holo3_1,
             base_url,
             model: None,
@@ -552,7 +583,7 @@ mod tests {
         )
         .await;
 
-        let fast_client = VlmClient::new(VlmClientConfig {
+        let fast_client = VlmClient::new(&VlmClientConfig {
             profile: GroundingProfile::Lfm3Vl,
             base_url: slow_url,
             model: None,

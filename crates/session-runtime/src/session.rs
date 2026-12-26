@@ -96,7 +96,9 @@ impl LiveVoiceSession {
             let (capture_tx, capture_rx) = mpsc::channel::<CaptureEvent>(AUDIO_CHANNEL_CAPACITY);
             let (audio_event_tx, audio_event_rx) =
                 mpsc::channel::<AudioEvent>(AUDIO_CHANNEL_CAPACITY);
-            let engine = VoiceAudioEngine::start(opts.audio.clone(), capture_tx, audio_event_tx)?;
+            let mut audio_cfg = opts.audio.clone();
+            audio_cfg.emit_playback_reference = opts.emit_playback_reference;
+            let engine = VoiceAudioEngine::start(audio_cfg, capture_tx, audio_event_tx)?;
             Some(PrestartedAudio {
                 engine,
                 capture_rx,
@@ -250,7 +252,7 @@ impl LiveVoiceSession {
                         if let Ok(guard) = pump_audio.lock()
                             && let Some(engine) = guard.as_ref()
                         {
-                            engine.enqueue_pcm24k(&pcm_data);
+                            engine.enqueue_pcm24k(pcm_data);
                         }
                     }
                     SessionEvent::Activity(activity) => {

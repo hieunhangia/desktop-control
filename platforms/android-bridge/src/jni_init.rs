@@ -20,11 +20,16 @@ pub extern "system" fn Java_com_gehihiwibu_android_bridge_NativeBridge_nativeIni
         let vm = env
             .get_java_vm()
             .map_err(|e| anyhow::anyhow!("get_java_vm failed: {e}"))?;
-        let context_ref = env
-            .new_global_ref(app_context)
-            .map_err(|e| anyhow::anyhow!("new_global_ref(app_context) failed: {e}"))?;
 
+        let mut init_err: Option<anyhow::Error> = None;
         ANDROID_INIT.call_once(|| {
+            let context_ref = match env.new_global_ref(app_context) {
+                Ok(g) => g,
+                Err(e) => {
+                    init_err = Some(anyhow::anyhow!("new_global_ref(app_context) failed: {e}"));
+                    return;
+                }
+            };
             let leaked = Box::new(context_ref);
             let ctx_ptr = leaked.as_raw().cast();
             Box::leak(leaked);
@@ -43,6 +48,10 @@ pub extern "system" fn Java_com_gehihiwibu_android_bridge_NativeBridge_nativeIni
                 let _ = tracing_subscriber::registry().with(layer).try_init();
             }
         });
+
+        if let Some(err) = init_err {
+            return Err(err);
+        }
 
         Ok(())
     }));

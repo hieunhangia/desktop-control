@@ -92,7 +92,7 @@ pub fn build_desktop_tools(config: &DesktopToolsConfig) -> Result<DesktopToolBun
 
     register_common_tools(
         &mut registry,
-        Arc::clone(&input_lock),
+        &input_lock,
         &config.common,
         &ports,
     )?;

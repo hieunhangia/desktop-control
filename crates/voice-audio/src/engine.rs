@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -23,6 +23,7 @@ use crate::voice_fx::{VoiceFxConfig, VoiceFxProcessor};
 const PLAYBACK_RB_CAPACITY: usize = PLAYBACK_SAMPLE_RATE as usize * 10;
 const RENDER_REF_RB_CAPACITY: usize = CAPTURE_SAMPLE_RATE as usize / 2;
 const PLAYBACK_MONITOR_WINDOW_SAMPLES: usize = CAPTURE_APM_FRAME_SAMPLES * 2;
+const PLAYBACK_FX_CHANNEL_CAPACITY: usize = 128;
 const DSP_IDLE_SLEEP: Duration = Duration::from_millis(5);
 
 /// Determine whether transitioning out of audio sending should emit `CaptureEvent::StreamEnded`.
@@ -58,6 +59,7 @@ pub struct AudioEngineConfig {
     pub echo_guard: EchoGuardConfig,
     pub playback_lead_ms: u32,
     pub voice_fx: VoiceFxConfig,
+    pub emit_playback_reference: bool,
 }
 
 impl Default for AudioEngineConfig {
@@ -66,6 +68,7 @@ impl Default for AudioEngineConfig {
             echo_guard: EchoGuardConfig::default(),
             playback_lead_ms: 30,
             voice_fx: VoiceFxConfig::default(),
+            emit_playback_reference: false,
         }
     }
 }
@@ -188,25 +191,23 @@ impl SharedControls {
     }
 }
 
-struct PlaybackIngest {
-    prod: HeapProd<f32>,
-    fx: VoiceFxProcessor,
-    local_fx_epoch: u64,
-    raw_scratch: Vec<f32>,
-    fx_scratch: Vec<f32>,
+enum PlaybackIngestCmd {
+    Pcm24k { epoch: u64, bytes: Bytes },
+    Flush { epoch: u64 },
 }
 
 /// Thread-safe native audio engine bridging `cpal` streams with the Tokio session & UI.
 pub struct VoiceAudioEngine {
     controls: Arc<SharedControls>,
-    playback_ingest: Mutex<PlaybackIngest>,
+    fx_cmd_tx: Option<std::sync::mpsc::SyncSender<PlaybackIngestCmd>>,
     io_stop_tx: Option<std::sync::mpsc::SyncSender<()>>,
+    fx_thread: Option<JoinHandle<()>>,
     io_thread: Option<JoinHandle<()>>,
     dsp_thread: Option<JoinHandle<()>>,
 }
 
 impl VoiceAudioEngine {
-    /// Starts the native `cpal` input/output streams and the dedicated DSP processing thread.
+    /// Starts the native `cpal` input/output streams and the dedicated DSP & playback FX threads.
     pub fn start(
         config: AudioEngineConfig,
         capture_tx: mpsc::Sender<CaptureEvent>,
@@ -222,6 +223,8 @@ impl VoiceAudioEngine {
 
         let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(u32, HeapCons<f32>)>>(1);
         let (io_stop_tx, io_stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let (fx_cmd_tx, fx_cmd_rx) =
+            std::sync::mpsc::sync_channel::<PlaybackIngestCmd>(PLAYBACK_FX_CHANNEL_CAPACITY);
 
         let io_controls = Arc::clone(&controls);
         let io_event_tx = event_tx.clone();
@@ -236,8 +239,8 @@ impl VoiceAudioEngine {
                     render_ref_prod,
                     lead_ms,
                     io_event_tx,
-                    init_tx,
-                    io_stop_rx,
+                    &init_tx,
+                    &io_stop_rx,
                 );
             })
             .map_err(|e| anyhow!(format_audio_error_vietnamese("khởi tạo luồng âm thanh", &e.to_string())))?;
@@ -262,17 +265,19 @@ impl VoiceAudioEngine {
         };
 
         let dsp_controls = Arc::clone(&controls);
+        let emit_playback_reference = config.emit_playback_reference;
         let dsp_thread = match thread::Builder::new()
             .name("audio-dsp".to_string())
             .spawn(move || {
                 run_audio_dsp_thread(
-                    dsp_controls,
+                    &dsp_controls,
                     device_in_rate,
                     capture_cons,
                     render_ref_cons,
                     config.echo_guard,
-                    capture_tx,
-                    event_tx,
+                    emit_playback_reference,
+                    &capture_tx,
+                    &event_tx,
                 );
             }) {
             Ok(handle) => handle,
@@ -298,98 +303,70 @@ impl VoiceAudioEngine {
             );
         }
 
-        let playback_ingest = PlaybackIngest {
-            prod: playback_prod,
-            fx: VoiceFxProcessor::new(PLAYBACK_SAMPLE_RATE, config.voice_fx),
-            local_fx_epoch: 0,
-            raw_scratch: Vec::with_capacity(2048),
-            fx_scratch: Vec::with_capacity(2048),
+        let fx_controls = Arc::clone(&controls);
+        let fx_config = config.voice_fx;
+        let fx_thread = match thread::Builder::new()
+            .name("audio-fx".to_string())
+            .spawn(move || {
+                run_audio_fx_thread(&fx_controls, playback_prod, fx_config, &fx_cmd_rx);
+            }) {
+            Ok(handle) => handle,
+            Err(e) => {
+                controls.running.store(false, Ordering::Release);
+                drop(fx_cmd_tx);
+                let _ = io_stop_tx.try_send(());
+                drop(io_stop_tx);
+                let _ = io_thread.join();
+                let _ = dsp_thread.join();
+                return Err(anyhow!(format_audio_error_vietnamese(
+                    "khởi tạo bộ xử lý giọng nói",
+                    &e.to_string()
+                )));
+            }
         };
 
         Ok(Self {
             controls,
-            playback_ingest: Mutex::new(playback_ingest),
+            fx_cmd_tx: Some(fx_cmd_tx),
             io_stop_tx: Some(io_stop_tx),
+            fx_thread: Some(fx_thread),
             io_thread: Some(io_thread),
             dsp_thread: Some(dsp_thread),
         })
     }
 
-    /// Enqueues 24 kHz mono little-endian PCM16 bytes for speaker playback.
-    pub fn enqueue_pcm24k(&self, pcm_bytes: &[u8]) {
+    /// Enqueues 24 kHz mono little-endian PCM16 bytes for speaker playback without blocking.
+    pub fn enqueue_pcm24k(&self, pcm_bytes: Bytes) {
         if pcm_bytes.is_empty() {
             return;
         }
-        if let Ok(mut ingest) = self.playback_ingest.lock() {
-            let epoch = self.controls.fx_reset_epoch.load(Ordering::Acquire);
-            if epoch != ingest.local_fx_epoch {
-                ingest.fx.reset();
-                ingest.local_fx_epoch = epoch;
-            }
-
-            let PlaybackIngest {
-                prod,
-                fx,
-                raw_scratch,
-                fx_scratch,
-                ..
-            } = &mut *ingest;
-            raw_scratch.clear();
-
-            pcm16_le_to_f32(pcm_bytes, raw_scratch);
-            let to_push = if fx.is_active() {
-                fx_scratch.clear();
-                fx.process(raw_scratch, fx_scratch);
-                fx_scratch.as_slice()
-            } else {
-                raw_scratch.as_slice()
-            };
-
-            let pushed = prod.push_slice(to_push);
-            if pushed < to_push.len() {
-                debug!(
-                    dropped = to_push.len() - pushed,
-                    "playback ring buffer full, dropped samples"
-                );
-            }
+        let Some(tx) = self.fx_cmd_tx.as_ref() else {
+            return;
+        };
+        let epoch = self.controls.fx_reset_epoch.load(Ordering::Acquire);
+        if let Err(err) = tx.try_send(PlaybackIngestCmd::Pcm24k {
+            epoch,
+            bytes: pcm_bytes,
+        }) {
+            debug!(?err, "audio-fx channel unavailable during enqueue_pcm24k");
         }
     }
 
     /// Flushes any trailing samples buffered in the voice FX processor at turn completion.
     pub fn flush_playback_fx(&self) {
-        if let Ok(mut ingest) = self.playback_ingest.lock() {
-            let epoch = self.controls.fx_reset_epoch.load(Ordering::Acquire);
-            if epoch != ingest.local_fx_epoch {
-                ingest.fx.reset();
-                ingest.local_fx_epoch = epoch;
-            }
-            if !ingest.fx.is_active() {
-                return;
-            }
-            let PlaybackIngest {
-                prod,
-                fx,
-                fx_scratch,
-                ..
-            } = &mut *ingest;
-            fx_scratch.clear();
-            fx.flush(fx_scratch);
-            if !fx_scratch.is_empty() {
-                let pushed = prod.push_slice(fx_scratch);
-                if pushed < fx_scratch.len() {
-                    debug!(
-                        dropped = fx_scratch.len() - pushed,
-                        "playback ring buffer full during FX flush, dropped samples"
-                    );
-                }
-            }
+        let Some(tx) = self.fx_cmd_tx.as_ref() else {
+            return;
+        };
+        let epoch = self.controls.fx_reset_epoch.load(Ordering::Acquire);
+        if let Err(err) = tx.try_send(PlaybackIngestCmd::Flush { epoch }) {
+            debug!(?err, "audio-fx channel unavailable during flush_playback_fx");
         }
     }
 
     /// Immediately flushes queued speaker playback and resets echo-guard barge-in state.
     pub fn interrupt_playback(&self) {
-        self.controls.interrupt_epoch.fetch_add(1, Ordering::AcqRel);
         self.controls.fx_reset_epoch.fetch_add(1, Ordering::AcqRel);
+        self.controls.interrupt_epoch.fetch_add(1, Ordering::AcqRel);
         self.controls
             .playback_gain_bits
             .store(1.0f32.to_bits(), Ordering::Release);
@@ -407,9 +384,13 @@ impl VoiceAudioEngine {
 
     fn shutdown(&mut self) {
         self.controls.running.store(false, Ordering::Release);
+        drop(self.fx_cmd_tx.take());
         if let Some(tx) = self.io_stop_tx.take() {
             let _ = tx.try_send(());
             drop(tx);
+        }
+        if let Some(handle) = self.fx_thread.take() {
+            let _ = handle.join();
         }
         if let Some(handle) = self.io_thread.take() {
             let _ = handle.join();
@@ -426,14 +407,78 @@ impl Drop for VoiceAudioEngine {
     }
 }
 
+fn run_audio_fx_thread(
+    controls: &Arc<SharedControls>,
+    mut prod: HeapProd<f32>,
+    voice_fx_cfg: VoiceFxConfig,
+    cmd_rx: &std::sync::mpsc::Receiver<PlaybackIngestCmd>,
+) {
+    let mut fx = VoiceFxProcessor::new(PLAYBACK_SAMPLE_RATE, voice_fx_cfg);
+    let mut local_fx_epoch = controls.fx_reset_epoch.load(Ordering::Acquire);
+    let mut raw_scratch: Vec<f32> = Vec::with_capacity(2048);
+    let mut fx_scratch: Vec<f32> = Vec::with_capacity(2048);
+
+    while let Ok(cmd) = cmd_rx.recv() {
+        let epoch = controls.fx_reset_epoch.load(Ordering::Acquire);
+        if epoch != local_fx_epoch {
+            fx.reset();
+            local_fx_epoch = epoch;
+        }
+
+        match cmd {
+            PlaybackIngestCmd::Pcm24k {
+                epoch: cmd_epoch,
+                bytes,
+            } => {
+                if cmd_epoch != local_fx_epoch {
+                    continue;
+                }
+                raw_scratch.clear();
+                pcm16_le_to_f32(&bytes, &mut raw_scratch);
+                let to_push = if fx.is_active() {
+                    fx_scratch.clear();
+                    fx.process(&raw_scratch, &mut fx_scratch);
+                    fx_scratch.as_slice()
+                } else {
+                    raw_scratch.as_slice()
+                };
+
+                let pushed = prod.push_slice(to_push);
+                if pushed < to_push.len() {
+                    debug!(
+                        dropped = to_push.len() - pushed,
+                        "playback ring buffer full, dropped samples"
+                    );
+                }
+            }
+            PlaybackIngestCmd::Flush { epoch: cmd_epoch } => {
+                if cmd_epoch != local_fx_epoch || !fx.is_active() {
+                    continue;
+                }
+                fx_scratch.clear();
+                fx.flush(&mut fx_scratch);
+                if !fx_scratch.is_empty() {
+                    let pushed = prod.push_slice(&fx_scratch);
+                    if pushed < fx_scratch.len() {
+                        debug!(
+                            dropped = fx_scratch.len() - pushed,
+                            "playback ring buffer full during FX flush, dropped samples"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn run_audio_io_thread(
     controls: Arc<SharedControls>,
     playback_cons: HeapCons<f32>,
     render_ref_prod: HeapProd<f32>,
     playback_lead_ms: u32,
     event_tx: mpsc::Sender<AudioEvent>,
-    init_tx: std::sync::mpsc::SyncSender<Result<(u32, HeapCons<f32>)>>,
-    stop_rx: std::sync::mpsc::Receiver<()>,
+    init_tx: &std::sync::mpsc::SyncSender<Result<(u32, HeapCons<f32>)>>,
+    stop_rx: &std::sync::mpsc::Receiver<()>,
 ) {
     let setup = setup_streams(
         controls,
@@ -511,18 +556,18 @@ fn setup_streams(
         in_err_tx,
     )?;
 
-    let out_stream = build_output_stream(
-        &output_device,
-        &out_config,
-        out_format,
-        out_channels,
+    let out_stream = build_output_stream(OutputStreamParams {
+        device: &output_device,
+        config: &out_config,
+        format: out_format,
+        channels: out_channels,
         out_rate,
-        playback_lead_ms,
+        lead_ms: playback_lead_ms,
         controls,
         playback_cons,
         render_ref_prod,
         event_tx,
-    )?;
+    })?;
 
     in_stream.play().map_err(|e| {
         anyhow!(format_cpal_error_kind_vietnamese(
@@ -753,10 +798,9 @@ impl OutputRenderState {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_output_stream(
-    device: &cpal::Device,
-    config: &StreamConfig,
+struct OutputStreamParams<'a> {
+    device: &'a cpal::Device,
+    config: &'a StreamConfig,
     format: SampleFormat,
     channels: usize,
     out_rate: u32,
@@ -765,7 +809,21 @@ fn build_output_stream(
     playback_cons: HeapCons<f32>,
     render_ref_prod: HeapProd<f32>,
     event_tx: mpsc::Sender<AudioEvent>,
-) -> Result<cpal::Stream> {
+}
+
+fn build_output_stream(params: OutputStreamParams<'_>) -> Result<cpal::Stream> {
+    let OutputStreamParams {
+        device,
+        config,
+        format,
+        channels,
+        out_rate,
+        lead_ms,
+        controls,
+        playback_cons,
+        render_ref_prod,
+        event_tx,
+    } = params;
     let err_controls = Arc::clone(&controls);
     let mut state = OutputRenderState::new(
         controls,
@@ -819,14 +877,30 @@ fn build_output_stream(
     })
 }
 
+fn compact_cursor(buf: &mut Vec<f32>, cursor: &mut usize) {
+    if *cursor == 0 {
+        return;
+    }
+    if *cursor >= buf.len() {
+        buf.clear();
+    } else {
+        let remaining = buf.len() - *cursor;
+        buf.copy_within(*cursor.., 0);
+        buf.truncate(remaining);
+    }
+    *cursor = 0;
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_audio_dsp_thread(
-    controls: Arc<SharedControls>,
+    controls: &Arc<SharedControls>,
     device_in_rate: u32,
     mut capture_cons: HeapCons<f32>,
     mut render_ref_cons: HeapCons<f32>,
     echo_guard_cfg: EchoGuardConfig,
-    capture_tx: mpsc::Sender<CaptureEvent>,
-    event_tx: mpsc::Sender<AudioEvent>,
+    emit_playback_reference: bool,
+    capture_tx: &mpsc::Sender<CaptureEvent>,
+    event_tx: &mpsc::Sender<AudioEvent>,
 ) {
     let mut processor = VoiceProcessor::new();
     let mut echo_guard = EchoGuard::new(echo_guard_cfg);
@@ -837,9 +911,16 @@ fn run_audio_dsp_thread(
     let mut was_sending_to_gemini = false;
 
     let mut render_accum: Vec<f32> = Vec::with_capacity(1024);
-    let mut playback_monitor_accum: Vec<f32> = Vec::with_capacity(PLAYBACK_MONITOR_WINDOW_SAMPLES);
+    let mut render_cursor = 0usize;
+    let mut playback_monitor_accum: Vec<f32> = if emit_playback_reference {
+        Vec::with_capacity(PLAYBACK_MONITOR_WINDOW_SAMPLES)
+    } else {
+        Vec::new()
+    };
     let mut capture_16k_accum: Vec<f32> = Vec::with_capacity(2048);
+    let mut capture_16k_cursor = 0usize;
     let mut processed_chunk: Vec<f32> = Vec::with_capacity(CAPTURE_CHUNK_SAMPLES * 2);
+    let mut processed_cursor = 0usize;
     let mut pcm_bytes: Vec<u8> = Vec::with_capacity(CAPTURE_CHUNK_SAMPLES * 2);
 
     let mut last_playing = false;
@@ -881,26 +962,35 @@ fn run_audio_dsp_thread(
                 break;
             }
             did_work = true;
+            compact_cursor(&mut render_accum, &mut render_cursor);
             render_accum.extend_from_slice(&scratch_pop[..n]);
-            while render_accum.len() >= CAPTURE_APM_FRAME_SAMPLES {
-                frame_10ms.copy_from_slice(&render_accum[..CAPTURE_APM_FRAME_SAMPLES]);
-                render_accum.drain(..CAPTURE_APM_FRAME_SAMPLES);
+            while render_accum.len() - render_cursor >= CAPTURE_APM_FRAME_SAMPLES {
+                frame_10ms.copy_from_slice(
+                    &render_accum[render_cursor..render_cursor + CAPTURE_APM_FRAME_SAMPLES],
+                );
+                render_cursor += CAPTURE_APM_FRAME_SAMPLES;
                 processor.feed_render_10ms(&frame_10ms);
 
-                if is_playing {
-                    playback_monitor_accum.extend_from_slice(&frame_10ms);
-                    while playback_monitor_accum.len() >= PLAYBACK_MONITOR_WINDOW_SAMPLES {
-                        let samples: Vec<f32> = playback_monitor_accum
-                            .drain(..PLAYBACK_MONITOR_WINDOW_SAMPLES)
-                            .collect();
-                        let _ = event_tx.try_send(AudioEvent::PlaybackReferenceChunk {
-                            sample_rate: CAPTURE_SAMPLE_RATE,
-                            samples,
-                        });
+                if emit_playback_reference {
+                    if is_playing {
+                        playback_monitor_accum.extend_from_slice(&frame_10ms);
+                        while playback_monitor_accum.len() >= PLAYBACK_MONITOR_WINDOW_SAMPLES {
+                            let samples: Vec<f32> = playback_monitor_accum
+                                .drain(..PLAYBACK_MONITOR_WINDOW_SAMPLES)
+                                .collect();
+                            let _ = event_tx.try_send(AudioEvent::PlaybackReferenceChunk {
+                                sample_rate: CAPTURE_SAMPLE_RATE,
+                                samples,
+                            });
+                        }
+                    } else {
+                        playback_monitor_accum.clear();
                     }
-                } else {
-                    playback_monitor_accum.clear();
                 }
+            }
+            if render_cursor == render_accum.len() {
+                render_accum.clear();
+                render_cursor = 0;
             }
         }
 
@@ -926,7 +1016,9 @@ fn run_audio_dsp_thread(
                 did_work = true;
             }
             capture_16k_accum.clear();
+            capture_16k_cursor = 0;
             processed_chunk.clear();
+            processed_cursor = 0;
             capture_resampler.reset();
         } else {
             last_muted = false;
@@ -936,19 +1028,25 @@ fn run_audio_dsp_thread(
                     break;
                 }
                 did_work = true;
+                compact_cursor(&mut capture_16k_accum, &mut capture_16k_cursor);
                 capture_resampler.process(&scratch_pop[..n], &mut capture_16k_accum);
             }
 
-            while capture_16k_accum.len() >= CAPTURE_APM_FRAME_SAMPLES {
+            while capture_16k_accum.len() - capture_16k_cursor >= CAPTURE_APM_FRAME_SAMPLES {
                 did_work = true;
-                frame_10ms.copy_from_slice(&capture_16k_accum[..CAPTURE_APM_FRAME_SAMPLES]);
-                capture_16k_accum.drain(..CAPTURE_APM_FRAME_SAMPLES);
+                frame_10ms.copy_from_slice(
+                    &capture_16k_accum
+                        [capture_16k_cursor..capture_16k_cursor + CAPTURE_APM_FRAME_SAMPLES],
+                );
+                capture_16k_cursor += CAPTURE_APM_FRAME_SAMPLES;
 
                 processor.process_capture_10ms(&frame_10ms, &mut out_10ms);
+                compact_cursor(&mut processed_chunk, &mut processed_cursor);
                 processed_chunk.extend_from_slice(&out_10ms);
 
-                if processed_chunk.len() >= CAPTURE_CHUNK_SAMPLES {
-                    let chunk = &processed_chunk[..CAPTURE_CHUNK_SAMPLES];
+                if processed_chunk.len() - processed_cursor >= CAPTURE_CHUNK_SAMPLES {
+                    let chunk =
+                        &processed_chunk[processed_cursor..processed_cursor + CAPTURE_CHUNK_SAMPLES];
                     let rms = compute_rms(chunk);
                     let in_gate_window = is_playing || echo_guard.is_in_hangover();
                     let decision = echo_guard.evaluate_chunk(rms, is_playing, false);
@@ -994,8 +1092,16 @@ fn run_audio_dsp_thread(
                         }
                     }
 
-                    processed_chunk.drain(..CAPTURE_CHUNK_SAMPLES);
+                    processed_cursor += CAPTURE_CHUNK_SAMPLES;
+                    if processed_cursor == processed_chunk.len() {
+                        processed_chunk.clear();
+                        processed_cursor = 0;
+                    }
                 }
+            }
+            if capture_16k_cursor == capture_16k_accum.len() {
+                capture_16k_accum.clear();
+                capture_16k_cursor = 0;
             }
         }
 
@@ -1225,5 +1331,38 @@ mod tests {
         assert!(!should_emit_audio_stream_end(true, false, false));
         assert!(should_emit_audio_stream_end(true, true, false));
         assert!(should_emit_audio_stream_end(true, false, true));
+    }
+
+    #[test]
+    fn audio_fx_thread_drops_stale_chunks_after_interrupt_epoch_bump() {
+        let controls = Arc::new(SharedControls::new());
+        let rb = HeapRb::<f32>::new(128);
+        let (prod, mut cons) = rb.split();
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::sync_channel::<PlaybackIngestCmd>(8);
+
+        let stale_pcm = 16_384i16.to_le_bytes();
+        let fresh_pcm = (-16_384i16).to_le_bytes();
+
+        cmd_tx
+            .send(PlaybackIngestCmd::Pcm24k {
+                epoch: 0,
+                bytes: Bytes::copy_from_slice(&stale_pcm),
+            })
+            .unwrap();
+        controls.fx_reset_epoch.fetch_add(1, Ordering::AcqRel);
+        cmd_tx
+            .send(PlaybackIngestCmd::Pcm24k {
+                epoch: 1,
+                bytes: Bytes::copy_from_slice(&fresh_pcm),
+            })
+            .unwrap();
+        drop(cmd_tx);
+
+        run_audio_fx_thread(&controls, prod, VoiceFxConfig::default(), &cmd_rx);
+
+        let mut out = [0.0f32; 16];
+        let popped = cons.pop_slice(&mut out);
+        assert_eq!(popped, 1);
+        assert!(out[0] < 0.0, "expected only fresh negative sample, got {}", out[0]);
     }
 }

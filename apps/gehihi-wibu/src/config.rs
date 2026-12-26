@@ -10,7 +10,7 @@ use live_session::{
     DEFAULT_MAX_TOOL_CALLS_PER_TURN, MAX_MAX_TOOL_CALLS_PER_TURN, MIN_MAX_TOOL_CALLS_PER_TURN,
     SessionGuardConfig,
 };
-use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClient, VlmClientConfig};
+use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
 use crate::tools::{DesktopToolEnableConfig, DesktopToolsConfig};
 
@@ -198,7 +198,7 @@ impl AppConfig {
                 api_key: vlm_api_key_raw,
                 timeout,
             };
-            let _ = VlmClient::new(vlm_cfg.clone())?;
+            vlm_cfg.validate()?;
             Some(vlm_cfg)
         } else {
             None

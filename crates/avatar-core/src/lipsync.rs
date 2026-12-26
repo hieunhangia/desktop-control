@@ -137,7 +137,7 @@ impl LipSyncAnalyzer {
         }
     }
 
-    fn goertzel_power(&self, samples: &[f32], target_hz: f32) -> f32 {
+    fn goertzel_power(self, samples: &[f32], target_hz: f32) -> f32 {
         let clamped_hz = target_hz.min(self.sample_rate * 0.45).max(0.0);
         let omega = 2.0 * PI * clamped_hz / self.sample_rate;
         let coeff = 2.0 * omega.cos();
