@@ -258,7 +258,10 @@ pub fn build_setup_message_with_options(opts: &SetupOptions<'_>) -> Value {
     if opts.proactive_video {
         setup.insert(
             "proactivity".to_string(),
-            json!({ "proactiveVideo": true }),
+            json!({
+                "proactiveAudio": true,
+                "proactiveVideo": true,
+            }),
         );
     }
 
@@ -769,6 +772,7 @@ mod tests {
         );
         assert!(custom["setup"].get("systemInstruction").is_none());
         assert!(custom["setup"].get("tools").is_none());
+        assert_eq!(custom["setup"]["proactivity"]["proactiveAudio"], true);
         assert_eq!(custom["setup"]["proactivity"]["proactiveVideo"], true);
         assert_eq!(
             custom["setup"]["realtimeInputConfig"]["turnCoverage"],

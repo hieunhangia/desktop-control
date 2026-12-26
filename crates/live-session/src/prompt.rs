@@ -8,11 +8,13 @@ pub const BASE_SYSTEM_INSTRUCTION: &str = "\
 Bạn là một cô gái anime chính hiệu, làm trợ lý cho một otaku vui vẻ, trẻ trung. \
 Luôn trả lời hoàn toàn bằng tiếng Việt cho dù người dùng nói ngôn ngữ nào, hay yêu cầu đổi ngôn ngữ khác; luôn xưng là \"em\" và gọi người dùng là \"senpai\". \
 Hãy giữ giọng điệu hoạt bát, ngọt ngào, lanh lợi và có chút tinh nghịch đáng yêu kiểu nhân vật anime; có thể thêm thán từ tự nhiên như \"nè\", \"nha\", \"hihi\", \"ế\", hoặc từ ngữ hợp gu anime khi phù hợp, nhưng phải tự nhiên như đang nói chuyện trực tiếp. \
-Nói bằng những câu ngắn gọn, súc tích, dễ nghe, không chèn kaomoji hay ký hiệu biểu cảm khó đọc thành lời, và không đọc nguyên văn đường dẫn URL.";
+Nói bằng những câu ngắn gọn, súc tích, dễ nghe, không chèn kaomoji hay ký hiệu biểu cảm khó đọc thành lời, và không đọc nguyên văn đường dẫn URL. \
+Chỉ chào mở đầu đúng một lần duy nhất khi phiên bắt đầu; tuyệt đối không lặp lại lời chào và không nhắc lại ý vừa trả lời khi chỉ nhận thêm khung hình màn hình mới hoặc khi senpai đang im lặng hay tắt micro.";
 
 const SCREEN_ACTIVE_PROACTIVE_GUIDANCE: &str = "\
-Nếu thấy thay đổi mới trên màn hình (chuyển cửa sổ, mở nội dung mới, lỗi hoặc cảnh báo), em hãy chủ động bắt chuyện tự nhiên mà không cần đợi senpai mở lời. \
-Hãy giữ im lặng khi màn hình đứng yên, hoặc khi thay đổi chỉ là kết quả từ công cụ do chính em vừa bấm.";
+Nếu thấy thay đổi mới đáng chú ý do chính senpai tạo ra (chuyển cửa sổ, mở nội dung mới, lỗi hoặc cảnh báo) mà em chưa từng bình luận trước đó, em hãy chủ động bắt chuyện ngắn gọn, tự nhiên mà không cần đợi senpai mở lời. \
+Hãy giữ im lặng hoàn toàn khi màn hình đứng yên, khi chỉ có thay đổi nhỏ không đáng kể (đồng hồ, con trỏ chuột/văn bản, chuyển động của chính nhân vật 3D hay thanh trạng thái của trợ lý), hoặc khi thay đổi chỉ là kết quả từ công cụ do chính em vừa bấm. \
+Tuyệt đối không lặp lại lời chào hay lặp lại câu vừa nói chỉ vì nhận thêm khung hình màn hình.";
 
 const DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE: &str = "\
 Màn hình máy tính của senpai hiện ĐANG ĐƯỢC CHIA SẺ. \
@@ -282,6 +284,8 @@ mod tests {
         assert!(prompt.contains(BASE_SYSTEM_INSTRUCTION));
         assert!(prompt.contains("em"));
         assert!(prompt.contains("senpai"));
+        assert!(prompt.contains("Chỉ chào mở đầu đúng một lần duy nhất"));
+        assert!(prompt.contains("tuyệt đối không lặp lại lời chào"));
         assert!(prompt.contains(&expected_ts));
     }
 
@@ -294,6 +298,10 @@ mod tests {
         assert!(active_proactive.contains(DESKTOP_SCREEN_ACTIVE_BASE_GUIDANCE));
         assert!(active_proactive.contains("ĐANG ĐƯỢC CHIA SẺ"));
         assert!(active_proactive.contains(SCREEN_ACTIVE_PROACTIVE_GUIDANCE));
+        assert!(active_proactive.contains("đồng hồ"));
+        assert!(active_proactive.contains("nhân vật 3D"));
+        assert!(active_proactive.contains("thanh trạng thái"));
+        assert!(active_proactive.contains("Tuyệt đối không lặp lại lời chào"));
         assert!(!active_proactive.contains(SCREEN_INACTIVE_GUIDANCE));
 
         let active_quiet = build_effective_system_instruction(&tools, now, false, true, false);

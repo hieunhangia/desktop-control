@@ -705,7 +705,7 @@ async fn run_session_inner(
                                 inject_guardrail_warning(&mut msg.payload.response, warning);
                             }
                             let tool_name = msg.payload.name.clone();
-                            let followup = expects_model_followup(msg.payload.scheduling);
+                            let followup = is_busy && expects_model_followup(msg.payload.scheduling);
                             let write_res = if let Some(tx) = active_tx.as_mut() {
                                 match send_post_action_frame_if_allowed(
                                     tx,
@@ -1131,9 +1131,10 @@ async fn handle_gemini_events(
                 if !blocked_responses.is_empty()
                     && let Some(tx) = active_tx.as_mut()
                 {
-                    let any_followup = blocked_responses
-                        .iter()
-                        .any(|r| expects_model_followup(r.scheduling));
+                    let any_followup = blocked_responses.iter().any(|r| {
+                        tools.reports_busy_activity(&r.name)
+                            && expects_model_followup(r.scheduling)
+                    });
                     if let Err(err) =
                         send_with_timeout(tx.send_tool_response(&blocked_responses)).await
                     {

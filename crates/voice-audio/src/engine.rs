@@ -24,6 +24,32 @@ const PLAYBACK_RB_CAPACITY: usize = PLAYBACK_SAMPLE_RATE as usize * 10;
 const RENDER_REF_RB_CAPACITY: usize = CAPTURE_SAMPLE_RATE as usize / 2;
 const PLAYBACK_MONITOR_WINDOW_SAMPLES: usize = CAPTURE_APM_FRAME_SAMPLES * 2;
 const DSP_IDLE_SLEEP: Duration = Duration::from_millis(5);
+const SPEECH_ACTIVITY_RMS_FLOOR: f32 = 0.015;
+const QUIET_SPEECH_HOLD_CHUNKS: u8 = 38; // ~1.52s at 40 ms/chunk
+
+#[derive(Debug, Default)]
+struct AudioStreamEndTracker {
+    was_sending: bool,
+    speech_hold_remaining: u8,
+}
+
+impl AudioStreamEndTracker {
+    fn on_chunk_sent(&mut self, rms: f32, barge_in_active: bool) {
+        self.was_sending = true;
+        if barge_in_active || rms >= SPEECH_ACTIVITY_RMS_FLOOR {
+            self.speech_hold_remaining = QUIET_SPEECH_HOLD_CHUNKS;
+        } else {
+            self.speech_hold_remaining = self.speech_hold_remaining.saturating_sub(1);
+        }
+    }
+
+    fn on_pause_or_mute(&mut self) -> bool {
+        let should_emit = self.was_sending && self.speech_hold_remaining > 0;
+        self.was_sending = false;
+        self.speech_hold_remaining = 0;
+        should_emit
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureEvent {
@@ -827,7 +853,7 @@ fn run_audio_dsp_thread(
 
     let pre_roll_cap = echo_guard_cfg.barge_in_trigger_chunks.max(1) as usize;
     let mut pre_roll: VecDeque<Bytes> = VecDeque::with_capacity(pre_roll_cap);
-    let mut was_sending_to_gemini = false;
+    let mut stream_end_tracker = AudioStreamEndTracker::default();
 
     let mut render_accum: Vec<f32> = Vec::with_capacity(1024);
     let mut playback_monitor_accum: Vec<f32> = Vec::with_capacity(PLAYBACK_MONITOR_WINDOW_SAMPLES);
@@ -905,9 +931,8 @@ fn run_audio_dsp_thread(
                 controls
                     .playback_gain_bits
                     .store(decision.playback_gain.to_bits(), Ordering::Release);
-                if was_sending_to_gemini {
+                if stream_end_tracker.on_pause_or_mute() {
                     let _ = capture_tx.try_send(CaptureEvent::StreamEnded);
-                    was_sending_to_gemini = false;
                 }
                 pre_roll.clear();
                 if decision.barge_in_changed {
@@ -968,11 +993,10 @@ fn run_audio_dsp_thread(
                                 pre_roll.clear();
                             }
                             let _ = capture_tx.try_send(CaptureEvent::Chunk(encoded));
-                            was_sending_to_gemini = true;
+                            stream_end_tracker.on_chunk_sent(rms, decision.barge_in_active);
                         } else {
-                            if was_sending_to_gemini {
+                            if stream_end_tracker.on_pause_or_mute() {
                                 let _ = capture_tx.try_send(CaptureEvent::StreamEnded);
-                                was_sending_to_gemini = false;
                             }
                             if pre_roll.len() >= pre_roll_cap {
                                 pre_roll.pop_front();
@@ -1202,5 +1226,45 @@ mod tests {
         state.fill_output(&mut after_interrupt, 1);
         assert!(!controls.is_playing.load(Ordering::Acquire));
         assert!(after_interrupt.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn audio_stream_end_tracker_ignores_room_noise_only() {
+        let mut tracker = AudioStreamEndTracker::default();
+        assert!(!tracker.on_pause_or_mute());
+
+        for _ in 0..10 {
+            tracker.on_chunk_sent(SPEECH_ACTIVITY_RMS_FLOOR * 0.5, false);
+        }
+        assert!(!tracker.on_pause_or_mute());
+    }
+
+    #[test]
+    fn audio_stream_end_tracker_emits_once_after_recent_speech() {
+        let mut tracker = AudioStreamEndTracker::default();
+        tracker.on_chunk_sent(SPEECH_ACTIVITY_RMS_FLOOR, false);
+        tracker.on_chunk_sent(0.0, false);
+
+        assert!(tracker.on_pause_or_mute());
+        assert!(!tracker.on_pause_or_mute());
+    }
+
+    #[test]
+    fn audio_stream_end_tracker_expires_after_quiet_hold_window() {
+        let mut tracker = AudioStreamEndTracker::default();
+        tracker.on_chunk_sent(0.05, false);
+
+        for _ in 0..QUIET_SPEECH_HOLD_CHUNKS {
+            tracker.on_chunk_sent(0.001, false);
+        }
+        assert!(!tracker.on_pause_or_mute());
+    }
+
+    #[test]
+    fn audio_stream_end_tracker_emits_after_barge_in_release() {
+        let mut tracker = AudioStreamEndTracker::default();
+        tracker.on_chunk_sent(0.001, true);
+        assert!(tracker.on_pause_or_mute());
+        assert!(!tracker.on_pause_or_mute());
     }
 }

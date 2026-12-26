@@ -3036,3 +3036,151 @@
         join.await.unwrap();
         server.await.unwrap();
     }
+
+    #[tokio::test]
+    async fn silent_tool_with_high_thinking_does_not_block_go_away_reconnect() {
+        struct SilentAvatarTool;
+        impl Tool for SilentAvatarTool {
+            fn name(&self) -> &'static str {
+                "set_avatar_state"
+            }
+            fn declaration(&self) -> FunctionDeclaration {
+                FunctionDeclaration {
+                    name: "set_avatar_state".to_string(),
+                    description: "silent tool".to_string(),
+                    parameters: json!({ "type": "object", "properties": {} }),
+                }
+            }
+            fn response_scheduling(&self) -> FunctionResponseScheduling {
+                FunctionResponseScheduling::Silent
+            }
+            fn reports_busy_activity(&self) -> bool {
+                false
+            }
+            fn execute<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, ToolOutcome> {
+                Box::pin(async {
+                    ToolOutcome::ok(json!({
+                        "ok": true,
+                        "silent": true,
+                        "no_reply_needed": true
+                    }))
+                })
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let reconnected = Arc::new(AtomicBool::new(false));
+        let reconnected_srv = Arc::clone(&reconnected);
+
+        let server = tokio::spawn(async move {
+            // Connection 1
+            let (stream1, _) = listener.accept().await.unwrap();
+            let ws1 = accept_async(stream1).await.unwrap();
+            let (mut write1, mut read1) = ws1.split();
+
+            let _setup1 = read1.next().await.unwrap().unwrap();
+            write1
+                .send(Message::text(
+                    json!({
+                        "setupComplete": {},
+                        "sessionResumptionUpdate": {
+                            "newHandle": "handle-high-silent",
+                            "resumable": true
+                        }
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+
+            // Send silent toolCall first (with HIGH thinking, scheduling resolves to None).
+            write1
+                .send(Message::text(
+                    json!({
+                        "toolCall": {
+                            "functionCalls": [{ "id": "av-1", "name": "set_avatar_state", "args": {} }]
+                        }
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+
+            let tool_resp: Value =
+                serde_json::from_str(read1.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(tool_resp["toolResponse"]["functionResponses"][0]["id"], "av-1");
+            assert!(
+                tool_resp["toolResponse"]["functionResponses"][0]
+                    .get("scheduling")
+                    .is_none()
+            );
+
+            // Now send GoAway with NO follow-up modelTurn after the silent tool response.
+            // Runner must reconnect immediately because silent tool must not set pending_tool_followup.
+            write1
+                .send(Message::text(
+                    json!({
+                        "goAway": { "timeLeft": "10s" }
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+            let (stream2, _) = tokio::time::timeout(Duration::from_secs(3), listener.accept())
+                .await
+                .expect("expected immediate reconnect after silent tool response with HIGH thinking")
+                .unwrap();
+            reconnected_srv.store(true, Ordering::SeqCst);
+            let ws2 = accept_async(stream2).await.unwrap();
+            let (mut write2, mut read2) = ws2.split();
+
+            let setup2: Value =
+                serde_json::from_str(read2.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(
+                setup2["setup"]["sessionResumption"]["handle"],
+                "handle-high-silent"
+            );
+            write2
+                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
+                .await
+                .unwrap();
+
+            while let Some(Ok(msg)) = read2.next().await {
+                if matches!(msg, Message::Close(_)) {
+                    break;
+                }
+            }
+        });
+
+        let mut reg = ToolRegistry::new();
+        reg.register(SilentAvatarTool).unwrap();
+
+        let mut cfg = test_session_config(format!("ws://{addr}"));
+        cfg.thinking_level = Some(ThinkingLevel::High);
+
+        let (handle, mut rx, join) = spawn_session(
+            cfg,
+            Arc::new(reg),
+            StartSessionOptions {
+                greet_on_connect: false,
+                ..Default::default()
+            },
+        );
+
+        assert!(matches!(recv_event(&mut rx).await, SessionEvent::Ready { .. }));
+        assert!(matches!(
+            recv_event(&mut rx).await,
+            SessionEvent::Activity(a) if a.state == crate::state::ServerActivityState::Reconnecting
+        ));
+        assert_eq!(
+            recv_event(&mut rx).await,
+            SessionEvent::Activity(ServerActivity::idle())
+        );
+
+        handle.request_stop();
+        assert_eq!(recv_event(&mut rx).await, SessionEvent::Stopped);
+        join.await.unwrap();
+        server.await.unwrap();
+        assert!(reconnected.load(Ordering::SeqCst));
+    }
