@@ -2,9 +2,9 @@
 
 Repository cung cấp **2 biến thể sản phẩm cô lập** trên cùng một nhánh `main`:
 - **`gehihi-wibu`:** Trợ lý anime hoạt bát (`em` / `senpai`, giọng mặc định `ja-jp-assistant-7`) kèm nhân vật 3D VRM/PMX + `.vrma`, Voice FX, theo dõi con trỏ chuột và `set_avatar_state`.
-- **`gehihi-servant`:** Trợ lý công việc trung lập (`tôi` / `bạn`, giọng mặc định `Aoede`) với thanh công cụ gọn nhẹ, không kèm module/dependency 3D avatar hay Voice FX.
+- **`gehihi voice device control`** (`gehihi-voice-device-control`): Trợ lý công việc trung lập (`tôi` / `bạn`, giọng mặc định `Aoede`) với thanh công cụ gọn nhẹ, không kèm module/dependency 3D avatar hay Voice FX.
 
-## Tính năng dùng chung (`gehihi-wibu` & `gehihi-servant`)
+## Tính năng dùng chung (`gehihi-wibu` & `gehihi-voice-device-control`)
 
 - **Giao tiếp giọng nói 2 chiều thời gian thực (Gemini 4 Live):**
   - Thu âm micro và phát âm thanh phản hồi độ trễ thấp, hỗ trợ ngắt lời tự nhiên (barge-in).
@@ -27,11 +27,11 @@ Repository cung cấp **2 biến thể sản phẩm cô lập** trên cùng mộ
   - Xác minh trực quan sau thao tác (`agent-tools::verification`): đợi `450 ms` sau hành động, so sánh ảnh trước/sau bằng ngưỡng diff toàn cục `0.5%` / vùng ROI cục bộ `1.5%`, trả về `verified` (`true` / `false` / `null`), gắn `verification.frame_sent` khi gửi khung hình post-action, và đặt `ok: false` (kèm `action_dispatched: true`) khi `unchanged`.
   - Bảo vệ bằng blacklist từ chối cứng **`DesktopToolPolicy`** và nút dừng khẩn **`CancelActiveTools`** hiển thị ngay trên status pill khi có tool đang chạy.
   - Tích hợp sẵn các công cụ dùng chung: `web_search` (Tavily API khi có `TAVILY_API_KEY`), `type_text`, `press_hotkey`, `clipboard`, `click_screen` / `drag_screen` (khi cấu hình VLM), `scroll_screen`, `system_control`, và `wait`.
-- **Ứng dụng Android đa flavor (`wibu` & `servant`, API 30+ / Android 11+):**
+- **Ứng dụng Android đa flavor (`wibu` & `voiceDeviceControl`, API 30+ / Android 11+):**
   - Giao tiếp giọng nói 2 chiều với Gemini Live, chia sẻ màn hình liên tục **1 FPS** khi phiên đang chạy và chia sẻ màn hình đang bật (tạm nhường lúc `tool_running` hoặc `reconnecting`), hiển thị trạng thái qua **floating pill overlay** luôn nổi.
   - Điều khiển thiết bị qua **`AccessibilityService`** theo kiến trúc **UI-Tree-First → VLM Fallback** (`device_control`: `open_app`, `list_apps`, `navigate`, `open_settings`, `inspect_ui`, `click_node`; `click_screen` kiểm tra UI tree trước và chỉ fallback VLM khi thực sự cần).
   - Hỗ trợ **VLM API tương thích OpenAI (`crates/vlm-client`)** giống Desktop (`Profile`: `off` / `lfm3-vl` / `holo3.1`, `Base URL`, tùy chọn `Model`, `API Key`, `Timeout ms`) — không tải model cục bộ và không suy luận trên thiết bị.
-  - Kết nối lõi Rust qua **UniFFI 0.32** tách riêng (`platforms/android-bridge-{core,wibu,servant}` + `:uniffi-bindings-{wibu,servant}`), truyền thẳng byte ảnh thô (`Vec<u8>`) và đạt chuẩn căn chỉnh trang nhớ **16KB** cho Android 15+.
+  - Kết nối lõi Rust qua **UniFFI 0.32** tách riêng (`platforms/android-bridge-{core,wibu,voice-device-control}` + `:uniffi-bindings-{wibu,voice-device-control}`), truyền thẳng byte ảnh thô (`Vec<u8>`) và đạt chuẩn căn chỉnh trang nhớ **16KB** cho Android 15+.
 
 ## Tính năng chỉ dành cho `gehihi-wibu`
 

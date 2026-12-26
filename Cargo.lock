@@ -134,7 +134,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "android-bridge-servant"
+name = "android-bridge-voice-device-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -146,7 +146,7 @@ dependencies = [
  "session-runtime",
  "thiserror 2.0.21",
  "uniffi",
- "variant-servant",
+ "variant-voice-device-control",
  "vlm-client",
 ]
 
@@ -1403,7 +1403,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gehihi-servant"
+name = "gehihi-voice-device-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -1428,7 +1428,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "variant-servant",
+ "variant-voice-device-control",
  "vlm-client",
  "voice-audio",
  "wayland-client",
@@ -4754,7 +4754,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
-name = "variant-servant"
+name = "variant-voice-device-control"
 version = "0.1.0"
 dependencies = [
  "live-session",

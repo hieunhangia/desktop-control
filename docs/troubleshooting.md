@@ -2,7 +2,7 @@
 
 - **Cấp quyền chia sẻ màn hình & điều khiển 1 lần trên Wayland (`restore_token`):**
   - Khi bấm **"Bắt đầu"** lần đầu trên Wayland, hệ thống mở hộp thoại `xdg-desktop-portal` để bạn chọn màn hình/cửa sổ. Cửa sổ/thanh công cụ trợ lý đặt ở `Layer::Top` để hộp thoại cấp quyền luôn hiển thị rõ ràng phía trên.
-  - Các token khôi phục được lưu tự động (quyền `0600`) trong thư mục riêng của từng biến thể — `$XDG_STATE_HOME/gehihi-wibu/` hoặc `$XDG_STATE_HOME/gehihi-servant/` (mặc định `~/.local/state/gehihi-{wibu|servant}/` nếu chưa đặt `XDG_STATE_HOME`):
+  - Các token khôi phục được lưu tự động (quyền `0600`) trong thư mục riêng của từng biến thể — `$XDG_STATE_HOME/gehihi-wibu/` hoặc `$XDG_STATE_HOME/gehihi-voice-device-control/` (mặc định `~/.local/state/gehihi-{wibu|voice-device-control}/` nếu chưa đặt `XDG_STATE_HOME`):
     - `wayland_restore_token` — quyền chia sẻ màn hình chính (`ScreenCast`).
     - `wayland_control_restore_token` — quyền điều khiển `RemoteDesktop` / EIS (`Portal`).
     - `wayland_wlr_screencast_restore_token` — quyền chụp ảnh xác minh fallback trên wlroots.
@@ -19,11 +19,11 @@
 - **Focus bàn phím và dừng khẩn tool:**
   - Bấm các nút trên HUD/thanh công cụ (Mic, `CancelActiveTools`, đổi tỷ lệ, đổi góc) mặc định không chiếm focus từ ứng dụng khác. Nếu cần gõ văn bản/IME, hãy mở khung nhập văn bản (composer) để ứng dụng tạm cấp focus bàn phím (`KeyboardInteractivity::OnDemand` trên Wayland / gỡ `WS_EX_NOACTIVATE` và gọi `focus_window()` trên Windows).
   - Khi cần hủy gấp tool đang chạy, bấm biểu tượng dừng (`CancelActiveTools`) ngay trên thanh trạng thái.
-- **Lỗi rò rỉ dependency hoặc tính năng chéo giữa `wibu` và `servant`:**
+- **Lỗi rò rỉ dependency hoặc tính năng chéo giữa `wibu` và `voice-device-control`:**
   - Tránh chạy chung nhiều app trong một lệnh `cargo build` (gây Cargo feature unification); luôn dùng `bash scripts/build-desktop.sh`, `bash scripts/build-android-apk.sh`, hoặc truyền `-p <crate>` riêng rẽ.
   - Chạy `bash scripts/verify-artifact-isolation.sh` (hoặc `--release`) để phát hiện sớm rò rỉ dependency/chuỗi/resource.
 - **Lưu ý riêng cho ứng dụng Android:**
   - **Không bật được `AccessibilityService` trên Android 13+ (APK sideload):** Mở *Thông tin ứng dụng* → menu góc trên → chọn **Cho phép cài đặt bị hạn chế (Allow restricted settings)** trước khi quay lại bật Dịch vụ trợ năng.
-  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge_wibu.so` hoặc `libandroid_bridge_servant.so`, và `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
+  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge_wibu.so` hoặc `libandroid_bridge_voice_device_control.so`, và `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
   - **Lỗi VLM API fallback (`click_screen` / `drag_screen`):** Khi dùng fallback trực quan, Android gọi cùng luồng HTTP VLM API tương thích OpenAI như Desktop (`crates/vlm-client`). Hãy kiểm tra `Profile` (`lfm3-vl` hoặc `holo3.1`), `Base URL` hợp lệ (`http://` hoặc `https://`), tùy chọn `Model`, `API Key` và `Timeout ms` (> 0) trong Cài đặt Android, hoặc chọn `off` nếu chỉ muốn dùng UI tree của `AccessibilityService`.
-  - **Ký số APK Release:** Hiện tại `assemble{Wibu,Servant}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký `app-{wibu,servant}-release.apk` bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`. Trước khi phân phối công khai lên store, hãy cấu hình release keystore riêng trong `signingConfigs` của Gradle.
+  - **Ký số APK Release:** Hiện tại `assemble{Wibu,VoiceDeviceControl}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký `app-{wibu,voiceDeviceControl}-release.apk` bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`. Trước khi phân phối công khai lên store, hãy cấu hình release keystore riêng trong `signingConfigs` của Gradle.

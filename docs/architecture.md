@@ -2,12 +2,12 @@
 
 ## Cargo Workspace (3 tầng đối xứng: `crates/` → `platforms/` → `apps/`)
 
-Dự án dùng một nhánh **`main`** duy nhất dưới dạng **Virtual Workspace** (`edition = "2024"`, `resolver = "3"`, **20 crates**) để đóng gói độc lập cả hai biến thể **`gehihi-wibu`** và **`gehihi-servant`** với đồ thị phụ thuộc một chiều:
+Dự án dùng một nhánh **`main`** duy nhất dưới dạng **Virtual Workspace** (`edition = "2024"`, `resolver = "3"`, **20 crates**) để đóng gói độc lập cả hai biến thể **`gehihi-wibu`** và **`gehihi voice device control`** (`gehihi-voice-device-control`) với đồ thị phụ thuộc một chiều:
 
 ### Tầng 1: `crates/` — Core 100% OS-agnostic (0 code Wayland / Win32 / JNI)
 - `crates/platform-ports`: Các trait cổng điều khiển/nhập liệu/hệ thống/thiết bị độc lập hệ điều hành, DTO và pure validator (`anyhow`, `bytes`, `serde`).
 - `crates/variant-wibu`: Hằng số định danh (`gehihi-wibu`, `com.gehihiwibu.android`, giọng mặc định `ja-jp-assistant-7`) và `PromptPersona` anime (`em` / `senpai`). Chỉ được depend bởi `apps/gehihi-wibu` và `platforms/android-bridge-wibu`.
-- `crates/variant-servant`: Hằng số định danh (`gehihi-servant`, `com.gehihiservant.android`, giọng mặc định `Aoede`) và `PromptPersona` trung lập (`tôi` / `bạn`). Chỉ được depend bởi `apps/gehihi-servant` và `platforms/android-bridge-servant`.
+- `crates/variant-voice-device-control`: Hằng số định danh (`gehihi-voice-device-control`, `gehihi voice device control`, `com.gehihivoicedevicecontrol.android`, giọng mặc định `Aoede`) và `PromptPersona` trung lập (`tôi` / `bạn`). Chỉ được depend bởi `apps/gehihi-voice-device-control` và `platforms/android-bridge-voice-device-control`.
 - `crates/avatar-core`: *(Chỉ `gehihi-wibu`)* Engine nhân vật 3D thuần CPU độc lập GPU hỗ trợ **VRM 0.0 / 1.0**, **PMX 2.0 / 2.1**, hoạt ảnh **VRMA 1.0**, vật lý Verlet **SpringBone**, lip-sync và `AssetSource` đa nền tảng.
 - `crates/avatar-wgpu`: *(Chỉ `gehihi-wibu`)* Pipeline render 3D `wgpu` tái sử dụng (MToon shader, Toon LUT, Sphere/Matcap maps, viền outline, blit) kèm helper `select_transparent_alpha_mode` / `select_surface_format`.
 - `crates/gemini-live`: WebSocket client kết nối Gemini Live & giao thức `BidiGenerateContent` (dùng `clientContent` với `turnComplete: true` cho tin nhắn văn bản; không bật `proactivity`).
@@ -27,31 +27,31 @@ Dự án dùng một nhánh **`main`** duy nhất dưới dạng **Virtual Works
 - `platforms/windows`: Toàn bộ backend Windows (`Win32` SendInput, Clipboard, `xcap`, Core Audio WASAPI, WMI/DDC brightness, Per-Monitor DPI v2). Feature tùy chọn **`cursor-tracking`** (`GetCursorPos`; chỉ bật ở `gehihi-wibu`).
 - `platforms/android-bridge-core`: Lõi cầu nối Android **không phụ thuộc `uniffi`** và trung lập về biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs`, `jni_init.rs` với đúng 1 hàm JNI mỏng `nativeInitAndroidContext`, cùng `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs`). Có bin `uniffi-bindgen` sau feature tùy chọn **`bindgen-cli`**.
 - `platforms/android-bridge-wibu`: Wrapper **UniFFI 0.32** gắn `variant-wibu` + `session-runtime/voice-fx`, biên dịch thành `libandroid_bridge_wibu.so`.
-- `platforms/android-bridge-servant`: Wrapper **UniFFI 0.32** gắn `variant-servant` (không `voice-fx`), biên dịch thành `libandroid_bridge_servant.so`.
+- `platforms/android-bridge-voice-device-control`: Wrapper **UniFFI 0.32** gắn `variant-voice-device-control` (không `voice-fx`), biên dịch thành `libandroid_bridge_voice_device_control.so`.
 
 ### Tầng 3: `apps/` — Ứng dụng đầu cuối
 - `apps/gehihi-wibu`: Desktop shell nhân vật 3D VRM/PMX + Voice FX + `cursor-tracking` + `SetAvatarStateTool` + `variant-wibu`.
-- `apps/gehihi-servant`: Desktop shell thanh công cụ gọn nhẹ + `variant-servant`, hoàn toàn không kéo `avatar-core`, `avatar-wgpu`, `voice-fx`, `playback-reference`, `cursor-tracking`, `glam`, `gltf`, hay `zip`.
+- `apps/gehihi-voice-device-control`: Desktop shell thanh công cụ gọn nhẹ + `variant-voice-device-control`, hoàn toàn không kéo `avatar-core`, `avatar-wgpu`, `voice-fx`, `playback-reference`, `cursor-tracking`, `glam`, `gltf`, hay `zip`.
 - `apps/android`: Dự án Gradle đa flavor (`namespace = "com.gehihi.android"`):
   - `:uniffi-bindings-wibu`: Kotlin bindings sinh tự động từ `android-bridge-wibu` + `jna:5.17.0@aar`.
-  - `:uniffi-bindings-servant`: Kotlin bindings sinh tự động từ `android-bridge-servant` + `jna:5.17.0@aar`.
-  - `:app`: Shared UI/services tại `src/main/`, flavor overrides tại `src/wibu/` (`applicationId = "com.gehihiwibu.android"`) và `src/servant/` (`applicationId = "com.gehihiservant.android"`). Giữ nguyên `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
+  - `:uniffi-bindings-voice-device-control`: Kotlin bindings sinh tự động từ `android-bridge-voice-device-control` + `jna:5.17.0@aar`.
+  - `:app`: Shared UI/services tại `src/main/`, flavor overrides tại `src/wibu/` (`applicationId = "com.gehihiwibu.android"`) và `src/voiceDeviceControl/` (`applicationId = "com.gehihivoicedevicecontrol.android"`). Giữ nguyên `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
 
 ## Ma trận Cargo feature & cô lập biến thể
 
 | Crate / Deliverable | `variant-*` | `avatar` / `avatar-*` | `voice-fx` | `playback-reference` | `cursor-tracking` |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | `gehihi-wibu` | `variant-wibu` | ✅ | ✅ | ✅ | ✅ |
-| `gehihi-servant` | `variant-servant` | ❌ | ❌ | ❌ | ❌ |
+| `gehihi-voice-device-control` | `variant-voice-device-control` | ❌ | ❌ | ❌ | ❌ |
 | `android-bridge-wibu` | `variant-wibu` | ❌ | ✅ | ❌ | ❌ |
-| `android-bridge-servant` | `variant-servant` | ❌ | ❌ | ❌ | ❌ |
+| `android-bridge-voice-device-control` | `variant-voice-device-control` | ❌ | ❌ | ❌ | ❌ |
 | `android-bridge-core` | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 > Luôn build/clippy từng biến thể bằng lệnh `-p` riêng rẽ (không gộp nhiều app vào một lệnh `cargo build` chung) để tránh Cargo feature unification. Script `scripts/verify-artifact-isolation.sh` tự động kiểm chứng Cargo dep-tree, source-tree, Desktop binaries (Linux ELF & Windows PE `.exe`), và Android APKs/`.so`.
 
 ## Sẵn sàng cho nhân vật 3D trên Android (`wibu`)
 
-Kiến trúc đã chuẩn bị sẵn 3 móc nối sạch để tích hợp Avatar 3D lên flavor `wibu` mà không ảnh hưởng `servant`:
+Kiến trúc đã chuẩn bị sẵn 3 móc nối sạch để tích hợp Avatar 3D lên flavor `wibu` mà không ảnh hưởng `voiceDeviceControl`:
 1. `crates/avatar-core` và `crates/avatar-wgpu` hoàn toàn độc lập `egui`/`winit` và đã có sẵn `select_transparent_alpha_mode` / `select_surface_format`.
 2. `crates/agent-tools` có sẵn feature `avatar` chứa `SetAvatarStateTool` (Android hiện chưa bật).
 3. `crates/session-runtime::LiveVoiceSession` hỗ trợ `playback-reference` + `emit_playback_reference: bool` để cấp dữ liệu cho `LipSyncAnalyzer`.
@@ -60,9 +60,9 @@ Kiến trúc đã chuẩn bị sẵn 3 móc nối sạch để tích hợp Avata
 
 1. **Tạo file tool mới** theo đúng phạm vi nền tảng / biến thể:
    - Tool dùng chung đa nền tảng: `crates/agent-tools/src/<ten_tool>.rs`.
-   - Tool riêng desktop: `apps/gehihi-wibu/src/tools/<ten_tool>.rs` và/hoặc `apps/gehihi-servant/src/tools/<ten_tool>.rs`.
-   - Tool riêng Android: `platforms/android-bridge-core/src/<ten_tool>.rs` (dùng chung) hoặc `platforms/android-bridge-{wibu|servant}/src/`.
-2. **Đăng ký 1 dòng** trong `register_common_tools` (`crates/agent-tools/src/lib.rs`), `build_desktop_tools` (`apps/gehihi-{wibu|servant}/src/tools/mod.rs`), hoặc `AndroidRuntime::start_session_inner` (`platforms/android-bridge-core/src/runtime.rs`).
+   - Tool riêng desktop: `apps/gehihi-wibu/src/tools/<ten_tool>.rs` và/hoặc `apps/gehihi-voice-device-control/src/tools/<ten_tool>.rs`.
+   - Tool riêng Android: `platforms/android-bridge-core/src/<ten_tool>.rs` (dùng chung) hoặc `platforms/android-bridge-{wibu|voice-device-control}/src/`.
+2. **Đăng ký 1 dòng** trong `register_common_tools` (`crates/agent-tools/src/lib.rs`), `build_desktop_tools` (`apps/gehihi-{wibu|voice-device-control}/src/tools/mod.rs`), hoặc `AndroidRuntime::start_session_inner` (`platforms/android-bridge-core/src/runtime.rs`).
 
 ## Kiểm tra đa nền tảng & cô lập biến thể
 

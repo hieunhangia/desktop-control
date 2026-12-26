@@ -1,7 +1,0 @@
-[package]
-name = "variant-servant"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-live-session.workspace = true

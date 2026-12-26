@@ -21,7 +21,7 @@ Options:
   --tree-only        Run ONLY Cargo dependency tree + source isolation checks
   --skip-desktop     Skip Desktop binary byte-level scan
   --skip-android     Skip Android APK and .so deep scan
-  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/gehihi-{wibu,servant}.exe
+  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/gehihi-{wibu,voice-device-control}.exe
   --all-abis         Require both arm64-v8a and x86_64 .so entries in APKs (default: arm64-v8a)
   -h, --help         Show this help message and exit
 EOF
@@ -93,16 +93,16 @@ check_cargo_tree() {
     echo "  PASS: ${pkg} dependency tree is isolated"
 }
 
-check_cargo_tree "gehihi-servant" \
+check_cargo_tree "gehihi-voice-device-control" \
     'variant-wibu|avatar-core|avatar-wgpu|voice-fx|playback-reference|cursor-tracking|\bglam\b|\bgltf\b|\bzip\b|agent-tools feature "avatar"'
 check_cargo_tree "gehihi-wibu" \
-    'variant-servant'
-check_cargo_tree "android-bridge-servant" \
+    'variant-voice-device-control'
+check_cargo_tree "android-bridge-voice-device-control" \
     'variant-wibu|voice-fx|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
 check_cargo_tree "android-bridge-wibu" \
-    'variant-servant|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
+    'variant-voice-device-control|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
 check_cargo_tree "android-bridge-core" \
-    'variant-wibu|variant-servant|voice-fx|playback-reference|\buniffi\b'
+    'variant-wibu|variant-voice-device-control|voice-fx|playback-reference|\buniffi\b'
 
 # ---------------------------------------------------------------------------
 # 2. Source-tree isolation (always runs)
@@ -128,13 +128,13 @@ CHECKS = [
             "platforms/windows",
             "platforms/desktop-common",
         ],
-        r"gehihi-wibu|gehihi-servant|variant_wibu|variant_servant|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
+        r"gehihi-wibu|gehihi-voice-device-control|gehihi voice device control|variant_wibu|variant_voice_device_control|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
     ),
     (
-        "servant Rust crates",
+        "voice-device-control Rust crates",
         [
-            "apps/gehihi-servant",
-            "platforms/android-bridge-servant",
+            "apps/gehihi-voice-device-control",
+            "platforms/android-bridge-voice-device-control",
         ],
         r"wibu|avatar[-_ ]?(core|wgpu|state|dir|model)|voice[-_ ]?fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|mtoon\.wgsl|springbone",
     ),
@@ -144,13 +144,13 @@ CHECKS = [
             "apps/android/app/src/main",
             "apps/android/app/proguard-rules.pro",
         ],
-        r"gehihi-wibu|gehihi_wibu|gehihi-servant|gehihi_servant|com\.gehihiwibu|com\.gehihiservant|android_bridge_wibu|android_bridge_servant|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
+        r"gehihi-wibu|gehihi_wibu|gehihi-voice-device-control|gehihi_voice_device_control|gehihi voice device control|com\.gehihiwibu|com\.gehihivoicedevicecontrol|android_bridge_wibu|android_bridge_voice_device_control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
     ),
     (
-        "android servant flavor & bindings",
+        "android voiceDeviceControl flavor & bindings",
         [
-            "apps/android/app/src/servant",
-            "apps/android/uniffi-bindings-servant",
+            "apps/android/app/src/voiceDeviceControl",
+            "apps/android/uniffi-bindings-voice-device-control",
         ],
         r"wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides",
     ),
@@ -160,7 +160,7 @@ CHECKS = [
             "apps/android/app/src/wibu",
             "apps/android/uniffi-bindings-wibu",
         ],
-        r"servant|giọng điệu trung lập",
+        r"voice-device-control|voice_device_control|voicedevicecontrol|voice device control|giọng điệu trung lập",
     ),
 ]
 
@@ -220,12 +220,12 @@ if [[ "${SKIP_DESKTOP}" -eq 0 ]]; then
     echo "==> [3/4] Desktop binary byte-level isolation scan (${PROFILE})"
 
     DESKTOP_TARGETS=(
-        "servant:${REPO_ROOT}/target/${PROFILE}/gehihi-servant:linux"
+        "voice-device-control:${REPO_ROOT}/target/${PROFILE}/gehihi-voice-device-control:linux"
         "wibu:${REPO_ROOT}/target/${PROFILE}/gehihi-wibu:linux"
     )
     if [[ "${INCLUDE_WINDOWS}" -eq 1 ]]; then
         DESKTOP_TARGETS+=(
-            "servant:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-servant.exe:windows"
+            "voice-device-control:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-voice-device-control.exe:windows"
             "wibu:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-wibu.exe:windows"
         )
     fi
@@ -255,7 +255,7 @@ repo_root = sys.argv[1]
 profile = sys.argv[2]
 entries = sys.argv[3:]
 
-# In release builds with LTO, LLVM lowers the 5-byte `variant_servant::DEFAULT_VOICE.to_string()`
+# In release builds with LTO, LLVM lowers the 5-byte `variant_voice_device_control::DEFAULT_VOICE.to_string()`
 # ("Aoede") into inline x86_64 immediate stores:
 #   mov byte ptr [reg+4], 'e'  ; c6 40..47 04 65
 #   mov dword ptr [reg], 'Aoed'; c7 00..07 41 6f 65 64
@@ -264,9 +264,10 @@ INLINE_AOEDE_X86_64_RE = re.compile(
 )
 
 RULES = {
-    "servant": {
+    "voice-device-control": {
         "required": [
-            "gehihi-servant",
+            "gehihi voice device control",
+            "gehihi-voice-device-control",
             "Aoede",
             "giọng điệu trung lập",
         ],
@@ -304,10 +305,11 @@ RULES = {
             "set_avatar_state",
         ],
         "forbidden": [
-            "gehihi-servant",
-            "gehihi_servant",
-            "variant_servant",
-            "com.gehihiservant.android",
+            "gehihi-voice-device-control",
+            "gehihi_voice_device_control",
+            "gehihi voice device control",
+            "variant_voice_device_control",
+            "com.gehihivoicedevicecontrol.android",
             "giọng điệu trung lập",
             "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn",
         ],
@@ -395,7 +397,7 @@ fi
 if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     echo "==> [4/4] Android APK & .so deep isolation scan (${PROFILE})"
 
-    SERVANT_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/servant/${PROFILE}/app-servant-${PROFILE}.apk"
+    VDC_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/voiceDeviceControl/${PROFILE}/app-voiceDeviceControl-${PROFILE}.apk"
     WIBU_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/wibu/${PROFILE}/app-wibu-${PROFILE}.apk"
 
     RELEASE_HINT=""
@@ -413,9 +415,9 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
         echo "Hint: build it with: bash scripts/build-android-apk.sh --variant wibu${RELEASE_HINT}${ABIS_HINT}" >&2
         MISSING_APK=1
     fi
-    if [[ ! -f "${SERVANT_APK}" ]]; then
-        echo "Error: missing Android APK: ${SERVANT_APK}" >&2
-        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant servant${RELEASE_HINT}${ABIS_HINT}" >&2
+    if [[ ! -f "${VDC_APK}" ]]; then
+        echo "Error: missing Android APK: ${VDC_APK}" >&2
+        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant voice-device-control${RELEASE_HINT}${ABIS_HINT}" >&2
         MISSING_APK=1
     fi
     if [[ "${MISSING_APK}" -ne 0 ]]; then
@@ -438,7 +440,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
         REQUESTED_ABIS=(arm64-v8a x86_64)
     fi
 
-    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${WIBU_APK}" "${SERVANT_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
+    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${WIBU_APK}" "${VDC_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
 import re
 import subprocess
 import sys
@@ -448,28 +450,29 @@ repo_root = sys.argv[1]
 profile = sys.argv[2]
 aapt2_bin = sys.argv[3]
 wibu_apk = sys.argv[4]
-servant_apk = sys.argv[5]
+vdc_apk = sys.argv[5]
 abis = sys.argv[6:]
 
 APK_RULES = {
-    "servant": {
-        "path": servant_apk,
-        "expected_so": "libandroid_bridge_servant.so",
+    "voice-device-control": {
+        "path": vdc_apk,
+        "expected_so": "libandroid_bridge_voice_device_control.so",
         "forbidden_sos": ["libandroid_bridge_wibu.so", "libandroid_bridge.so"],
-        "package": "com.gehihiservant.android",
-        "label": "gehihi-servant",
+        "package": "com.gehihivoicedevicecontrol.android",
+        "label": "gehihi voice device control",
         "required_so": [
-            "android_bridge_servant",
-            "gehihi-servant",
+            "android_bridge_voice_device_control",
+            "gehihi-voice-device-control",
             "Aoede",
             "giọng điệu trung lập",
         ],
         "required_dex_arsc": [
-            "gehihi_servant_config",
-            "gehihi_servant_agent",
-            "com.gehihiservant.android",
-            "android_bridge_servant",
-            "gehihi-servant",
+            "gehihi_voice_device_control_config",
+            "gehihi_voice_device_control_agent",
+            "com.gehihivoicedevicecontrol.android",
+            "android_bridge_voice_device_control",
+            "gehihi-voice-device-control",
+            "gehihi voice device control",
         ],
         "forbidden": [
             "gehihi-wibu",
@@ -496,7 +499,7 @@ APK_RULES = {
     "wibu": {
         "path": wibu_apk,
         "expected_so": "libandroid_bridge_wibu.so",
-        "forbidden_sos": ["libandroid_bridge_servant.so", "libandroid_bridge.so"],
+        "forbidden_sos": ["libandroid_bridge_voice_device_control.so", "libandroid_bridge.so"],
         "package": "com.gehihiwibu.android",
         "label": "gehihi-wibu",
         "required_so": [
@@ -515,10 +518,11 @@ APK_RULES = {
             "AndroidVoiceFxConfig",
         ],
         "forbidden": [
-            "gehihi-servant",
-            "gehihi_servant",
-            "com.gehihiservant.android",
-            "android_bridge_servant",
+            "gehihi-voice-device-control",
+            "gehihi_voice_device_control",
+            "gehihi voice device control",
+            "com.gehihivoicedevicecontrol.android",
+            "android_bridge_voice_device_control",
             "giọng điệu trung lập",
             "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn",
             "avatar_core",

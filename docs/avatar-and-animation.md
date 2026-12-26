@@ -1,6 +1,6 @@
 # Nhân vật 3D VRM / PMX & Hệ thống Hoạt ảnh VRMA *(chỉ `gehihi-wibu`)*
 
-> **Phạm vi:** Toàn bộ tính năng nhân vật 3D (`crates/avatar-core`, `crates/avatar-wgpu`, `agent-tools/avatar`, `cursor-tracking`) chỉ thuộc về biến thể **`gehihi-wibu`**. Biến thể **`gehihi-servant`** sử dụng thanh công cụ gọn nhẹ và loại bỏ hoàn toàn các dependency/module 3D.
+> **Phạm vi:** Toàn bộ tính năng nhân vật 3D (`crates/avatar-core`, `crates/avatar-wgpu`, `agent-tools/avatar`, `cursor-tracking`) chỉ thuộc về biến thể **`gehihi-wibu`**. Biến thể **`gehihi voice device control`** (`gehihi-voice-device-control`) sử dụng thanh công cụ gọn nhẹ và loại bỏ hoàn toàn các dependency/module 3D.
 
 Ứng dụng `gehihi-wibu` hiển thị trợ lý dưới dạng nhân vật 3D nổi trong suốt kích thước cơ sở `260×320` (phóng/thu linh hoạt `0.5x`, `1x`, `1.3x`, `1.6x`, `2x`) từ thư mục `avatars/` nằm cùng cấp với tệp chạy ứng dụng (tự động tạo thư mục này khi khởi động nếu chưa có):
 

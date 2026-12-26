@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "apps/gehihi-servant",
+    "apps/gehihi-voice-device-control",
     "apps/gehihi-wibu",
     "crates/agent-tools",
     "crates/avatar-core",
@@ -10,12 +10,12 @@ members = [
     "crates/platform-ports",
     "crates/session-runtime",
     "crates/tavily-client",
-    "crates/variant-servant",
+    "crates/variant-voice-device-control",
     "crates/variant-wibu",
     "crates/vlm-client",
     "crates/voice-audio",
     "platforms/android-bridge-core",
-    "platforms/android-bridge-servant",
+    "platforms/android-bridge-voice-device-control",
     "platforms/android-bridge-wibu",
     "platforms/desktop-common",
     "platforms/wayland",
@@ -41,7 +41,7 @@ platform-wayland = { path = "platforms/wayland" }
 platform-windows = { path = "platforms/windows" }
 session-runtime = { path = "crates/session-runtime" }
 tavily-client = { path = "crates/tavily-client" }
-variant-servant = { path = "crates/variant-servant" }
+variant-voice-device-control = { path = "crates/variant-voice-device-control" }
 variant-wibu = { path = "crates/variant-wibu" }
 vlm-client = { path = "crates/vlm-client" }
 voice-audio = { path = "crates/voice-audio" }

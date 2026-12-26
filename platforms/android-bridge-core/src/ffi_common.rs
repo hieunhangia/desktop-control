@@ -1,5 +1,5 @@
 //! Shared UniFFI 0.32 DTOs, callback interface, and adapter included via `#[path]`
-//! by `android-bridge-wibu` and `android-bridge-servant`.
+//! by `android-bridge-wibu` and `android-bridge-voice-device-control`.
 
 use std::fmt;
 use std::sync::Arc;

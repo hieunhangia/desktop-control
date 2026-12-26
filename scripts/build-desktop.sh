@@ -7,10 +7,10 @@ RELEASE=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <wibu|servant|all>] [--target <linux|windows|all>] [--release] [-h|--help]
+Usage: $0 [--variant <wibu|voice-device-control|all>] [--target <linux|windows|all>] [--release] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: wibu, servant, or all (default: all)
+  --variant <name>  Variant to build: wibu, voice-device-control, or all (default: all)
   --target <name>   Target OS to build: linux, windows, or all (default: linux)
   --release         Build in release mode (default: debug)
   -h, --help        Show this help message and exit
@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (wibu|servant|all)" >&2
+                echo "Error: --variant requires a value (wibu|voice-device-control|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -55,10 +55,10 @@ done
 
 case "${VARIANT}" in
     wibu) VARIANTS=(wibu) ;;
-    servant) VARIANTS=(servant) ;;
-    all) VARIANTS=(wibu servant) ;;
+    voice-device-control) VARIANTS=(voice-device-control) ;;
+    all) VARIANTS=(wibu voice-device-control) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected wibu, servant, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected wibu, voice-device-control, or all)" >&2
         usage >&2
         exit 1
         ;;

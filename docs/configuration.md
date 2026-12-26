@@ -6,14 +6,14 @@ Sao chép `.env.example` thành `.env` và điền thông tin phù hợp:
 cp .env.example .env
 ```
 
-## 1. Biến môi trường dùng chung (`gehihi-wibu` & `gehihi-servant`)
+## 1. Biến môi trường dùng chung (`gehihi-wibu` & `gehihi-voice-device-control`)
 
-Áp dụng cho cả `apps/gehihi-wibu/src/config.rs` và `apps/gehihi-servant/src/config.rs` (cùng `ui/shell/`, `ui/hud/`, `ui/gpu.rs`, `main.rs`):
+Áp dụng cho cả `apps/gehihi-wibu/src/config.rs` và `apps/gehihi-voice-device-control/src/config.rs` (cùng `ui/shell/`, `ui/hud/`, `ui/gpu.rs`, `main.rs`):
 
 | Biến | Bắt buộc | Mặc định | Mô tả |
 | :--- | :---: | :--- | :--- |
 | `GEMINI_API_KEY` | Có | — | API key Google Gemini. |
-| `GEMINI_VOICE` | Không | `ja-jp-assistant-7` (`wibu`) / `Aoede` (`servant`) | Tên giọng đọc (để trống sẽ tự dùng giá trị mặc định trong `crates/variant-{wibu,servant}`). |
+| `GEMINI_VOICE` | Không | `ja-jp-assistant-7` (`wibu`) / `Aoede` (`voice-device-control`) | Tên giọng đọc (để trống sẽ tự dùng giá trị mặc định trong `crates/variant-{wibu,voice-device-control}`). |
 | `GEMINI_THINKING_LEVEL` | Không | *(trống)* | Mức độ suy luận: `minimal`, `low`, `medium`, hoặc `high`. |
 | `GEMINI_MEDIA_RESOLUTION` | Không | `medium` | Độ phân giải media gửi lên Gemini Live (`low`, `medium`, `high`, hoặc `auto` để bỏ qua `mediaResolution` trong `setup`). Ánh xạ sang ngân sách token thị giác; ảnh chụp màn hình phía client luôn thu phóng tối đa `768 px`. |
 | `TAVILY_API_KEY` | Không | *(trống)* | API key Tavily; khi cấu hình sẽ tự động kích hoạt tool `web_search`. |
@@ -36,11 +36,11 @@ cp .env.example .env
 | `GEHIHI_HIDE_FROM_CAPTURE` | Không | `false` | *(Chỉ Windows)* Ẩn cửa sổ/thanh công cụ trợ lý khỏi ảnh chụp màn hình, quay màn hình và chia sẻ màn hình (`true`/`false`). |
 | `GEHIHI_CLICK_THROUGH` | Không | `true` | Bật/tắt chế độ cho phép chuột bấm xuyên qua vùng trong suốt bên ngoài các nút/thẻ HUD tương tác (`true`/`false`). |
 | `GEHIHI_GPU_MODE` | Không | `auto` | Ưu tiên chọn adapter GPU trên `wgpu`: `auto` (ưu tiên GPU rời hoạt động tốt, fallback iGPU), `discrete` (`high`/`dedicated`), hoặc `integrated` (`low`/`igpu`). |
-| `RUST_LOG` | Không | Release: `info`; Debug: `info` + `debug` cho các crate tương ứng của biến thể (`gehihi_wibu` kèm `avatar_core`/`avatar_wgpu`; `gehihi_servant` không có avatar) | Bộ lọc mức log cho `tracing-subscriber` (`DEFAULT_LOG_FILTER` trong `apps/gehihi-{wibu,servant}/src/main.rs`). |
+| `RUST_LOG` | Không | Release: `info`; Debug: `info` + `debug` cho các crate tương ứng của biến thể (`gehihi_wibu` kèm `avatar_core`/`avatar_wgpu`; `gehihi_voice_device_control` không có avatar) | Bộ lọc mức log cho `tracing-subscriber` (`DEFAULT_LOG_FILTER` trong `apps/gehihi-{wibu,voice-device-control}/src/main.rs`). |
 
 ## 2. Biến môi trường chỉ dành cho `gehihi-wibu`
 
-Các biến dưới đây **không tồn tại** và bị bỏ qua hoàn toàn trong `gehihi-servant` (do tính năng `avatar` và `voice-fx` không được biên dịch vào `gehihi-servant`):
+Các biến dưới đây **không tồn tại** và bị bỏ qua hoàn toàn trong `gehihi-voice-device-control` (do tính năng `avatar` và `voice-fx` không được biên dịch vào `gehihi-voice-device-control`):
 
 | Biến | Bắt buộc | Mặc định | Mô tả |
 | :--- | :---: | :--- | :--- |

@@ -8,10 +8,10 @@ SKIP_BINDGEN=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <wibu|servant|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
+Usage: $0 [--variant <wibu|voice-device-control|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: wibu, servant, or all (default: all)
+  --variant <name>  Variant to build: wibu, voice-device-control, or all (default: all)
   --release         Build in release mode (default: debug)
   --all-abis        Build both arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-bindgen    Skip regenerating Kotlin UniFFI bindings
@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (wibu|servant|all)" >&2
+                echo "Error: --variant requires a value (wibu|voice-device-control|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -56,10 +56,10 @@ done
 
 case "${VARIANT}" in
     wibu) VARIANTS=(wibu) ;;
-    servant) VARIANTS=(servant) ;;
-    all) VARIANTS=(wibu servant) ;;
+    voice-device-control) VARIANTS=(voice-device-control) ;;
+    all) VARIANTS=(wibu voice-device-control) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected wibu, servant, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected wibu, voice-device-control, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -211,9 +211,19 @@ echo "Using ANDROID_HOME=${ANDROID_HOME}"
 echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
 
 for v in "${VARIANTS[@]}"; do
+    case "${v}" in
+        wibu)
+            flavor_dir="wibu"
+            lib_slug="wibu"
+            ;;
+        voice-device-control)
+            flavor_dir="voiceDeviceControl"
+            lib_slug="voice_device_control"
+            ;;
+    esac
     pkg="android-bridge-${v}"
-    so_name="libandroid_bridge_${v}.so"
-    out_dir="${REPO_ROOT}/apps/android/app/src/${v}/jniLibs"
+    so_name="libandroid_bridge_${lib_slug}.so"
+    out_dir="${REPO_ROOT}/apps/android/app/src/${flavor_dir}/jniLibs"
 
     echo ""
     echo "==> Building ${pkg} into ${out_dir}"
@@ -237,18 +247,18 @@ for v in "${VARIANTS[@]}"; do
     if [[ "${SKIP_BINDGEN}" -eq 0 ]]; then
         bindings_out="${REPO_ROOT}/apps/android/uniffi-bindings-${v}/src/main/java"
         bindings_pkg_dir="${bindings_out}/com/gehihi/android/uniffi"
-        expected_kt="${bindings_pkg_dir}/android_bridge_${v}.kt"
+        expected_kt="${bindings_pkg_dir}/android_bridge_${lib_slug}.kt"
         config_path="${REPO_ROOT}/platforms/${pkg}/uniffi.toml"
         bindgen_lib="${out_dir}/arm64-v8a/${so_name}"
         if [[ "${RELEASE}" -eq 1 ]]; then
             echo "==> Building unstripped host ${pkg} library for UniFFI metadata extraction"
             cargo build --locked -p "${pkg}" --lib
-            if [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge_${v}.so" ]]; then
-                bindgen_lib="${REPO_ROOT}/target/debug/libandroid_bridge_${v}.so"
-            elif [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge_${v}.dylib" ]]; then
-                bindgen_lib="${REPO_ROOT}/target/debug/libandroid_bridge_${v}.dylib"
+            if [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge_${lib_slug}.so" ]]; then
+                bindgen_lib="${REPO_ROOT}/target/debug/libandroid_bridge_${lib_slug}.so"
+            elif [[ -f "${REPO_ROOT}/target/debug/libandroid_bridge_${lib_slug}.dylib" ]]; then
+                bindgen_lib="${REPO_ROOT}/target/debug/libandroid_bridge_${lib_slug}.dylib"
             else
-                echo "Error: host libandroid_bridge_${v} library not found under ${REPO_ROOT}/target/debug" >&2
+                echo "Error: host libandroid_bridge_${lib_slug} library not found under ${REPO_ROOT}/target/debug" >&2
                 exit 1
             fi
         fi

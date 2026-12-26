@@ -39,8 +39,8 @@ cp .env.example .env
 # Chạy biến thể gehihi-wibu (cần avatars/animations/idle.vrma nếu dùng model 3D)
 cargo run -p gehihi-wibu
 
-# Chạy biến thể gehihi-servant (thanh công cụ gọn nhẹ, không cần avatars/)
-cargo run -p gehihi-servant
+# Chạy biến thể gehihi voice device control (thanh công cụ gọn nhẹ, không cần avatars/)
+cargo run -p gehihi-voice-device-control
 ```
 
 Chạy kiểm tra đầy đủ trên toàn bộ **20 crates** của Cargo workspace 3 tầng (`crates/`, `platforms/`, `apps/`):
@@ -75,7 +75,7 @@ bash scripts/verify-artifact-isolation.sh --release --include-windows
 
 ## 3. Build Desktop qua `scripts/build-desktop.sh`
 
-`Cargo.toml` đã cấu hình sẵn `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`). Script `scripts/build-desktop.sh` luôn gọi `cargo build --locked -p gehihi-{wibu|servant}` riêng rẽ để ngăn Cargo feature unification.
+`Cargo.toml` đã cấu hình sẵn `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`). Script `scripts/build-desktop.sh` luôn gọi `cargo build --locked -p gehihi-{wibu|voice-device-control}` riêng rẽ để ngăn Cargo feature unification.
 
 ### Cho Linux
 
@@ -83,13 +83,13 @@ bash scripts/verify-artifact-isolation.sh --release --include-windows
 # Debug cả hai biến thể
 bash scripts/build-desktop.sh --variant all --target linux
 
-# Release cả hai biến thể (hoặc chọn --variant wibu / --variant servant)
+# Release cả hai biến thể (hoặc chọn --variant wibu / --variant voice-device-control)
 bash scripts/build-desktop.sh --variant all --target linux --release
 ```
 
 - File đầu ra:
   - `target/{debug,release}/gehihi-wibu`
-  - `target/{debug,release}/gehihi-servant`
+  - `target/{debug,release}/gehihi-voice-device-control`
 - **Cách chạy:** `dotenvy::dotenv()` tìm tệp `.env` từ thư mục làm việc hiện tại và các thư mục cha (không tự động tìm theo thư mục chứa tệp thực thi), nên hãy chạy từ thư mục chứa `.env`.
 - **Lưu ý:** Bản binary Linux vẫn liên kết động với các thư viện hệ thống chuẩn có sẵn trên desktop Linux như `pipewire`, `alsa`, `wayland`, `glibc`.
 
@@ -110,11 +110,11 @@ Tạo file `.exe` liên kết tĩnh CRT (`-C target-feature=+crt-static`, không
    ```
 3. **File đầu ra:**
    - `target/x86_64-pc-windows-msvc/release/gehihi-wibu.exe`
-   - `target/x86_64-pc-windows-msvc/release/gehihi-servant.exe`
+   - `target/x86_64-pc-windows-msvc/release/gehihi-voice-device-control.exe`
 
 ---
 
-## 4. Build Android APK (`wibu` & `servant`)
+## 4. Build Android APK (`wibu` & `voiceDeviceControl`)
 
 Yêu cầu môi trường: **JDK 17**, **Android SDK 37**, **Android NDK `30.0.16248370`**, **`cargo-ndk`** (`cargo install cargo-ndk`) và Rust target `aarch64-linux-android` (thêm `x86_64-linux-android` nếu build cho emulator).
 
@@ -127,7 +127,7 @@ bash scripts/build-android-apk.sh --variant all --release
 
 # Build riêng từng flavor
 bash scripts/build-android-apk.sh --variant wibu --release
-bash scripts/build-android-apk.sh --variant servant --release
+bash scripts/build-android-apk.sh --variant voice-device-control --release
 
 # Build kèm ABI x86_64 cho máy ảo emulator
 bash scripts/build-android-apk.sh --variant all --all-abis
@@ -141,5 +141,5 @@ bash scripts/build-android-apk.sh --variant all --skip-checks
 
 - **File đầu ra:**
   - `apps/android/app/build/outputs/apk/wibu/{debug,release}/app-wibu-{debug,release}.apk`
-  - `apps/android/app/build/outputs/apk/servant/{debug,release}/app-servant-{debug,release}.apk`
-- Xem hướng dẫn chi tiết về kiến trúc multi-flavor, **UniFFI 0.32**, `android-bridge-{core,wibu,servant}`, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).
+  - `apps/android/app/build/outputs/apk/voiceDeviceControl/{debug,release}/app-voiceDeviceControl-{debug,release}.apk`
+- Xem hướng dẫn chi tiết về kiến trúc multi-flavor, **UniFFI 0.32**, `android-bridge-{core,wibu,voice-device-control}`, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).

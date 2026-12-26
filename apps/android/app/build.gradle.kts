@@ -32,9 +32,9 @@ android {
             dimension = "variant"
             applicationId = "com.gehihiwibu.android"
         }
-        create("servant") {
+        create("voiceDeviceControl") {
             dimension = "variant"
-            applicationId = "com.gehihiservant.android"
+            applicationId = "com.gehihivoicedevicecontrol.android"
         }
     }
 
@@ -100,7 +100,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 
 dependencies {
     "wibuImplementation"(project(":uniffi-bindings-wibu"))
-    "servantImplementation"(project(":uniffi-bindings-servant"))
+    "voiceDeviceControlImplementation"(project(":uniffi-bindings-voice-device-control"))
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")

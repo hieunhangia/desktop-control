@@ -23,21 +23,21 @@ class StaticContractGuardsTest {
         var dir: File? = appDir
         while (dir != null) {
             if (File(dir, "platforms/android-bridge-wibu/src/lib.rs").isFile &&
-                File(dir, "platforms/android-bridge-servant/src/lib.rs").isFile
+                File(dir, "platforms/android-bridge-voice-device-control/src/lib.rs").isFile
             ) {
                 return dir
             }
             dir = dir.parentFile
         }
         throw AssertionError(
-            "Unable to locate repo root containing platforms/android-bridge-{wibu,servant}/src/lib.rs (appDir=$appDir)"
+            "Unable to locate repo root containing platforms/android-bridge-{wibu,voice-device-control}/src/lib.rs (appDir=$appDir)"
         )
     }
 
     @Test
     fun allMainKotlinRegexLiterals_areAndroidIcuCompatible() {
         val appDir = resolveAppDir()
-        val sourceDirs = listOf("src/main/java", "src/wibu/java", "src/servant/java")
+        val sourceDirs = listOf("src/main/java", "src/wibu/java", "src/voiceDeviceControl/java")
             .map { File(appDir, it) }
             .filter { it.isDirectory }
         assertTrue("Expected Kotlin source dirs under $appDir", sourceDirs.isNotEmpty())
@@ -91,7 +91,7 @@ class StaticContractGuardsTest {
             .toSortedSet()
         assertTrue("Expected at least one external JNI function in NativeBridge.kt", kotlinFns.isNotEmpty())
 
-        for (crate in listOf("android-bridge-wibu", "android-bridge-servant")) {
+        for (crate in listOf("android-bridge-wibu", "android-bridge-voice-device-control")) {
             val libFile = File(repoRoot, "platforms/$crate/src/lib.rs")
             assertTrue("Missing $crate lib.rs: $libFile", libFile.isFile)
             val rustFns = rsRegex.findAll(libFile.readText())
@@ -114,14 +114,14 @@ class StaticContractGuardsTest {
         assertTrue(proguard.contains("-keep class com.gehihi.android.uniffi.**"))
         assertTrue(
             "proguard-rules.pro must stay variant-neutral",
-            !proguard.contains("gehihiwibu") && !proguard.contains("gehihiservant")
+            !proguard.contains("gehihiwibu") && !proguard.contains("gehihivoicedevicecontrol")
         )
 
         val manifest = File(appDir, "src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("""android:theme="@style/Theme.Gehihi""""))
         assertTrue(
             "AndroidManifest.xml must stay variant-neutral",
-            !manifest.contains("GehihiWibu") && !manifest.contains("GehihiServant")
+            !manifest.contains("GehihiWibu") && !manifest.contains("GehihiVoiceDeviceControl")
         )
     }
 

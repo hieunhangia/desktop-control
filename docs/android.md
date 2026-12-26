@@ -1,11 +1,11 @@
-# Hướng dẫn Build & Sử dụng Android (`wibu` & `servant`)
+# Hướng dẫn Build & Sử dụng Android (`wibu` & `voiceDeviceControl`)
 
-Ứng dụng Android (`apps/android`) dùng một dự án Gradle đa flavor (**`wibu`** và **`servant`**) trên nhánh `main` duy nhất, kết nối với lõi Rust qua **UniFFI 0.32** bằng các crate cầu nối tách biệt (`platforms/android-bridge-core`, `platforms/android-bridge-wibu`, `platforms/android-bridge-servant`) và 2 Gradle binding module riêng (`:uniffi-bindings-wibu`, `:uniffi-bindings-servant`).
+Ứng dụng Android (`apps/android`) dùng một dự án Gradle đa flavor (**`wibu`** và **`voiceDeviceControl`**) trên nhánh `main` duy nhất, kết nối với lõi Rust qua **UniFFI 0.32** bằng các crate cầu nối tách biệt (`platforms/android-bridge-core`, `platforms/android-bridge-wibu`, `platforms/android-bridge-voice-device-control`) và 2 Gradle binding module riêng (`:uniffi-bindings-wibu`, `:uniffi-bindings-voice-device-control`).
 
 | Flavor | `applicationId` | Nhãn ứng dụng | Native library | Binding module | Tính năng riêng |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`wibu`** | `com.gehihiwibu.android` | `gehihi-wibu` | `libandroid_bridge_wibu.so` | `:uniffi-bindings-wibu` | Persona anime (`ja-jp-assistant-7`), **Voice FX** (`session-runtime/voice-fx`) |
-| **`servant`** | `com.gehihiservant.android` | `gehihi-servant` | `libandroid_bridge_servant.so` | `:uniffi-bindings-servant` | Persona trung lập (`Aoede`), không có Voice FX |
+| **`voiceDeviceControl`** | `com.gehihivoicedevicecontrol.android` | `gehihi voice device control` | `libandroid_bridge_voice_device_control.so` | `:uniffi-bindings-voice-device-control` | Persona trung lập (`Aoede`), không có Voice FX |
 
 ## Yêu cầu hệ thống
 
@@ -32,7 +32,7 @@ bash scripts/build-android-apk.sh
 
 # Build riêng từng flavor
 bash scripts/build-android-apk.sh --variant wibu
-bash scripts/build-android-apk.sh --variant servant
+bash scripts/build-android-apk.sh --variant voice-device-control
 
 # Build release cả hai flavor (R8 minify + shrink resources)
 bash scripts/build-android-apk.sh --variant all --release
@@ -51,24 +51,24 @@ Hoặc chỉ build native `.so` + sinh UniFFI bindings qua `scripts/build-androi
 
 ```bash
 bash scripts/build-android-rust.sh --variant all
-bash scripts/build-android-rust.sh --variant servant --release --all-abis
+bash scripts/build-android-rust.sh --variant voice-device-control --release --all-abis
 ```
 
 Đầu ra APK:
 - **Wibu Debug / Release:**
   - `apps/android/app/build/outputs/apk/wibu/debug/app-wibu-debug.apk`
   - `apps/android/app/build/outputs/apk/wibu/release/app-wibu-release.apk`
-- **Servant Debug / Release:**
-  - `apps/android/app/build/outputs/apk/servant/debug/app-servant-debug.apk`
-  - `apps/android/app/build/outputs/apk/servant/release/app-servant-release.apk`
+- **gehihi voice device control Debug / Release:**
+  - `apps/android/app/build/outputs/apk/voiceDeviceControl/debug/app-voiceDeviceControl-debug.apk`
+  - `apps/android/app/build/outputs/apk/voiceDeviceControl/release/app-voiceDeviceControl-release.apk`
 
-> **Lưu ý ký số:** Hiện tại `assemble{Wibu,Servant}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`; bắt buộc cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
+> **Lưu ý ký số:** Hiện tại `assemble{Wibu,VoiceDeviceControl}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`; bắt buộc cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
 
 Script `build-android-apk.sh` tự động:
-1. Gọi `scripts/build-android-rust.sh` để build riêng từng crate `android-bridge-wibu` / `android-bridge-servant` bằng lệnh `cargo-ndk` độc lập (tránh feature unification), kiểm tra căn chỉnh 16KB bằng `llvm-readelf`, và sinh code Kotlin type-safe bằng `cargo run --locked -p android-bridge-core --features bindgen-cli --bin uniffi-bindgen` vào `apps/android/uniffi-bindings-{wibu,servant}/src/main/java/`.
-2. Chặn mọi file `.so` legacy dưới `apps/android/app/src/main/jniLibs/` hoặc `.so` chéo flavor dưới `src/{wibu,servant}/jniLibs/`.
-3. Chạy Gradle `test{Wibu,Servant}DebugUnitTest`, `lint{Wibu,Servant}{Debug,Release}` và `assemble{Wibu,Servant}{Debug,Release}` với `-PandroidAbis=...`.
-4. Xác minh mỗi APK chỉ chứa đúng `lib/<abi>/libandroid_bridge_{wibu|servant}.so` tương ứng và **mọi file `.so` bên trong APK** (kể cả `libjnidispatch.so` từ JNA `5.17.0@aar`) đạt alignment `>= 0x4000` (16KB page-size cho Android 15+ / Google Play).
+1. Gọi `scripts/build-android-rust.sh` để build riêng từng crate `android-bridge-wibu` / `android-bridge-voice-device-control` bằng lệnh `cargo-ndk` độc lập (tránh feature unification), kiểm tra căn chỉnh 16KB bằng `llvm-readelf`, và sinh code Kotlin type-safe bằng `cargo run --locked -p android-bridge-core --features bindgen-cli --bin uniffi-bindgen` vào `apps/android/uniffi-bindings-{wibu,voice-device-control}/src/main/java/`.
+2. Chặn mọi file `.so` legacy dưới `apps/android/app/src/main/jniLibs/` hoặc `.so` chéo flavor dưới `src/{wibu,voiceDeviceControl}/jniLibs/`.
+3. Chạy Gradle `test{Wibu,VoiceDeviceControl}DebugUnitTest`, `lint{Wibu,VoiceDeviceControl}{Debug,Release}` và `assemble{Wibu,VoiceDeviceControl}{Debug,Release}` với `-PandroidAbis=...`.
+4. Xác minh mỗi APK chỉ chứa đúng `lib/<abi>/libandroid_bridge_{wibu|voice_device_control}.so` tương ứng và **mọi file `.so` bên trong APK** (kể cả `libjnidispatch.so` từ JNA `5.17.0@aar`) đạt alignment `>= 0x4000` (16KB page-size cho Android 15+ / Google Play).
 5. Kiểm tra chữ ký APK bằng `apksigner` (nếu có trong `ANDROID_HOME/build-tools`).
 
 ## Kiểm chứng cô lập APK & `.so`
@@ -85,19 +85,19 @@ bash scripts/verify-artifact-isolation.sh --release --skip-desktop
 
 - **`platforms/android-bridge-core`**: Lõi dùng chung không chứa `uniffi` hay nhận diện biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs` dùng `session-runtime::LiveVoiceSession` + `PlatformPromptProfile::android()`, `jni_init.rs` giữ đúng 1 hàm JNI mỏng `nativeInitAndroidContext` cho `ndk_context`/`tracing-android`, cùng `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs` và bin `uniffi-bindgen` sau feature `bindgen-cli`).
 - **`platforms/android-bridge-wibu`**: Gắn `variant-wibu`, bật `session-runtime/voice-fx`, export UniFFI `libandroid_bridge_wibu.so` (kèm `AndroidVoiceFxConfig`).
-- **`platforms/android-bridge-servant`**: Gắn `variant-servant`, **không** bật `voice-fx`, export UniFFI `libandroid_bridge_servant.so`.
-- **`apps/android/uniffi-bindings-wibu`** & **`apps/android/uniffi-bindings-servant`**: Hai Gradle library module độc lập chứa Kotlin binding sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
+- **`platforms/android-bridge-voice-device-control`**: Gắn `variant-voice-device-control`, **không** bật `voice-fx`, export UniFFI `libandroid_bridge_voice_device_control.so`.
+- **`apps/android/uniffi-bindings-wibu`** & **`apps/android/uniffi-bindings-voice-device-control`**: Hai Gradle library module độc lập chứa Kotlin binding sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
 - **`apps/android/app`**:
   - `namespace = "com.gehihi.android"` dùng chung cho mã nguồn Kotlin/resources nền tảng dưới `src/main/`.
-  - `productFlavors` đặt `applicationId` riêng cho từng biến thể (`com.gehihiwibu.android` vs `com.gehihiservant.android`) và nối dependency cô lập (`"wibuImplementation"(project(":uniffi-bindings-wibu"))`, `"servantImplementation"(project(":uniffi-bindings-servant"))`).
-  - Mã nguồn, layout và strings riêng đặt tại `src/wibu/` và `src/servant/` (bao gồm `gehihi_{wibu|servant}_config`, `gehihi_{wibu|servant}_agent`, và các trường Voice FX chỉ tồn tại ở `src/wibu/`).
+  - `productFlavors` đặt `applicationId` riêng cho từng biến thể (`com.gehihiwibu.android` vs `com.gehihivoicedevicecontrol.android`) và nối dependency cô lập (`"wibuImplementation"(project(":uniffi-bindings-wibu"))`, `"voiceDeviceControlImplementation"(project(":uniffi-bindings-voice-device-control"))`).
+  - Mã nguồn, layout và strings riêng đặt tại `src/wibu/` và `src/voiceDeviceControl/` (bao gồm `gehihi_{wibu|voice_device_control}_config`, `gehihi_{wibu|voice_device_control}_agent`, và các trường Voice FX chỉ tồn tại ở `src/wibu/`).
   - Giữ nguyên kiểm tra nghiêm ngặt `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
 
 ## Cài đặt sideload qua `adb`
 
 ```bash
 adb install -r apps/android/app/build/outputs/apk/wibu/debug/app-wibu-debug.apk
-adb install -r apps/android/app/build/outputs/apk/servant/debug/app-servant-debug.apk
+adb install -r apps/android/app/build/outputs/apk/voiceDeviceControl/debug/app-voiceDeviceControl-debug.apk
 ```
 
 ## Cấu hình & 5 quyền cần cấp

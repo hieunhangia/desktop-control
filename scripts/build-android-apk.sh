@@ -9,10 +9,10 @@ SKIP_CHECKS=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <wibu|servant|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
+Usage: $0 [--variant <wibu|voice-device-control|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: wibu, servant, or all (default: all)
+  --variant <name>  Variant to build: wibu, voice-device-control, or all (default: all)
   --release         Build release APK (default: debug)
   --all-abis        Include arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-rust       Skip invoking build-android-rust.sh
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (wibu|servant|all)" >&2
+                echo "Error: --variant requires a value (wibu|voice-device-control|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -62,10 +62,10 @@ done
 
 case "${VARIANT}" in
     wibu) VARIANTS=(wibu) ;;
-    servant) VARIANTS=(servant) ;;
-    all) VARIANTS=(wibu servant) ;;
+    voice-device-control) VARIANTS=(voice-device-control) ;;
+    all) VARIANTS=(wibu voice-device-control) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected wibu, servant, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected wibu, voice-device-control, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -139,8 +139,12 @@ if [[ -d "${LEGACY_JNILIBS}" ]]; then
 fi
 
 for v in "${VARIANTS[@]}"; do
-    jni_dir="${REPO_ROOT}/apps/android/app/src/${v}/jniLibs"
-    expected_so="libandroid_bridge_${v}.so"
+    case "${v}" in
+        wibu) flavor_dir="wibu"; lib_slug="wibu" ;;
+        voice-device-control) flavor_dir="voiceDeviceControl"; lib_slug="voice_device_control" ;;
+    esac
+    jni_dir="${REPO_ROOT}/apps/android/app/src/${flavor_dir}/jniLibs"
+    expected_so="libandroid_bridge_${lib_slug}.so"
 
     for abi in "${REQUESTED_ABIS[@]}"; do
         so_path="${jni_dir}/${abi}/${expected_so}"
@@ -186,10 +190,20 @@ BUILT_APKS=()
 
 for v in "${VARIANTS[@]}"; do
     case "${v}" in
-        wibu) V_CAP="Wibu"; OTHER_SO="libandroid_bridge_servant.so" ;;
-        servant) V_CAP="Servant"; OTHER_SO="libandroid_bridge_wibu.so" ;;
+        wibu)
+            flavor_dir="wibu"
+            lib_slug="wibu"
+            V_CAP="Wibu"
+            OTHER_SO="libandroid_bridge_voice_device_control.so"
+            ;;
+        voice-device-control)
+            flavor_dir="voiceDeviceControl"
+            lib_slug="voice_device_control"
+            V_CAP="VoiceDeviceControl"
+            OTHER_SO="libandroid_bridge_wibu.so"
+            ;;
     esac
-    expected_so="libandroid_bridge_${v}.so"
+    expected_so="libandroid_bridge_${lib_slug}.so"
 
     if [[ "${SKIP_CHECKS}" -eq 0 ]]; then
         echo ""
@@ -207,7 +221,7 @@ for v in "${VARIANTS[@]}"; do
         "-PandroidAbis=${ANDROID_ABIS}" \
         "assemble${V_CAP}${BUILD_TYPE_CAP}" --no-daemon
 
-    apk_path="${REPO_ROOT}/apps/android/app/build/outputs/apk/${v}/${BUILD_TYPE_LOW}/app-${v}-${BUILD_TYPE_LOW}.apk"
+    apk_path="${REPO_ROOT}/apps/android/app/build/outputs/apk/${flavor_dir}/${BUILD_TYPE_LOW}/app-${flavor_dir}-${BUILD_TYPE_LOW}.apk"
     if [[ ! -f "${apk_path}" ]]; then
         echo "Error: expected APK not found: ${apk_path}" >&2
         exit 1
