@@ -21,6 +21,6 @@
   - Khi cần hủy gấp tool đang chạy, bấm biểu tượng dừng (`CancelActiveTools`) ngay trên thanh trạng thái của HUD.
 - **Lưu ý riêng cho ứng dụng Android:**
   - **Không bật được `AccessibilityService` trên Android 13+ (APK sideload):** Mở *Thông tin ứng dụng* → menu góc trên → chọn **Cho phép cài đặt bị hạn chế (Allow restricted settings)** trước khi quay lại bật Dịch vụ trợ năng.
-  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge.so`, `libjnidispatch.so`, LiteRT-LM) đều đạt căn chỉnh `>= 0x4000`.
-  - **Lỗi model VLM On-device (`.litertlm`):** Phải dùng model **Gemma 4 hỗ trợ đầu vào hình ảnh (vision)**. Nếu GPU backend gặp lỗi trên thiết bị, ứng dụng sẽ tự động fallback về CPU.
+  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge.so`, `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
+  - **Lỗi VLM API fallback (`click_screen` / `drag_screen`):** Khi dùng fallback trực quan, Android gọi cùng luồng HTTP VLM API tương thích OpenAI như Desktop (`crates/vlm-client`). Hãy kiểm tra `Profile` (`lfm3-vl` hoặc `holo3.1`), `Base URL` hợp lệ (`http://` hoặc `https://`), tùy chọn `Model`, `API Key` và `Timeout ms` (> 0) trong Cài đặt Android, hoặc chọn `off` nếu chỉ muốn dùng UI tree của `AccessibilityService`.
   - **Không cài được APK Release:** Bản `app-release-unsigned.apk` chưa được ký số nên `adb install` sẽ từ chối. Hãy dùng APK Debug (`app-debug.apk`) để cài sideload nhanh, hoặc ký APK Release bằng `apksigner` / cấu hình `signingConfigs` trong Gradle trước khi cài.

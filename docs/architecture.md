@@ -27,7 +27,7 @@ Dự án được tổ chức dưới dạng **Virtual Workspace** (`edition = "
 - `apps/gehihi-wibu` *(`default-members`)*: Desktop shell gồm `platform.rs` (dispatch gọn giữa `platform-wayland` và `platform-windows`), `config.rs`, `avatar/`, `tools/` (`press_hotkey`, `DesktopToolPolicy`, re-export `SetAvatarStateTool`), và `ui/` (`shell/{mod.rs, wayland/{mod.rs, tests.rs}, winit.rs, win32.rs}`, `hud/{mod.rs, font_loader.rs}`, `app_state.rs`, `controller.rs`, `renderer.rs`, `gpu.rs`, `theme.rs`).
 - `apps/android`: Ứng dụng Android Kotlin gồm:
   - `:uniffi-bindings`: Gradle library module chứa code Kotlin sinh tự động từ `uniffi-bindgen` (`com.gehihiwibu.android.uniffi`) và `net.java.dev.jna:jna:5.17.0@aar` (đạt chuẩn trang nhớ 16KB cho Android 15+).
-  - `:app`: UI, `AccessibilityService`, `AndroidSystemController`, `LiteRT-LM` VLM on-device, giữ nguyên `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
+  - `:app`: UI, `AccessibilityService`, `AndroidSystemController`, cấu hình VLM API tương thích OpenAI (`crates/vlm-client` qua `android-bridge`, không có model cục bộ), giữ nguyên `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
 
 ## Sẵn sàng cho nhân vật 3D trên Android
 

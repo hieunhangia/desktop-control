@@ -8,7 +8,7 @@ Trợ lý màn hình tiếng Việt viết bằng **Rust (edition 2024)**, kết
 - **Âm thanh thuần Rust:** Khử tiếng vọng WebRTC AEC3 / NS / AGC2 (`sonora`) và biến đổi giọng anime thời gian thực (`Voice FX`).
 - **Nhân vật 3D VRM & PMX + `.vrma`:** Lớp phủ trong suốt `wgpu` + `egui` luôn nổi (`Always-on-Top` / `wlr-layer-shell`), hỗ trợ VRM 0.0/1.0, PMX 2.0/2.1, lip-sync, theo dõi con trỏ chuột và SpringBone có va chạm.
 - **Mở rộng Plugin Tool:** Kiến trúc 3 tầng đối xứng (`crates/` → `platforms/` → `apps/`) với `Tool` / `ToolRegistry`, `session-runtime` dùng chung Desktop & Android, `PlatformPromptProfile` tách biệt rõ ngữ cảnh Desktop/Android, và cầu nối Android type-safe qua **UniFFI 0.32**.
-- **Ứng dụng Android (API 30+ / Android 11+):** Trợ lý giọng nói Gemini Live + chia sẻ màn hình, floating pill overlay, điều khiển thiết bị qua `AccessibilityService` (`device_control`), VLM on-device Gemma 4 (`LiteRT-LM 0.21.0`), cầu nối **UniFFI 0.32** căn chỉnh trang nhớ 16KB cho Android 15+.
+- **Ứng dụng Android (API 30+ / Android 11+):** Trợ lý giọng nói Gemini Live + chia sẻ màn hình, floating pill overlay, điều khiển thiết bị qua `AccessibilityService` (`device_control`) ưu tiên UI tree với fallback VLM API tương thích OpenAI (`vlm-client`: `lfm3-vl` / `holo3.1`, cấu hình trong Cài đặt, không tải/chạy model cục bộ), cầu nối **UniFFI 0.32** căn chỉnh trang nhớ 16KB cho Android 15+.
 
 ## Khởi động nhanh
 

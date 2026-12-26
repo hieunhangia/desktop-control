@@ -9,7 +9,7 @@
   - **JDK 17**
   - **Android SDK 37** (`compileSdk = 37`, `targetSdk = 37`, `minSdk = 30`)
   - **Android NDK `30.0.16248370`**
-  - **Gradle `9.9.4`**, **AGP `9.5.3`**, **Kotlin `2.5.0`**, **`litertlm-android:0.21.0`**, **JNA `5.17.0@aar`**
+  - **Gradle `9.9.4`**, **AGP `9.5.3`**, **Kotlin `2.5.0`**, **JNA `5.17.0@aar`**
   - **Rust** + **`cargo-ndk`** (`cargo install cargo-ndk`)
   - Targets Rust tương ứng:
     ```bash
@@ -66,7 +66,9 @@ adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
 
 ## Cấu hình & 5 quyền cần cấp
 
-Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Voice FX, Tavily Search, VLM On-device (`LiteRT-LM 0.21.0`) và 9 nhóm công cụ.
+Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Voice FX, Tavily Search, **VLM API** tương thích OpenAI (`crates/vlm-client` trong `android-bridge`: `Profile` `off` / `lfm3-vl` / `holo3.1`, `Base URL`, tùy chọn `Model`, `API Key`, `Timeout ms`) và 9 nhóm công cụ.
+
+Android dùng cùng luồng HTTP VLM API như Desktop: điều khiển giao diện luôn ưu tiên UI tree của `AccessibilityService` và chỉ gọi VLM API làm fallback trực quan khi được cấu hình — không tải model cục bộ hay suy luận trên thiết bị.
 
 Cấp đủ 5 quyền:
 1. **Microphone (`RECORD_AUDIO`)**
