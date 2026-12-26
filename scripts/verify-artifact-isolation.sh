@@ -21,7 +21,7 @@ Options:
   --tree-only        Run ONLY Cargo dependency tree + source isolation checks
   --skip-desktop     Skip Desktop binary byte-level scan
   --skip-android     Skip Android APK and .so deep scan
-  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/{gewibu,gehihi}-voice-device-control.exe
+  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/{gewibu-voice-desktop-control,gehihi-voice-desktop-control}.exe
   --all-abis         Require both arm64-v8a and x86_64 .so entries in APKs (default: arm64-v8a)
   -h, --help         Show this help message and exit
 EOF
@@ -93,16 +93,16 @@ check_cargo_tree() {
     echo "  PASS: ${pkg} dependency tree is isolated"
 }
 
-check_cargo_tree "gehihi-voice-device-control" \
-    'variant-gewibu-voice-device-control|avatar-core|avatar-wgpu|voice-fx|playback-reference|cursor-tracking|\bglam\b|\bgltf\b|\bzip\b|agent-tools feature "avatar"'
-check_cargo_tree "gewibu-voice-device-control" \
-    'variant-voice-device-control'
-check_cargo_tree "android-bridge-voice-device-control" \
-    'variant-gewibu-voice-device-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
-check_cargo_tree "android-bridge-gewibu-voice-device-control" \
-    'variant-voice-device-control|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
+check_cargo_tree "gehihi-voice-desktop-control" \
+    'variant-gewibu-voice-desktop-control|avatar-core|avatar-wgpu|voice-fx|playback-reference|cursor-tracking|\bglam\b|\bgltf\b|\bzip\b|agent-tools feature "avatar"'
+check_cargo_tree "gewibu-voice-desktop-control" \
+    'variant-gehihi-voice-desktop-control'
+check_cargo_tree "android-bridge-gehihi-voice-desktop-control" \
+    'variant-gewibu-voice-desktop-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
+check_cargo_tree "android-bridge-gewibu-voice-desktop-control" \
+    'variant-gehihi-voice-desktop-control|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
 check_cargo_tree "android-bridge-core" \
-    'variant-gewibu-voice-device-control|variant-voice-device-control|voice-fx|playback-reference|\buniffi\b'
+    'variant-gewibu-voice-desktop-control|variant-gehihi-voice-desktop-control|voice-fx|playback-reference|\buniffi\b'
 
 # ---------------------------------------------------------------------------
 # 2. Source-tree isolation (always runs)
@@ -128,13 +128,13 @@ CHECKS = [
             "platforms/windows",
             "platforms/desktop-common",
         ],
-        r"gewibu-voice-device-control|gewibu voice device control|gehihi-voice-device-control|gehihi voice device control|variant_gewibu_voice_device_control|variant_voice_device_control|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
+        r"gewibu-voice-desktop-control|gewibu voice desktop control|gehihi-voice-desktop-control|gehihi voice desktop control|variant_gewibu_voice_desktop_control|variant_gehihi_voice_desktop_control|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
     ),
     (
-        "voice-device-control Rust crates",
+        "gehihi-voice-desktop-control Rust crates",
         [
-            "apps/gehihi-voice-device-control",
-            "platforms/android-bridge-voice-device-control",
+            "apps/gehihi-voice-desktop-control",
+            "platforms/android-bridge-gehihi-voice-desktop-control",
         ],
         r"gewibu|wibu|avatar[-_ ]?(core|wgpu|state|dir|model)|voice[-_ ]?fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|mtoon\.wgsl|springbone",
     ),
@@ -144,23 +144,23 @@ CHECKS = [
             "apps/android/app/src/main",
             "apps/android/app/proguard-rules.pro",
         ],
-        r"gewibu-voice-device-control|gewibu_voice_device_control|gewibu voice device control|gehihi-voice-device-control|gehihi_voice_device_control|gehihi voice device control|com\.gewibuvoicedevicecontrol|com\.gehihivoicedevicecontrol|android_bridge_gewibu_voice_device_control|android_bridge_voice_device_control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
+        r"gewibu-voice-desktop-control|gewibu_voice_desktop_control|gewibu voice desktop control|gehihi-voice-desktop-control|gehihi_voice_desktop_control|gehihi voice desktop control|com\.gewibuvoicedesktopcontrol|com\.gehihivoicedesktopcontrol|android_bridge_gewibu_voice_desktop_control|android_bridge_gehihi_voice_desktop_control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
     ),
     (
-        "android voiceDeviceControl flavor & bindings",
+        "android gehihiVoiceDesktopControl flavor & bindings",
         [
-            "apps/android/app/src/voiceDeviceControl",
-            "apps/android/uniffi-bindings-voice-device-control",
+            "apps/android/app/src/gehihiVoiceDesktopControl",
+            "apps/android/uniffi-bindings-gehihi-voice-desktop-control",
         ],
         r"gewibu|wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides",
     ),
     (
-        "android gewibuVoiceDeviceControl flavor & bindings",
+        "android gewibuVoiceDesktopControl flavor & bindings",
         [
-            "apps/android/app/src/gewibuVoiceDeviceControl",
-            "apps/android/uniffi-bindings-gewibu-voice-device-control",
+            "apps/android/app/src/gewibuVoiceDesktopControl",
+            "apps/android/uniffi-bindings-gewibu-voice-desktop-control",
         ],
-        r"gehihi-voice-device-control|gehihi_voice_device_control|gehihivoicedevicecontrol|gehihi voice device control|variant_voice_device_control|android_bridge_voice_device_control|com\.gehihivoicedevicecontrol|giọng điệu trung lập",
+        r"gehihi-voice-desktop-control|gehihi_voice_desktop_control|gehihivoicedesktopcontrol|gehihi voice desktop control|variant_gehihi_voice_desktop_control|android_bridge_gehihi_voice_desktop_control|com\.gehihivoicedesktopcontrol|giọng điệu trung lập",
     ),
 ]
 
@@ -220,13 +220,13 @@ if [[ "${SKIP_DESKTOP}" -eq 0 ]]; then
     echo "==> [3/4] Desktop binary byte-level isolation scan (${PROFILE})"
 
     DESKTOP_TARGETS=(
-        "voice-device-control:${REPO_ROOT}/target/${PROFILE}/gehihi-voice-device-control:linux"
-        "gewibu-voice-device-control:${REPO_ROOT}/target/${PROFILE}/gewibu-voice-device-control:linux"
+        "gehihi-voice-desktop-control:${REPO_ROOT}/target/${PROFILE}/gehihi-voice-desktop-control:linux"
+        "gewibu-voice-desktop-control:${REPO_ROOT}/target/${PROFILE}/gewibu-voice-desktop-control:linux"
     )
     if [[ "${INCLUDE_WINDOWS}" -eq 1 ]]; then
         DESKTOP_TARGETS+=(
-            "voice-device-control:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-voice-device-control.exe:windows"
-            "gewibu-voice-device-control:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gewibu-voice-device-control.exe:windows"
+            "gehihi-voice-desktop-control:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-voice-desktop-control.exe:windows"
+            "gewibu-voice-desktop-control:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gewibu-voice-desktop-control.exe:windows"
         )
     fi
 
@@ -255,7 +255,7 @@ repo_root = sys.argv[1]
 profile = sys.argv[2]
 entries = sys.argv[3:]
 
-# In release builds with LTO, LLVM lowers the 5-byte `variant_voice_device_control::DEFAULT_VOICE.to_string()`
+# In release builds with LTO, LLVM lowers the 5-byte `variant_gehihi_voice_desktop_control::DEFAULT_VOICE.to_string()`
 # ("Aoede") into inline x86_64 immediate stores:
 #   mov byte ptr [reg+4], 'e'  ; c6 40..47 04 65
 #   mov dword ptr [reg], 'Aoed'; c7 00..07 41 6f 65 64
@@ -264,19 +264,19 @@ INLINE_AOEDE_X86_64_RE = re.compile(
 )
 
 RULES = {
-    "voice-device-control": {
+    "gehihi-voice-desktop-control": {
         "required": [
-            "gehihi voice device control",
-            "gehihi-voice-device-control",
+            "gehihi voice desktop control",
+            "gehihi-voice-desktop-control",
             "Aoede",
             "giọng điệu trung lập",
         ],
         "forbidden": [
-            "gewibu-voice-device-control",
-            "gewibu_voice_device_control",
-            "gewibu voice device control",
-            "variant_gewibu_voice_device_control",
-            "com.gewibuvoicedevicecontrol.android",
+            "gewibu-voice-desktop-control",
+            "gewibu_voice_desktop_control",
+            "gewibu voice desktop control",
+            "variant_gewibu_voice_desktop_control",
+            "com.gewibuvoicedesktopcontrol.android",
             "ja-jp-assistant-7",
             "anime_cute",
             "anime_soft",
@@ -297,21 +297,21 @@ RULES = {
             "SpringBone",
         ],
     },
-    "gewibu-voice-device-control": {
+    "gewibu-voice-desktop-control": {
         "required": [
-            "gewibu voice device control",
-            "gewibu-voice-device-control",
+            "gewibu voice desktop control",
+            "gewibu-voice-desktop-control",
             "ja-jp-assistant-7",
             "cô gái anime",
             "anime_cute",
             "set_avatar_state",
         ],
         "forbidden": [
-            "gehihi-voice-device-control",
-            "gehihi_voice_device_control",
-            "gehihi voice device control",
-            "variant_voice_device_control",
-            "com.gehihivoicedevicecontrol.android",
+            "gehihi-voice-desktop-control",
+            "gehihi_voice_desktop_control",
+            "gehihi voice desktop control",
+            "variant_gehihi_voice_desktop_control",
+            "com.gehihivoicedesktopcontrol.android",
             "giọng điệu trung lập",
             "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn",
         ],
@@ -336,7 +336,7 @@ for entry in entries:
     # In release builds, third-party build scripts (e.g. glutin) may still embed OUT_DIR
     # ("<REPO_ROOT>/target/<triple>/release/build/..."). Mask ONLY exact path prefixes
     # so checkout names do not cause false positives while standalone strings and
-    # "<REPO_ROOT>/apps/gewibu-voice-device-control/..." remain strictly caught.
+    # "<REPO_ROOT>/apps/gewibu-voice-desktop-control/..." remain strictly caught.
     scan_data = raw
     masked_count = 0
     if profile == "debug":
@@ -399,8 +399,8 @@ fi
 if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     echo "==> [4/4] Android APK & .so deep isolation scan (${PROFILE})"
 
-    VDC_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/voiceDeviceControl/${PROFILE}/app-voiceDeviceControl-${PROFILE}.apk"
-    GEWIBU_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/gewibuVoiceDeviceControl/${PROFILE}/app-gewibuVoiceDeviceControl-${PROFILE}.apk"
+    GEHIHI_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/gehihiVoiceDesktopControl/${PROFILE}/app-gehihiVoiceDesktopControl-${PROFILE}.apk"
+    GEWIBU_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/gewibuVoiceDesktopControl/${PROFILE}/app-gewibuVoiceDesktopControl-${PROFILE}.apk"
 
     RELEASE_HINT=""
     if [[ "${RELEASE}" -eq 1 ]]; then
@@ -414,12 +414,12 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     MISSING_APK=0
     if [[ ! -f "${GEWIBU_APK}" ]]; then
         echo "Error: missing Android APK: ${GEWIBU_APK}" >&2
-        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant gewibu-voice-device-control${RELEASE_HINT}${ABIS_HINT}" >&2
+        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant gewibu-voice-desktop-control${RELEASE_HINT}${ABIS_HINT}" >&2
         MISSING_APK=1
     fi
-    if [[ ! -f "${VDC_APK}" ]]; then
-        echo "Error: missing Android APK: ${VDC_APK}" >&2
-        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant voice-device-control${RELEASE_HINT}${ABIS_HINT}" >&2
+    if [[ ! -f "${GEHIHI_APK}" ]]; then
+        echo "Error: missing Android APK: ${GEHIHI_APK}" >&2
+        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant gehihi-voice-desktop-control${RELEASE_HINT}${ABIS_HINT}" >&2
         MISSING_APK=1
     fi
     if [[ "${MISSING_APK}" -ne 0 ]]; then
@@ -442,7 +442,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
         REQUESTED_ABIS=(arm64-v8a x86_64)
     fi
 
-    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${GEWIBU_APK}" "${VDC_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
+    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${GEWIBU_APK}" "${GEHIHI_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
 import re
 import subprocess
 import sys
@@ -452,36 +452,36 @@ repo_root = sys.argv[1]
 profile = sys.argv[2]
 aapt2_bin = sys.argv[3]
 gewibu_apk = sys.argv[4]
-vdc_apk = sys.argv[5]
+gehihi_apk = sys.argv[5]
 abis = sys.argv[6:]
 
 APK_RULES = {
-    "voice-device-control": {
-        "path": vdc_apk,
-        "expected_so": "libandroid_bridge_voice_device_control.so",
-        "forbidden_sos": ["libandroid_bridge_gewibu_voice_device_control.so", "libandroid_bridge.so"],
-        "package": "com.gehihivoicedevicecontrol.android",
-        "label": "gehihi voice device control",
+    "gehihi-voice-desktop-control": {
+        "path": gehihi_apk,
+        "expected_so": "libandroid_bridge_gehihi_voice_desktop_control.so",
+        "forbidden_sos": ["libandroid_bridge_gewibu_voice_desktop_control.so", "libandroid_bridge.so"],
+        "package": "com.gehihivoicedesktopcontrol.android",
+        "label": "gehihi voice desktop control",
         "required_so": [
-            "android_bridge_voice_device_control",
-            "gehihi-voice-device-control",
+            "android_bridge_gehihi_voice_desktop_control",
+            "gehihi-voice-desktop-control",
             "Aoede",
             "giọng điệu trung lập",
         ],
         "required_dex_arsc": [
-            "gehihi_voice_device_control_config",
-            "gehihi_voice_device_control_agent",
-            "com.gehihivoicedevicecontrol.android",
-            "android_bridge_voice_device_control",
-            "gehihi-voice-device-control",
-            "gehihi voice device control",
+            "gehihi_voice_desktop_control_config",
+            "gehihi_voice_desktop_control_agent",
+            "com.gehihivoicedesktopcontrol.android",
+            "android_bridge_gehihi_voice_desktop_control",
+            "gehihi-voice-desktop-control",
+            "gehihi voice desktop control",
         ],
         "forbidden": [
-            "gewibu-voice-device-control",
-            "gewibu_voice_device_control",
-            "gewibu voice device control",
-            "com.gewibuvoicedevicecontrol.android",
-            "android_bridge_gewibu_voice_device_control",
+            "gewibu-voice-desktop-control",
+            "gewibu_voice_desktop_control",
+            "gewibu voice desktop control",
+            "com.gewibuvoicedesktopcontrol.android",
+            "android_bridge_gewibu_voice_desktop_control",
             "AndroidVoiceFxConfig",
             "VoiceFxProcessor",
             "VoiceFxSettings",
@@ -499,34 +499,34 @@ APK_RULES = {
             "containerVoiceFxOverrides",
         ],
     },
-    "gewibu-voice-device-control": {
+    "gewibu-voice-desktop-control": {
         "path": gewibu_apk,
-        "expected_so": "libandroid_bridge_gewibu_voice_device_control.so",
-        "forbidden_sos": ["libandroid_bridge_voice_device_control.so", "libandroid_bridge.so"],
-        "package": "com.gewibuvoicedevicecontrol.android",
-        "label": "gewibu voice device control",
+        "expected_so": "libandroid_bridge_gewibu_voice_desktop_control.so",
+        "forbidden_sos": ["libandroid_bridge_gehihi_voice_desktop_control.so", "libandroid_bridge.so"],
+        "package": "com.gewibuvoicedesktopcontrol.android",
+        "label": "gewibu voice desktop control",
         "required_so": [
-            "android_bridge_gewibu_voice_device_control",
-            "gewibu-voice-device-control",
+            "android_bridge_gewibu_voice_desktop_control",
+            "gewibu-voice-desktop-control",
             "ja-jp-assistant-7",
             "cô gái anime",
             "anime_cute",
         ],
         "required_dex_arsc": [
-            "gewibu_voice_device_control_config",
-            "gewibu_voice_device_control_agent",
-            "com.gewibuvoicedevicecontrol.android",
-            "android_bridge_gewibu_voice_device_control",
-            "gewibu-voice-device-control",
-            "gewibu voice device control",
+            "gewibu_voice_desktop_control_config",
+            "gewibu_voice_desktop_control_agent",
+            "com.gewibuvoicedesktopcontrol.android",
+            "android_bridge_gewibu_voice_desktop_control",
+            "gewibu-voice-desktop-control",
+            "gewibu voice desktop control",
             "AndroidVoiceFxConfig",
         ],
         "forbidden": [
-            "gehihi-voice-device-control",
-            "gehihi_voice_device_control",
-            "gehihi voice device control",
-            "com.gehihivoicedevicecontrol.android",
-            "android_bridge_voice_device_control",
+            "gehihi-voice-desktop-control",
+            "gehihi_voice_desktop_control",
+            "gehihi voice desktop control",
+            "com.gehihivoicedesktopcontrol.android",
+            "android_bridge_gehihi_voice_desktop_control",
             "giọng điệu trung lập",
             "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn",
             "avatar_core",

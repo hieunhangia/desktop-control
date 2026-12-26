@@ -1,8 +1,8 @@
-# Nhân vật 3D VRM / PMX & Hệ thống Hoạt ảnh VRMA *(chỉ `gewibu-voice-device-control`)*
+# Nhân vật 3D VRM / PMX & Hệ thống Hoạt ảnh VRMA *(chỉ `gewibu-voice-desktop-control`)*
 
-> **Phạm vi:** Toàn bộ tính năng nhân vật 3D (`crates/avatar-core`, `crates/avatar-wgpu`, `agent-tools/avatar`, `cursor-tracking`) chỉ thuộc về biến thể **`gewibu-voice-device-control`**. Biến thể **`gehihi voice device control`** (`gehihi-voice-device-control`) sử dụng thanh công cụ gọn nhẹ và loại bỏ hoàn toàn các dependency/module 3D.
+> **Phạm vi:** Toàn bộ tính năng nhân vật 3D (`crates/avatar-core`, `crates/avatar-wgpu`, `agent-tools/avatar`, `cursor-tracking`) chỉ thuộc về biến thể **`gewibu-voice-desktop-control`**. Biến thể **`gehihi voice desktop control`** (`gehihi-voice-desktop-control`) sử dụng thanh công cụ gọn nhẹ và loại bỏ hoàn toàn các dependency/module 3D.
 
-Ứng dụng `gewibu-voice-device-control` hiển thị trợ lý dưới dạng nhân vật 3D nổi trong suốt kích thước cơ sở `260×320` (phóng/thu linh hoạt `0.5x`, `1x`, `1.3x`, `1.6x`, `2x`) từ thư mục `avatars/` nằm cùng cấp với tệp chạy ứng dụng (tự động tạo thư mục này khi khởi động nếu chưa có):
+Ứng dụng `gewibu-voice-desktop-control` hiển thị trợ lý dưới dạng nhân vật 3D nổi trong suốt kích thước cơ sở `260×320` (phóng/thu linh hoạt `0.5x`, `1x`, `1.3x`, `1.6x`, `2x`) từ thư mục `avatars/` nằm cùng cấp với tệp chạy ứng dụng (tự động tạo thư mục này khi khởi động nếu chưa có):
 
 - **Định dạng được hỗ trợ (3 nguồn model đầy đủ asset):**
   - **3D VRM 0.0 / 1.0 (`.vrm`):** Nạp trực tiếp file `.vrm` xuất từ VRoid Studio / VRoid Hub bằng bộ giải mã glTF/VRM & shader `wgpu` MToon thuần Rust.

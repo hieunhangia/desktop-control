@@ -1,0 +1,7 @@
+[package]
+name = "variant-gehihi-voice-desktop-control"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+live-session.workspace = true

@@ -28,13 +28,13 @@ android {
 
     flavorDimensions += "variant"
     productFlavors {
-        create("gewibuVoiceDeviceControl") {
+        create("gewibuVoiceDesktopControl") {
             dimension = "variant"
-            applicationId = "com.gewibuvoicedevicecontrol.android"
+            applicationId = "com.gewibuvoicedesktopcontrol.android"
         }
-        create("voiceDeviceControl") {
+        create("gehihiVoiceDesktopControl") {
             dimension = "variant"
-            applicationId = "com.gehihivoicedevicecontrol.android"
+            applicationId = "com.gehihivoicedesktopcontrol.android"
         }
     }
 
@@ -99,8 +99,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 dependencies {
-    "gewibuVoiceDeviceControlImplementation"(project(":uniffi-bindings-gewibu-voice-device-control"))
-    "voiceDeviceControlImplementation"(project(":uniffi-bindings-voice-device-control"))
+    "gewibuVoiceDesktopControlImplementation"(project(":uniffi-bindings-gewibu-voice-desktop-control"))
+    "gehihiVoiceDesktopControlImplementation"(project(":uniffi-bindings-gehihi-voice-desktop-control"))
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")

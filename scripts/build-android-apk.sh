@@ -9,10 +9,10 @@ SKIP_CHECKS=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <gewibu-voice-device-control|voice-device-control|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-desktop-control|gehihi-voice-desktop-control|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: gewibu-voice-device-control, voice-device-control, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-desktop-control, gehihi-voice-desktop-control, or all (default: all)
   --release         Build release APK (default: debug)
   --all-abis        Include arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-rust       Skip invoking build-android-rust.sh
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (gewibu-voice-device-control|voice-device-control|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-desktop-control|gehihi-voice-desktop-control|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -61,11 +61,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${VARIANT}" in
-    gewibu-voice-device-control) VARIANTS=(gewibu-voice-device-control) ;;
-    voice-device-control) VARIANTS=(voice-device-control) ;;
-    all) VARIANTS=(gewibu-voice-device-control voice-device-control) ;;
+    gewibu-voice-desktop-control) VARIANTS=(gewibu-voice-desktop-control) ;;
+    gehihi-voice-desktop-control) VARIANTS=(gehihi-voice-desktop-control) ;;
+    all) VARIANTS=(gewibu-voice-desktop-control gehihi-voice-desktop-control) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-device-control, voice-device-control, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-desktop-control, gehihi-voice-desktop-control, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -140,8 +140,8 @@ fi
 
 for v in "${VARIANTS[@]}"; do
     case "${v}" in
-        gewibu-voice-device-control) flavor_dir="gewibuVoiceDeviceControl"; lib_slug="gewibu_voice_device_control" ;;
-        voice-device-control) flavor_dir="voiceDeviceControl"; lib_slug="voice_device_control" ;;
+        gewibu-voice-desktop-control) flavor_dir="gewibuVoiceDesktopControl"; lib_slug="gewibu_voice_desktop_control" ;;
+        gehihi-voice-desktop-control) flavor_dir="gehihiVoiceDesktopControl"; lib_slug="gehihi_voice_desktop_control" ;;
     esac
     jni_dir="${REPO_ROOT}/apps/android/app/src/${flavor_dir}/jniLibs"
     expected_so="libandroid_bridge_${lib_slug}.so"
@@ -190,17 +190,17 @@ BUILT_APKS=()
 
 for v in "${VARIANTS[@]}"; do
     case "${v}" in
-        gewibu-voice-device-control)
-            flavor_dir="gewibuVoiceDeviceControl"
-            lib_slug="gewibu_voice_device_control"
-            V_CAP="GewibuVoiceDeviceControl"
-            OTHER_SO="libandroid_bridge_voice_device_control.so"
+        gewibu-voice-desktop-control)
+            flavor_dir="gewibuVoiceDesktopControl"
+            lib_slug="gewibu_voice_desktop_control"
+            V_CAP="GewibuVoiceDesktopControl"
+            OTHER_SO="libandroid_bridge_gehihi_voice_desktop_control.so"
             ;;
-        voice-device-control)
-            flavor_dir="voiceDeviceControl"
-            lib_slug="voice_device_control"
-            V_CAP="VoiceDeviceControl"
-            OTHER_SO="libandroid_bridge_gewibu_voice_device_control.so"
+        gehihi-voice-desktop-control)
+            flavor_dir="gehihiVoiceDesktopControl"
+            lib_slug="gehihi_voice_desktop_control"
+            V_CAP="GehihiVoiceDesktopControl"
+            OTHER_SO="libandroid_bridge_gewibu_voice_desktop_control.so"
             ;;
     esac
     expected_so="libandroid_bridge_${lib_slug}.so"

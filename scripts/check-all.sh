@@ -37,17 +37,17 @@ cargo clippy -p voice-audio -p session-runtime -p agent-tools -p platform-deskto
 cargo test -p voice-audio -p session-runtime -p agent-tools -p platform-desktop-common -p platform-wayland --no-default-features
 
 echo "==> [3/6] Isolated Per-Variant Clippy & Tests"
-cargo clippy -p gehihi-voice-device-control --all-targets -- -D warnings
-cargo clippy -p gewibu-voice-device-control --all-targets -- -D warnings
+cargo clippy -p gehihi-voice-desktop-control --all-targets -- -D warnings
+cargo clippy -p gewibu-voice-desktop-control --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --features bindgen-cli --all-targets -- -D warnings
-cargo clippy -p android-bridge-voice-device-control --all-targets -- -D warnings
-cargo clippy -p android-bridge-gewibu-voice-device-control --all-targets -- -D warnings
-cargo test -p gehihi-voice-device-control
-cargo test -p gewibu-voice-device-control
+cargo clippy -p android-bridge-gehihi-voice-desktop-control --all-targets -- -D warnings
+cargo clippy -p android-bridge-gewibu-voice-desktop-control --all-targets -- -D warnings
+cargo test -p gehihi-voice-desktop-control
+cargo test -p gewibu-voice-desktop-control
 cargo test -p android-bridge-core
-cargo test -p android-bridge-voice-device-control
-cargo test -p android-bridge-gewibu-voice-device-control
+cargo test -p android-bridge-gehihi-voice-desktop-control
+cargo test -p android-bridge-gewibu-voice-desktop-control
 
 echo "==> [4/6] Full Workspace Clippy & Tests"
 cargo clippy --workspace --all-targets -- -D warnings
@@ -58,8 +58,8 @@ if [[ "${SKIP_WINDOWS}" -eq 0 ]]; then
     cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --no-default-features
     cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --features platform-windows/cursor-tracking
     if cargo xwin --version >/dev/null 2>&1; then
-        cargo xwin check --target x86_64-pc-windows-msvc -p gehihi-voice-device-control
-        cargo xwin check --target x86_64-pc-windows-msvc -p gewibu-voice-device-control
+        cargo xwin check --target x86_64-pc-windows-msvc -p gehihi-voice-desktop-control
+        cargo xwin check --target x86_64-pc-windows-msvc -p gewibu-voice-desktop-control
     fi
 else
     echo "==> [5/6] Skipping Windows cross-check (--skip-windows)"
@@ -71,7 +71,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     if [[ -d "${ANDROID_HOME}" ]]; then
         ANDROID_HOME="${ANDROID_HOME}" "${REPO_ROOT}/apps/android/gradlew" \
             -p "${REPO_ROOT}/apps/android" \
-            testGewibuVoiceDeviceControlDebugUnitTest testVoiceDeviceControlDebugUnitTest lintGewibuVoiceDeviceControlDebug lintVoiceDeviceControlDebug --no-daemon
+            testGewibuVoiceDesktopControlDebugUnitTest testGehihiVoiceDesktopControlDebugUnitTest lintGewibuVoiceDesktopControlDebug lintGehihiVoiceDesktopControlDebug --no-daemon
     else
         echo "Warning: ANDROID_HOME not found at ${ANDROID_HOME}; skipping Gradle checks."
     fi

@@ -1,7 +1,0 @@
-[package]
-name = "variant-voice-device-control"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-live-session.workspace = true

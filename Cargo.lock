@@ -134,7 +134,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "android-bridge-gewibu-voice-device-control"
+name = "android-bridge-gehihi-voice-desktop-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -146,12 +146,12 @@ dependencies = [
  "session-runtime",
  "thiserror 2.0.21",
  "uniffi",
- "variant-gewibu-voice-device-control",
+ "variant-gehihi-voice-desktop-control",
  "vlm-client",
 ]
 
 [[package]]
-name = "android-bridge-voice-device-control"
+name = "android-bridge-gewibu-voice-desktop-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -163,7 +163,7 @@ dependencies = [
  "session-runtime",
  "thiserror 2.0.21",
  "uniffi",
- "variant-voice-device-control",
+ "variant-gewibu-voice-desktop-control",
  "vlm-client",
 ]
 
@@ -1403,7 +1403,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gehihi-voice-device-control"
+name = "gehihi-voice-desktop-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -1428,7 +1428,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "variant-voice-device-control",
+ "variant-gehihi-voice-desktop-control",
  "vlm-client",
  "voice-audio",
  "wayland-client",
@@ -1479,7 +1479,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gewibu-voice-device-control"
+name = "gewibu-voice-desktop-control"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
@@ -1506,7 +1506,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "variant-gewibu-voice-device-control",
+ "variant-gewibu-voice-desktop-control",
  "vlm-client",
  "voice-audio",
  "wayland-client",
@@ -4754,14 +4754,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
-name = "variant-gewibu-voice-device-control"
+name = "variant-gehihi-voice-desktop-control"
 version = "0.1.0"
 dependencies = [
  "live-session",
 ]
 
 [[package]]
-name = "variant-voice-device-control"
+name = "variant-gewibu-voice-desktop-control"
 version = "0.1.0"
 dependencies = [
  "live-session",
