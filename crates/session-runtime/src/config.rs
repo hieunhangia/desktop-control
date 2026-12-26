@@ -16,7 +16,6 @@ use voice_audio::voice_fx::{
     MIN_FORMANT_BRIGHTNESS, MIN_PITCH_SEMITONES, VoiceFxConfig, VoiceFxPreset, parse_preset,
 };
 
-pub const DEFAULT_VOICE: &str = "ja-jp-assistant-7";
 pub const DEFAULT_VOICE_FX_PRESET: &str = "anime_cute";
 pub use tavily_client::DEFAULT_TAVILY_API_URL;
 
@@ -159,7 +158,7 @@ impl Default for CoreSessionConfig {
         Self {
             gemini_api_key: String::new(),
             gemini_ws_url: None,
-            voice: Some(DEFAULT_VOICE.to_string()),
+            voice: None,
             thinking_level: Some("minimal".to_string()),
             media_resolution: Some("medium".to_string()),
             voice_fx: VoiceFxSettings::default(),
@@ -212,7 +211,7 @@ impl CoreSessionConfig {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or(DEFAULT_VOICE)
+            .ok_or_else(|| anyhow::anyhow!("voice must not be empty"))?
             .to_string();
 
         let thinking_level = match self
@@ -323,10 +322,51 @@ mod tests {
     }
 
     #[test]
+    fn missing_or_blank_voice_is_rejected() {
+        let missing = CoreSessionConfig {
+            gemini_api_key: "k".to_string(),
+            voice: None,
+            ..CoreSessionConfig::default()
+        };
+        assert!(
+            missing
+                .to_gemini_config()
+                .unwrap_err()
+                .to_string()
+                .contains("voice must not be empty")
+        );
+        assert!(
+            missing
+                .validate()
+                .iter()
+                .any(|e| e.contains("voice must not be empty"))
+        );
+
+        let blank = CoreSessionConfig {
+            gemini_api_key: "k".to_string(),
+            voice: Some("  ".to_string()),
+            ..CoreSessionConfig::default()
+        };
+        assert!(
+            blank
+                .to_gemini_config()
+                .unwrap_err()
+                .to_string()
+                .contains("voice must not be empty")
+        );
+        assert!(
+            blank
+                .validate()
+                .iter()
+                .any(|e| e.contains("voice must not be empty"))
+        );
+    }
+
+    #[test]
     fn valid_core_config_converts_cleanly() {
         let cfg = CoreSessionConfig {
             gemini_api_key: "secret".to_string(),
-            voice: Some("Aoede".to_string()),
+            voice: Some("test-voice".to_string()),
             thinking_level: Some("low".to_string()),
             media_resolution: Some("high".to_string()),
             voice_fx: VoiceFxSettings {
@@ -341,7 +381,7 @@ mod tests {
         };
         assert!(cfg.validate().is_empty());
         let g = cfg.to_gemini_config().unwrap();
-        assert_eq!(g.voice, "Aoede");
+        assert_eq!(g.voice, "test-voice");
         assert_eq!(g.thinking_level, Some(ThinkingLevel::Low));
         assert_eq!(g.media_resolution, Some(MediaResolution::High));
         let guard = cfg.to_session_guard_config().unwrap();
@@ -356,6 +396,7 @@ mod tests {
     fn rejects_out_of_range_voice_fx_and_tool_limits() {
         let cfg = CoreSessionConfig {
             gemini_api_key: "k".to_string(),
+            voice: Some("test-voice".to_string()),
             max_tool_calls_per_turn: Some(0),
             voice_fx: VoiceFxSettings {
                 preset: "anime_cute".to_string(),

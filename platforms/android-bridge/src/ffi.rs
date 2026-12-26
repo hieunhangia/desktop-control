@@ -6,7 +6,7 @@ use platform_ports::{
     BatteryInfo, BrightnessInfo, ClickNodeResult, ConnectivityInfo, InstalledAppInfo,
     LaunchedAppInfo, SystemStatus, UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
 };
-use session_runtime::{CoreSessionConfig, DEFAULT_VOICE, DEFAULT_VOICE_FX_PRESET, VoiceFxSettings};
+use session_runtime::{CoreSessionConfig, DEFAULT_VOICE_FX_PRESET, VoiceFxSettings};
 use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -206,7 +206,7 @@ impl Default for AndroidSessionConfig {
         Self {
             gemini_api_key: String::new(),
             gemini_ws_url: None,
-            voice: Some(DEFAULT_VOICE.to_string()),
+            voice: Some(variant_wibu::DEFAULT_VOICE.to_string()),
             thinking_level: Some("minimal".to_string()),
             media_resolution: Some("medium".to_string()),
             voice_fx: AndroidVoiceFxConfig::default(),
@@ -231,10 +231,17 @@ impl AndroidSessionConfig {
             .as_ref()
             .map(AndroidVlmConfig::to_vlm_client_config)
             .transpose()?;
+        let voice = self
+            .voice
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(variant_wibu::DEFAULT_VOICE)
+            .to_string();
         Ok(CoreSessionConfig {
             gemini_api_key: self.gemini_api_key.clone(),
             gemini_ws_url: self.gemini_ws_url.clone(),
-            voice: self.voice.clone(),
+            voice: Some(voice),
             thinking_level: self.thinking_level.clone(),
             media_resolution: self.media_resolution.clone(),
             voice_fx: VoiceFxSettings::from(&self.voice_fx),
@@ -741,6 +748,29 @@ mod tests {
             ..with_key
         };
         assert!(format!("{without_key:?}").contains("api_key: None"));
+    }
+
+    #[test]
+    fn session_config_missing_or_blank_voice_defaults_to_variant_default() {
+        let none_voice = AndroidSessionConfig {
+            gemini_api_key: "k".to_string(),
+            voice: None,
+            ..AndroidSessionConfig::default()
+        };
+        assert_eq!(
+            none_voice.to_core_config().unwrap().voice.as_deref(),
+            Some(variant_wibu::DEFAULT_VOICE)
+        );
+
+        let blank_voice = AndroidSessionConfig {
+            gemini_api_key: "k".to_string(),
+            voice: Some("  ".to_string()),
+            ..AndroidSessionConfig::default()
+        };
+        assert_eq!(
+            blank_voice.to_core_config().unwrap().voice.as_deref(),
+            Some(variant_wibu::DEFAULT_VOICE)
+        );
     }
 
     #[test]

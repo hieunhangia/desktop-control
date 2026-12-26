@@ -18,7 +18,7 @@ use crate::platform::{
     create_screen_off_sentinel_jpeg,
 };
 use live_session::state::{ServerActivity, ServerActivityState};
-use live_session::{StartSessionOptions, ToolRegistry};
+use live_session::{PlatformPromptProfile, StartSessionOptions, ToolRegistry};
 use session_runtime::{
     LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions, PrestartedAudio,
 };
@@ -941,6 +941,13 @@ async fn start_runtime(
 
     let tool_policy: Arc<dyn live_session::ToolPolicy> =
         Arc::new(crate::tools::policy::DesktopToolPolicy::new());
+    let mut session_options = StartSessionOptions::new(PlatformPromptProfile::desktop_auto(
+        variant_wibu::PROMPT_PERSONA,
+    ));
+    session_options.initial_screen_active = initial_screen_active;
+    session_options.greet_on_connect = true;
+    session_options.guard_config = app_cfg.session_guard;
+    session_options.tool_policy = Some(tool_policy);
     let live_opts = LiveVoiceSessionOptions {
         gemini: gemini_live::client::GeminiSessionConfig::from(app_cfg),
         audio: AudioEngineConfig {
@@ -951,13 +958,7 @@ async fn start_runtime(
         enable_audio: true,
         initial_mic_muted: mic_muted,
         emit_playback_reference: true,
-        session_options: StartSessionOptions {
-            initial_screen_active,
-            greet_on_connect: true,
-            guard_config: app_cfg.session_guard,
-            tool_policy: Some(tool_policy),
-            prompt_profile: None,
-        },
+        session_options,
         tools: Arc::clone(&runtime_cfg.tools),
     };
     let (live, live_rx) = match LiveVoiceSession::start_with_audio(

@@ -4,8 +4,7 @@ pub mod config;
 pub mod session;
 
 pub use config::{
-    CoreSessionConfig, DEFAULT_TAVILY_API_URL, DEFAULT_VOICE, DEFAULT_VOICE_FX_PRESET,
-    VoiceFxSettings,
+    CoreSessionConfig, DEFAULT_TAVILY_API_URL, DEFAULT_VOICE_FX_PRESET, VoiceFxSettings,
 };
 pub use session::{
     LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions, PrestartedAudio,

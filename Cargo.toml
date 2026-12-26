@@ -9,6 +9,8 @@ members = [
     "crates/platform-ports",
     "crates/session-runtime",
     "crates/tavily-client",
+    "crates/variant-servant",
+    "crates/variant-wibu",
     "crates/vlm-client",
     "crates/voice-audio",
     "platforms/android-bridge",
@@ -36,6 +38,8 @@ platform-wayland = { path = "platforms/wayland" }
 platform-windows = { path = "platforms/windows" }
 session-runtime = { path = "crates/session-runtime" }
 tavily-client = { path = "crates/tavily-client" }
+variant-servant = { path = "crates/variant-servant" }
+variant-wibu = { path = "crates/variant-wibu" }
 vlm-client = { path = "crates/vlm-client" }
 voice-audio = { path = "crates/voice-audio" }
 

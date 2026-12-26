@@ -130,6 +130,7 @@ dependencies = [
  "tracing-android",
  "tracing-subscriber",
  "uniffi",
+ "variant-wibu",
  "vlm-client",
 ]
 
@@ -1396,6 +1397,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "variant-wibu",
  "vlm-client",
  "voice-audio",
  "wayland-client",
@@ -4682,6 +4684,20 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "variant-servant"
+version = "0.1.0"
+dependencies = [
+ "live-session",
+]
+
+[[package]]
+name = "variant-wibu"
+version = "0.1.0"
+dependencies = [
+ "live-session",
+]
 
 [[package]]
 name = "version-compare"

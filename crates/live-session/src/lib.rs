@@ -15,9 +15,9 @@ pub use guard::{
 };
 pub use policy::{PolicyDecision, PolicyDenial, ToolPolicy};
 pub use prompt::{
-    ANDROID_PLATFORM_CONTEXT, BASE_SYSTEM_INSTRUCTION, INITIAL_GREETING_TRIGGER,
-    PlatformPromptProfile, build_effective_system_instruction,
-    build_effective_system_instruction_with_profile, detect_desktop_platform_context,
+    ANDROID_PLATFORM_CONTEXT, PlatformPromptProfile, PromptPersona,
+    build_effective_system_instruction, build_effective_system_instruction_with_profile,
+    detect_desktop_platform_context,
 };
 pub use runner::{
     MAX_VIDEO_FRAME_BYTES, PERIODIC_VIDEO_MIN_INTERVAL, SessionCommand, SessionEvent,

@@ -234,7 +234,21 @@ mod tests {
     use std::sync::Mutex;
 
     use chrono::{Local, TimeZone};
-    use live_session::build_effective_system_instruction;
+    use live_session::{PromptPersona, build_effective_system_instruction};
+
+    const TEST_PERSONA: PromptPersona = PromptPersona {
+        initial_greeting_trigger: "TEST_GREETING",
+        base_system_instruction: "TEST_BASE",
+        desktop_screen_active_base_guidance: "TEST_DESKTOP_SCREEN_ACTIVE",
+        android_screen_active_base_guidance: "TEST_ANDROID_SCREEN_ACTIVE",
+        screen_inactive_guidance: "TEST_SCREEN_INACTIVE",
+        shared_security_and_policy_guidance: "TEST_SECURITY_POLICY",
+        desktop_agent_execution_guidance: "TEST_DESKTOP_EXECUTION",
+        android_agent_execution_guidance: "TEST_ANDROID_EXECUTION",
+        tool_speech_flow_blocking_guidance: "TEST_FLOW_BLOCKING",
+        tool_speech_flow_non_blocking_guidance: "TEST_FLOW_NON_BLOCKING",
+        tool_reliability_guidance: "TEST_RELIABILITY",
+    };
     use platform_ports::{
         BatteryInfo, BrightnessInfo, ConnectivityInfo, MediaAction, MouseButton, NormalizedPoint,
         PasteShortcut, ScreenSnapshot, ScrollDirection, SystemStatus, TypeTextResult, VolumeInfo,
@@ -812,7 +826,7 @@ mod tests {
 
         let empty_tools = ToolRegistry::new();
         let without_tools =
-            build_effective_system_instruction(&empty_tools, now, true, false);
+            build_effective_system_instruction(&empty_tools, now, true, false, TEST_PERSONA);
         assert!(!without_tools.contains("web_search"));
         assert!(!without_tools.contains(TYPE_TEXT_TOOL_NAME));
 
@@ -823,7 +837,8 @@ mod tests {
             .register(TypeTextTool::new(Arc::new(StubTyper)))
             .unwrap();
 
-        let with_prompt = build_effective_system_instruction(&with_tools, now, true, false);
+        let with_prompt =
+            build_effective_system_instruction(&with_tools, now, true, false, TEST_PERSONA);
         assert!(with_prompt.contains("web_search"));
         assert!(with_prompt.contains(TYPE_TEXT_TOOL_NAME));
         assert!(with_prompt.contains("only when it helps fulfill the user's request"));

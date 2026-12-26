@@ -18,7 +18,7 @@ use crate::guard::{
 };
 use crate::policy::{PolicyDecision, ToolPolicy};
 use crate::prompt::{
-    INITIAL_GREETING_TRIGGER, PlatformPromptProfile, build_effective_system_instruction_with_profile,
+    PlatformPromptProfile, build_effective_system_instruction_with_profile,
 };
 use crate::state::{GoAwayDecision, ServerActivity, SessionState, ToolRunId};
 use crate::tool::{ToolObservation, ToolRegistry, ToolVisualFrame};
@@ -42,7 +42,7 @@ pub struct StartSessionOptions {
     pub greet_on_connect: bool,
     pub guard_config: SessionGuardConfig,
     pub tool_policy: Option<Arc<dyn ToolPolicy>>,
-    pub prompt_profile: Option<PlatformPromptProfile>,
+    pub prompt_profile: PlatformPromptProfile,
 }
 
 impl std::fmt::Debug for StartSessionOptions {
@@ -57,14 +57,15 @@ impl std::fmt::Debug for StartSessionOptions {
     }
 }
 
-impl Default for StartSessionOptions {
-    fn default() -> Self {
+impl StartSessionOptions {
+    /// Construct session options with an explicit [`PlatformPromptProfile`] and default runtime settings.
+    pub fn new(prompt_profile: PlatformPromptProfile) -> Self {
         Self {
             initial_screen_active: true,
             greet_on_connect: true,
             guard_config: SessionGuardConfig::default(),
             tool_policy: None,
-            prompt_profile: None,
+            prompt_profile,
         }
     }
 }
@@ -488,27 +489,15 @@ fn build_session_instruction(
     tools: &ToolRegistry,
     screen_active: bool,
     non_blocking_tools: bool,
-    prompt_profile: Option<&PlatformPromptProfile>,
+    prompt_profile: &PlatformPromptProfile,
 ) -> String {
-    match prompt_profile {
-        Some(profile) => build_effective_system_instruction_with_profile(
-            tools,
-            Local::now(),
-            screen_active,
-            non_blocking_tools,
-            profile,
-        ),
-        None => {
-            let detected = PlatformPromptProfile::default();
-            build_effective_system_instruction_with_profile(
-                tools,
-                Local::now(),
-                screen_active,
-                non_blocking_tools,
-                &detected,
-            )
-        }
-    }
+    build_effective_system_instruction_with_profile(
+        tools,
+        Local::now(),
+        screen_active,
+        non_blocking_tools,
+        prompt_profile,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -532,7 +521,7 @@ async fn run_session_inner(
         tools,
         opts.initial_screen_active,
         non_blocking_tools,
-        opts.prompt_profile.as_ref(),
+        &opts.prompt_profile,
     );
 
     let mut latest_screen_active = opts.initial_screen_active;
@@ -580,7 +569,7 @@ async fn run_session_inner(
             tools,
             latest_screen_active,
             non_blocking_tools,
-            opts.prompt_profile.as_ref(),
+            &opts.prompt_profile,
         );
         session_cfg.system_instruction = updated.clone();
         if let Err(err) = send_with_timeout(tx.send_context_update(Some(&updated), None)).await {
@@ -602,7 +591,7 @@ async fn run_session_inner(
         let send_res = tokio::select! {
             biased;
             _ = wait_for_shutdown(shutdown_rx) => return,
-            res = send_with_timeout(tx.send_text(INITIAL_GREETING_TRIGGER)) => res,
+            res = send_with_timeout(tx.send_text(opts.prompt_profile.persona.initial_greeting_trigger)) => res,
         };
         if let Err(err) = send_res {
             tracing::warn!(error = %err, "Failed to send initial greeting trigger");
@@ -793,7 +782,7 @@ async fn run_session_inner(
                     cmd,
                     tools,
                     &mut session_cfg,
-                    opts.prompt_profile.as_ref(),
+                    &opts.prompt_profile,
                     periodic_video_min_interval,
                     &mut session_state,
                     &mut session_guard,
@@ -832,7 +821,7 @@ async fn run_session_inner(
                 match attempt_upstream_reconnect(
                     tools,
                     &mut session_cfg,
-                    opts.prompt_profile.as_ref(),
+                    &opts.prompt_profile,
                     &mut session_state,
                     active_tx,
                     tool_handles,
@@ -861,7 +850,7 @@ async fn handle_command(
     cmd: Option<SessionCommand>,
     tools: &Arc<ToolRegistry>,
     session_cfg: &mut GeminiSessionConfig,
-    prompt_profile: Option<&PlatformPromptProfile>,
+    prompt_profile: &PlatformPromptProfile,
     periodic_video_min_interval: Duration,
     session_state: &mut SessionState,
     session_guard: &mut SessionGuard,
@@ -1216,7 +1205,7 @@ async fn handle_gemini_events(
 async fn attempt_upstream_reconnect(
     tools: &Arc<ToolRegistry>,
     session_cfg: &mut GeminiSessionConfig,
-    prompt_profile: Option<&PlatformPromptProfile>,
+    prompt_profile: &PlatformPromptProfile,
     session_state: &mut SessionState,
     active_tx: &mut Option<GeminiSender>,
     tool_handles: &mut HashMap<ToolRunId, JoinHandle<()>>,

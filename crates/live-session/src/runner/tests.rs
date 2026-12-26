@@ -13,14 +13,33 @@
 
     use super::*;
     use gemini_live::protocol::{FunctionDeclaration, ThinkingLevel};
+    use crate::prompt::PromptPersona;
     use crate::tool::{BoxFuture, Tool, ToolOutcome};
+
+    const TEST_PERSONA: PromptPersona = PromptPersona {
+        initial_greeting_trigger: "TEST_GREETING_TRIGGER",
+        base_system_instruction: "TEST_BASE_INSTRUCTION",
+        desktop_screen_active_base_guidance: "TEST_DESKTOP_SCREEN_ACTIVE",
+        android_screen_active_base_guidance: "TEST_ANDROID_SCREEN_ACTIVE",
+        screen_inactive_guidance: "TEST_SCREEN_INACTIVE",
+        shared_security_and_policy_guidance: "TEST_SECURITY_POLICY",
+        desktop_agent_execution_guidance: "TEST_DESKTOP_EXECUTION",
+        android_agent_execution_guidance: "TEST_ANDROID_EXECUTION",
+        tool_speech_flow_blocking_guidance: "TEST_FLOW_BLOCKING",
+        tool_speech_flow_non_blocking_guidance: "TEST_FLOW_NON_BLOCKING",
+        tool_reliability_guidance: "TEST_RELIABILITY",
+    };
+
+    fn test_session_options() -> StartSessionOptions {
+        StartSessionOptions::new(PlatformPromptProfile::desktop_auto(TEST_PERSONA))
+    }
 
     fn test_session_config(ws_url: String) -> GeminiSessionConfig {
         GeminiSessionConfig {
             ws_url,
             api_key: "super-secret-gemini-key".to_string(),
             model: "gemini-4-live".to_string(),
-            voice: "Aoede".to_string(),
+            voice: "test-voice".to_string(),
             language_code: None,
             system_instruction: String::new(),
             tool_declarations: Vec::new(),
@@ -213,7 +232,7 @@
             StartSessionOptions {
                 initial_screen_active: true,
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -429,7 +448,7 @@
                 Arc::new(reg),
                 StartSessionOptions {
                     greet_on_connect: false,
-                    ..Default::default()
+                    ..test_session_options()
                 },
             );
 
@@ -512,7 +531,7 @@
             let inst = ctx_msg["contextUpdate"]["systemInstruction"]["parts"][0]["text"]
                 .as_str()
                 .unwrap();
-            assert!(inst.contains("ĐANG TẮT"));
+            assert!(inst.contains(TEST_PERSONA.screen_inactive_guidance));
 
             let text_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
@@ -534,7 +553,7 @@
             StartSessionOptions {
                 initial_screen_active: true,
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -621,7 +640,7 @@
                 Arc::new(ToolRegistry::new()),
                 StartSessionOptions {
                     greet_on_connect: false,
-                    ..Default::default()
+                    ..test_session_options()
                 },
             );
 
@@ -702,7 +721,7 @@
                 Arc::new(ToolRegistry::new()),
                 StartSessionOptions {
                     greet_on_connect: false,
-                    ..Default::default()
+                    ..test_session_options()
                 },
             );
 
@@ -757,7 +776,7 @@
                 Arc::new(ToolRegistry::new()),
                 StartSessionOptions {
                     greet_on_connect: false,
-                    ..Default::default()
+                    ..test_session_options()
                 },
             );
 
@@ -793,7 +812,7 @@
 
             let cfg = test_session_config(format!("ws://{addr}"));
             let (handle, mut rx, join) =
-                spawn_session(cfg, Arc::new(ToolRegistry::new()), StartSessionOptions::default());
+                spawn_session(cfg, Arc::new(ToolRegistry::new()), test_session_options());
 
             tokio::time::sleep(Duration::from_millis(30)).await;
             handle.request_stop();
@@ -824,7 +843,7 @@
             let cfg = test_session_config(format!("ws://{addr}"));
             let api_key = cfg.api_key.clone();
             let (_handle, mut rx, join) =
-                spawn_session(cfg, Arc::new(ToolRegistry::new()), StartSessionOptions::default());
+                spawn_session(cfg, Arc::new(ToolRegistry::new()), test_session_options());
 
             match recv_event(&mut rx).await {
                 SessionEvent::Error { message } => {
@@ -867,7 +886,7 @@
 
             let greet_msg: Value =
                 serde_json::from_str(r1.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_client_text(&greet_msg, INITIAL_GREETING_TRIGGER);
+            assert_client_text(&greet_msg, TEST_PERSONA.initial_greeting_trigger);
 
             w1.send(Message::text(
                 json!({
@@ -927,7 +946,7 @@
             Arc::new(ToolRegistry::new()),
             StartSessionOptions {
                 greet_on_connect: true,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -1122,7 +1141,7 @@
             Arc::new(reg),
             StartSessionOptions {
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -1308,7 +1327,7 @@
                 StartSessionOptions {
                     initial_screen_active: true,
                     greet_on_connect: false,
-                    ..Default::default()
+                    ..test_session_options()
                 },
             );
 
@@ -1389,7 +1408,7 @@
                 StartSessionOptions {
                     initial_screen_active: false,
                     greet_on_connect: false,
-                    ..Default::default()
+                    ..test_session_options()
                 },
             );
 
@@ -1623,7 +1642,7 @@
                     max_tool_calls_per_turn: 1,
                     ..Default::default()
                 },
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -1740,7 +1759,7 @@
             StartSessionOptions {
                 greet_on_connect: false,
                 tool_policy: Some(Arc::new(TestPolicy)),
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -1841,7 +1860,7 @@
             Arc::new(reg),
             StartSessionOptions {
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -1999,7 +2018,7 @@
                     max_tool_calls_per_turn: 1,
                     ..Default::default()
                 },
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -2043,7 +2062,7 @@
             let first_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
                     .unwrap();
-            assert_client_text(&first_msg, INITIAL_GREETING_TRIGGER);
+            assert_client_text(&first_msg, TEST_PERSONA.initial_greeting_trigger);
 
             let second_msg: Value =
                 serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
@@ -2063,7 +2082,7 @@
             Arc::new(ToolRegistry::new()),
             StartSessionOptions {
                 greet_on_connect: true,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -2180,7 +2199,7 @@
             Arc::new(reg),
             StartSessionOptions {
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -2364,7 +2383,7 @@
             StartSessionOptions {
                 initial_screen_active: true,
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -2521,7 +2540,7 @@
             StartSessionOptions {
                 initial_screen_active: true,
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
             Duration::from_millis(80),
         );
@@ -2835,7 +2854,7 @@
                     json!({
                         "serverContent": {
                             "modelTurn": {
-                                "parts": [{ "text": "Xong rồi nè!" }]
+                                "parts": [{ "text": "Done!" }]
                             },
                             "turnComplete": true
                         }
@@ -2880,7 +2899,7 @@
             Arc::new(reg),
             StartSessionOptions {
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 
@@ -3031,7 +3050,7 @@
             Arc::new(reg),
             StartSessionOptions {
                 greet_on_connect: false,
-                ..Default::default()
+                ..test_session_options()
             },
         );
 

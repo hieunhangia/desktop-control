@@ -324,6 +324,13 @@ impl AndroidRuntime {
         )?);
 
         let _rt_guard = self.rt.enter();
+        let mut session_options = StartSessionOptions::new(PlatformPromptProfile::android(
+            variant_wibu::PROMPT_PERSONA,
+        ));
+        session_options.initial_screen_active = config.initial_screen_active;
+        session_options.greet_on_connect = config.greet_on_connect;
+        session_options.guard_config = guard_config;
+        session_options.tool_policy = None;
         let (session, mut event_rx) = LiveVoiceSession::start(LiveVoiceSessionOptions {
             gemini: gemini_cfg,
             audio: audio_cfg,
@@ -331,13 +338,7 @@ impl AndroidRuntime {
             initial_mic_muted: false,
             // Future 3D Avatar on Android: flip to `true` to drive LipSyncAnalyzer.
             emit_playback_reference: false,
-            session_options: StartSessionOptions {
-                initial_screen_active: config.initial_screen_active,
-                greet_on_connect: config.greet_on_connect,
-                guard_config,
-                tool_policy: None,
-                prompt_profile: Some(PlatformPromptProfile::android()),
-            },
+            session_options,
             tools,
         })?;
 

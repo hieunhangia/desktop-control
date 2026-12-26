@@ -76,7 +76,8 @@ impl AppConfig {
         };
 
         let gemini_api_key = require("GEMINI_API_KEY")?;
-        let gemini_voice = require("GEMINI_VOICE")?;
+        let gemini_voice =
+            get_trimmed("GEMINI_VOICE").unwrap_or_else(|| variant_wibu::DEFAULT_VOICE.to_string());
 
         let tavily_api_key = get_trimmed("TAVILY_API_KEY");
         let tavily_api_url =
@@ -352,13 +353,19 @@ mod tests {
     fn missing_or_blank_required_vars_fail_with_var_name() {
         let err = AppConfig::from_lookup(map_lookup(&[("GEMINI_VOICE", "Aoede")])).unwrap_err();
         assert!(err.to_string().contains("GEMINI_API_KEY"));
+    }
 
-        let err = AppConfig::from_lookup(map_lookup(&[
+    #[test]
+    fn missing_or_blank_voice_defaults_to_variant_default() {
+        let missing = AppConfig::from_lookup(map_lookup(&[("GEMINI_API_KEY", "secret")])).unwrap();
+        assert_eq!(missing.gemini_voice, variant_wibu::DEFAULT_VOICE);
+
+        let blank = AppConfig::from_lookup(map_lookup(&[
             ("GEMINI_API_KEY", "secret"),
-            ("GEMINI_VOICE", ""),
+            ("GEMINI_VOICE", "   "),
         ]))
-        .unwrap_err();
-        assert!(err.to_string().contains("GEMINI_VOICE"));
+        .unwrap();
+        assert_eq!(blank.gemini_voice, variant_wibu::DEFAULT_VOICE);
     }
 
     #[test]
