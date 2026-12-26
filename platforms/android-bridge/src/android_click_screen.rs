@@ -79,7 +79,7 @@ fn parse_optional_bool(args: &Value, field: &str) -> Result<bool, String> {
     }
 }
 
-/// Android-native UI-tree-first tap tool that gates on-device VLM behind Accessibility UI tree checks.
+/// Android-native UI-tree-first tap tool that gates VLM grounding behind Accessibility UI tree checks.
 pub struct AndroidClickScreenTool {
     device_control: Arc<dyn DeviceControlPort>,
     grounder: Arc<dyn ScreenGrounder>,
@@ -129,7 +129,7 @@ impl Tool for AndroidClickScreenTool {
     fn declaration(&self) -> FunctionDeclaration {
         FunctionDeclaration {
             name: CLICK_SCREEN_TOOL_NAME.to_string(),
-            description: "SLOW VISUAL FALLBACK ONLY. Tap an on-screen element that does NOT exist in the Accessibility UI tree (Canvas, WebView, Game, or unlabeled icon). Always prefer device_control(action='inspect_ui' / 'click_node') first. By default this tool checks the UI tree before invoking on-device VLM; set force_vlm=true ONLY after checking ui_tree and confirming the target is absent.".to_string(),
+            description: "SLOW VISUAL FALLBACK ONLY. Tap an on-screen element that does NOT exist in the Accessibility UI tree (Canvas, WebView, Game, or unlabeled icon). Always prefer device_control(action='inspect_ui' / 'click_node') first. By default this tool checks the UI tree before invoking VLM grounding; set force_vlm=true ONLY after checking ui_tree and confirming the target is absent.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {

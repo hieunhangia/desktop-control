@@ -1,9 +1,13 @@
+use std::fmt;
+use std::time::Duration;
+
 use live_session::{ConnectionPhase, SessionUiSnapshot};
 use platform_ports::{
     BatteryInfo, BrightnessInfo, ClickNodeResult, ConnectivityInfo, InstalledAppInfo,
     LaunchedAppInfo, SystemStatus, UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
 };
 use session_runtime::{CoreSessionConfig, DEFAULT_VOICE, DEFAULT_VOICE_FX_PRESET, VoiceFxSettings};
+use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClient, VlmClientConfig};
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum BridgeError {
@@ -84,6 +88,75 @@ impl Default for AndroidToolsEnableConfig {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AndroidVlmConfig {
+    pub profile: String,
+    pub base_url: String,
+    pub model: Option<String>,
+    pub api_key: Option<String>,
+    pub timeout_ms: Option<u64>,
+}
+
+impl fmt::Debug for AndroidVlmConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AndroidVlmConfig")
+            .field("profile", &self.profile)
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_deref().map(|_| "[REDACTED]"))
+            .field("timeout_ms", &self.timeout_ms)
+            .finish()
+    }
+}
+
+impl AndroidVlmConfig {
+    /// Convert and eagerly validate this UniFFI VLM config into [`VlmClientConfig`].
+    pub fn to_vlm_client_config(&self) -> anyhow::Result<VlmClientConfig> {
+        let profile_raw = self.profile.trim();
+        if profile_raw.is_empty() {
+            anyhow::bail!("VLM profile must not be empty");
+        }
+        let profile = GroundingProfile::parse(profile_raw).ok_or_else(|| {
+            anyhow::anyhow!("invalid VLM profile '{profile_raw}': expected lfm3-vl or holo3.1")
+        })?;
+
+        let base_url = self.base_url.trim();
+        if base_url.is_empty() {
+            anyhow::bail!("VLM base_url must not be empty");
+        }
+
+        let model = self
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        let api_key = self
+            .api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        let timeout = match self.timeout_ms {
+            Some(0) => anyhow::bail!("VLM timeout_ms must be greater than zero"),
+            Some(ms) => Duration::from_millis(ms),
+            None => DEFAULT_VLM_TIMEOUT,
+        };
+
+        let cfg = VlmClientConfig {
+            profile,
+            base_url: base_url.to_string(),
+            model,
+            api_key,
+            timeout,
+        };
+        let _ = VlmClient::new(cfg.clone())?;
+        Ok(cfg)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AndroidSessionConfig {
     pub gemini_api_key: String,
@@ -100,7 +173,7 @@ pub struct AndroidSessionConfig {
     pub enable_audio: bool,
     pub tavily_api_key: Option<String>,
     pub tavily_api_url: Option<String>,
-    pub enable_local_vlm: bool,
+    pub vlm: Option<AndroidVlmConfig>,
 }
 
 impl Default for AndroidSessionConfig {
@@ -120,15 +193,20 @@ impl Default for AndroidSessionConfig {
             enable_audio: true,
             tavily_api_key: None,
             tavily_api_url: Some(session_runtime::DEFAULT_TAVILY_API_URL.to_string()),
-            enable_local_vlm: false,
+            vlm: None,
         }
     }
 }
 
 impl AndroidSessionConfig {
     /// Convert this typed UniFFI config into the canonical [`CoreSessionConfig`].
-    pub fn to_core_config(&self) -> CoreSessionConfig {
-        CoreSessionConfig {
+    pub fn to_core_config(&self) -> anyhow::Result<CoreSessionConfig> {
+        let vlm = self
+            .vlm
+            .as_ref()
+            .map(AndroidVlmConfig::to_vlm_client_config)
+            .transpose()?;
+        Ok(CoreSessionConfig {
             gemini_api_key: self.gemini_api_key.clone(),
             gemini_ws_url: self.gemini_ws_url.clone(),
             voice: self.voice.clone(),
@@ -152,9 +230,9 @@ impl AndroidSessionConfig {
             enable_audio: self.enable_audio,
             tavily_api_key: self.tavily_api_key.clone(),
             tavily_api_url: self.tavily_api_url.clone(),
-            vlm: None,
+            vlm,
             include_desktop_paste_hints: false,
-        }
+        })
     }
 }
 
@@ -168,13 +246,6 @@ pub struct AndroidSnapshotData {
     pub source_height: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct AndroidGroundingResult {
-    pub found: bool,
-    pub x: Option<f64>,
-    pub y: Option<f64>,
-    pub raw_response: Option<String>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AndroidBrightnessInfo {
@@ -481,15 +552,6 @@ pub trait AndroidHostCallback: Send + Sync {
         max_dimension: u32,
         jpeg_quality: u8,
     ) -> Result<AndroidSnapshotData, BridgeError>;
-    fn ground_screen(
-        &self,
-        target: String,
-        context: Option<String>,
-        mime_type: String,
-        image_bytes: Vec<u8>,
-        width: u32,
-        height: u32,
-    ) -> Result<AndroidGroundingResult, BridgeError>;
     fn type_text(&self, text: String) -> Result<(), BridgeError>;
     fn clipboard_get(&self) -> Result<Option<String>, BridgeError>;
     fn clipboard_set(&self, text: String) -> Result<(), BridgeError>;
@@ -522,4 +584,145 @@ pub trait AndroidHostCallback: Send + Sync {
         long_click: bool,
     ) -> Result<AndroidClickNodeResult, BridgeError>;
     fn on_event(&self, event: AndroidBridgeEvent);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vlm_config_defaults_and_whitespace_normalization() {
+        let cfg = AndroidVlmConfig {
+            profile: "  lfm3-vl  ".to_string(),
+            base_url: "  http://127.0.0.1:8080/v1  ".to_string(),
+            model: Some("   ".to_string()),
+            api_key: Some("\t\n".to_string()),
+            timeout_ms: None,
+        };
+        let converted = cfg.to_vlm_client_config().unwrap();
+        assert_eq!(converted.profile, GroundingProfile::Lfm3Vl);
+        assert_eq!(converted.base_url, "http://127.0.0.1:8080/v1");
+        assert_eq!(converted.model, None);
+        assert_eq!(converted.api_key, None);
+        assert_eq!(converted.timeout, DEFAULT_VLM_TIMEOUT);
+    }
+
+    #[test]
+    fn vlm_config_holo3_1_custom_fields() {
+        let cfg = AndroidVlmConfig {
+            profile: "holo3.1".to_string(),
+            base_url: "https://vlm.example.com/v1".to_string(),
+            model: Some("  custom-holo  ".to_string()),
+            api_key: Some("  secret-key  ".to_string()),
+            timeout_ms: Some(2500),
+        };
+        let converted = cfg.to_vlm_client_config().unwrap();
+        assert_eq!(converted.profile, GroundingProfile::Holo3_1);
+        assert_eq!(converted.base_url, "https://vlm.example.com/v1");
+        assert_eq!(converted.model.as_deref(), Some("custom-holo"));
+        assert_eq!(converted.api_key.as_deref(), Some("secret-key"));
+        assert_eq!(converted.timeout, Duration::from_millis(2500));
+    }
+
+    #[test]
+    fn vlm_config_rejects_invalid_inputs() {
+        let empty_profile = AndroidVlmConfig {
+            profile: "   ".to_string(),
+            base_url: "http://127.0.0.1:8080/v1".to_string(),
+            model: None,
+            api_key: None,
+            timeout_ms: None,
+        };
+        assert!(
+            empty_profile
+                .to_vlm_client_config()
+                .unwrap_err()
+                .to_string()
+                .contains("VLM profile")
+        );
+
+        let bad_profile = AndroidVlmConfig {
+            profile: "qwen".to_string(),
+            base_url: "http://127.0.0.1:8080/v1".to_string(),
+            model: None,
+            api_key: None,
+            timeout_ms: None,
+        };
+        let bad_profile_msg = bad_profile.to_vlm_client_config().unwrap_err().to_string();
+        assert!(bad_profile_msg.contains("lfm3-vl"));
+        assert!(bad_profile_msg.contains("holo3.1"));
+
+        let empty_url = AndroidVlmConfig {
+            profile: "lfm3-vl".to_string(),
+            base_url: "  ".to_string(),
+            model: None,
+            api_key: None,
+            timeout_ms: None,
+        };
+        assert!(
+            empty_url
+                .to_vlm_client_config()
+                .unwrap_err()
+                .to_string()
+                .contains("VLM base_url")
+        );
+
+        let bad_url = AndroidVlmConfig {
+            profile: "lfm3-vl".to_string(),
+            base_url: "ftp://example.com/v1".to_string(),
+            model: None,
+            api_key: None,
+            timeout_ms: None,
+        };
+        assert!(
+            bad_url
+                .to_vlm_client_config()
+                .unwrap_err()
+                .to_string()
+                .contains("base_url")
+        );
+
+        let zero_timeout = AndroidVlmConfig {
+            profile: "holo3.1".to_string(),
+            base_url: "http://127.0.0.1:8080/v1".to_string(),
+            model: None,
+            api_key: None,
+            timeout_ms: Some(0),
+        };
+        assert!(
+            zero_timeout
+                .to_vlm_client_config()
+                .unwrap_err()
+                .to_string()
+                .contains("must be greater than zero")
+        );
+    }
+
+    #[test]
+    fn vlm_config_debug_redacts_api_key() {
+        let with_key = AndroidVlmConfig {
+            profile: "holo3.1".to_string(),
+            base_url: "http://127.0.0.1:8080/v1".to_string(),
+            model: None,
+            api_key: Some("super-secret-android-vlm-key".to_string()),
+            timeout_ms: None,
+        };
+        let dbg = format!("{with_key:?}");
+        assert!(!dbg.contains("super-secret-android-vlm-key"));
+        assert!(dbg.contains("Some(\"[REDACTED]\")"));
+
+        let without_key = AndroidVlmConfig {
+            api_key: None,
+            ..with_key
+        };
+        assert!(format!("{without_key:?}").contains("api_key: None"));
+    }
+
+    #[test]
+    fn session_config_vlm_none_converts_cleanly() {
+        let cfg = AndroidSessionConfig::default();
+        assert!(cfg.vlm.is_none());
+        let core = cfg.to_core_config().unwrap();
+        assert!(core.vlm.is_none());
+    }
 }

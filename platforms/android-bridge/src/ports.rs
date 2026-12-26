@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
-use agent_tools::{CommonToolPorts, GroundingPoint, GroundingResult, ScreenGrounder};
-use anyhow::{Context, Result, bail};
+use agent_tools::CommonToolPorts;
+use anyhow::{Result, bail};
 use bytes::Bytes;
 use live_session::normalize_video_mime_type;
-use live_session::tool::BoxFuture;
 use platform_ports::{
     BrightnessInfo, ClickNodeResult, ClickNodeTarget, ClipboardPort, DeviceControlPort,
     DeviceNavAction, InstalledAppInfo, LaunchedAppInfo, MediaAction, MouseButton, NormalizedPoint,
@@ -207,69 +206,12 @@ impl DeviceControlPort for AndroidPlatformAdapter {
     }
 }
 
-impl ScreenGrounder for AndroidPlatformAdapter {
-    fn locate<'a>(
-        &'a self,
-        target: &'a str,
-        context: Option<&'a str>,
-        snapshot: &'a ScreenSnapshot,
-    ) -> BoxFuture<'a, Result<GroundingResult>> {
-        Box::pin(async move {
-            let trimmed_target = target.trim();
-            if trimmed_target.is_empty() {
-                bail!("grounding target must not be empty");
-            }
-            if snapshot.data.is_empty() {
-                bail!("grounding snapshot image data must not be empty");
-            }
-
-            let target_owned = trimmed_target.to_string();
-            let context_owned = context
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-            let mime = snapshot.mime_type.to_string();
-            let image_bytes = snapshot.data.to_vec();
-            let width = snapshot.width;
-            let height = snapshot.height;
-            let host = Arc::clone(&self.host);
-
-            let resp = tokio::task::spawn_blocking(move || {
-                host.ground_screen(target_owned, context_owned, mime, image_bytes, width, height)
-            })
-            .await
-            .context("grounding task panicked or was cancelled")??;
-
-            if !resp.found {
-                return Ok(GroundingResult {
-                    found: false,
-                    point: None,
-                    reason: resp.raw_response,
-                });
-            }
-
-            let (Some(x), Some(y)) = (resp.x, resp.y) else {
-                bail!("ground_screen returned found=true without coordinates");
-            };
-            let point = NormalizedPoint::new(x, y)?;
-            Ok(GroundingResult {
-                found: true,
-                point: Some(GroundingPoint {
-                    x: point.x,
-                    y: point.y,
-                }),
-                reason: resp.raw_response,
-            })
-        })
-    }
-}
-
 pub struct AndroidPorts {
     pub common: CommonToolPorts,
     pub device_control: Arc<dyn DeviceControlPort>,
 }
 
-pub fn build_platform_ports(host: Arc<dyn AndroidHostCallback>, enable_local_vlm: bool) -> AndroidPorts {
+pub fn build_platform_ports(host: Arc<dyn AndroidHostCallback>) -> AndroidPorts {
     let adapter = Arc::new(AndroidPlatformAdapter::new(host));
     AndroidPorts {
         common: CommonToolPorts {
@@ -278,11 +220,7 @@ pub fn build_platform_ports(host: Arc<dyn AndroidHostCallback>, enable_local_vlm
             pointer: Some(Arc::clone(&adapter) as Arc<dyn PointerPort>),
             snapshot: Some(Arc::clone(&adapter) as Arc<dyn ScreenSnapshotPort>),
             system_control: Some(Arc::clone(&adapter) as Arc<dyn SystemControlPort>),
-            grounder: if enable_local_vlm {
-                Some(Arc::clone(&adapter) as Arc<dyn ScreenGrounder>)
-            } else {
-                None
-            },
+            grounder: None,
         },
         device_control: adapter as Arc<dyn DeviceControlPort>,
     }
@@ -333,24 +271,6 @@ mod tests {
                 height: 1280,
                 source_width: 1080,
                 source_height: 2160,
-            })
-        }
-        fn ground_screen(
-            &self,
-            target: String,
-            _context: Option<String>,
-            _mime_type: String,
-            image_bytes: Vec<u8>,
-            _width: u32,
-            _height: u32,
-        ) -> Result<AndroidGroundingResult, BridgeError> {
-            assert_eq!(image_bytes, b"raw-jpeg");
-            self.calls.lock().unwrap().push(format!("ground:{target}"));
-            Ok(AndroidGroundingResult {
-                found: true,
-                x: Some(0.25),
-                y: Some(0.75),
-                raw_response: Some("ok".to_string()),
             })
         }
         fn type_text(&self, _text: String) -> Result<(), BridgeError> {
@@ -429,7 +349,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn snapshot_and_grounding_pass_raw_bytes_without_base64() {
+    async fn snapshot_passes_raw_bytes_without_base64() {
         let host = Arc::new(MockHost::new());
         let adapter = AndroidPlatformAdapter::new(Arc::clone(&host) as Arc<dyn AndroidHostCallback>);
 
@@ -438,10 +358,6 @@ mod tests {
         let snap = adapter.capture_snapshot(768, 70).unwrap();
         assert_eq!(snap.mime_type, "image/jpeg");
         assert_eq!(snap.data.as_ref(), b"raw-jpeg");
-
-        let grounded = adapter.locate("OK", None, &snap).await.unwrap();
-        assert!(grounded.found);
-        assert_eq!(grounded.point, Some(GroundingPoint { x: 0.25, y: 0.75 }));
-        assert_eq!(host.calls(), vec!["tap", "capture_snapshot", "ground:OK"]);
+        assert_eq!(host.calls(), vec!["tap", "capture_snapshot"]);
     }
 }

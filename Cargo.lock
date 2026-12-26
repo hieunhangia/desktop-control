@@ -130,6 +130,7 @@ dependencies = [
  "tracing-android",
  "tracing-subscriber",
  "uniffi",
+ "vlm-client",
 ]
 
 [[package]]

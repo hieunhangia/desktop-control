@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use agent_tools::{
-    CommonToolsConfig, DragScreenTool, ScrollScreenTool, register_common_tools,
+    CommonToolsConfig, DragScreenTool, ScreenGrounder, ScrollScreenTool, VlmScreenGrounder,
+    register_common_tools,
 };
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
@@ -13,6 +14,7 @@ use live_session::{
 use session_runtime::{LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions};
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
+use vlm_client::VlmClient;
 
 use crate::android_click_screen::AndroidClickScreenTool;
 use crate::device_control::DeviceControlTool;
@@ -208,14 +210,24 @@ fn build_android_tool_registry(
         ))?;
     }
 
-    let vlm_grounder = android_ports.common.grounder.clone();
-    if (config.enabled_tools.click_screen || config.enabled_tools.drag_screen)
-        && vlm_grounder.is_none()
-    {
-        tracing::info!(
-            "Skipping VLM pointer tools (click_screen/drag_screen) because local VLM grounding is disabled"
-        );
-    }
+    let vlm_grounder: Option<Arc<dyn ScreenGrounder>> =
+        if config.enabled_tools.click_screen || config.enabled_tools.drag_screen {
+            match &tools_cfg.vlm {
+                Some(vlm_cfg) => {
+                    let client = VlmClient::new(vlm_cfg.clone())
+                        .context("failed to initialize VLM API client")?;
+                    Some(Arc::new(VlmScreenGrounder::new(client)) as Arc<dyn ScreenGrounder>)
+                }
+                None => {
+                    tracing::info!(
+                        "Skipping VLM pointer tools (click_screen/drag_screen) because VLM API is not configured"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
 
     if config.enabled_tools.click_screen
         && let Some(grounder) = vlm_grounder.clone()
@@ -288,7 +300,7 @@ impl AndroidRuntime {
     }
 
     fn start_session_inner(&self, config: AndroidSessionConfig) -> Result<()> {
-        let core_cfg = config.to_core_config();
+        let core_cfg = config.to_core_config()?;
         let gemini_cfg = core_cfg.to_gemini_config()?;
         let tools_cfg = core_cfg.to_common_tools_config()?;
         let audio_cfg = core_cfg.to_audio_engine_config()?;
@@ -302,7 +314,7 @@ impl AndroidRuntime {
             bail!("Session is already running");
         }
 
-        let android_ports = build_platform_ports(Arc::clone(&self.host), config.enable_local_vlm);
+        let android_ports = build_platform_ports(Arc::clone(&self.host));
         let tools = Arc::new(build_android_tool_registry(
             &config,
             &tools_cfg,
@@ -454,9 +466,6 @@ mod tests {
         fn capture_snapshot(&self, _max_dim: u32, _q: u8) -> Result<AndroidSnapshotData, BridgeError> {
             Err(BridgeError::new("unused"))
         }
-        fn ground_screen(&self, _t: String, _c: Option<String>, _m: String, _b: Vec<u8>, _w: u32, _h: u32) -> Result<AndroidGroundingResult, BridgeError> {
-            Ok(AndroidGroundingResult { found: false, x: None, y: None, raw_response: None })
-        }
         fn type_text(&self, _text: String) -> Result<(), BridgeError> { Ok(()) }
         fn clipboard_get(&self) -> Result<Option<String>, BridgeError> { Ok(None) }
         fn clipboard_set(&self, _text: String) -> Result<(), BridgeError> { Ok(()) }
@@ -588,14 +597,24 @@ mod tests {
     fn android_tool_registry_orders_ui_tree_first_and_gates_vlm_schemas() {
         let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidHostCallback>;
 
-        // With local VLM enabled
+        // With VLM API configured
         let cfg_vlm = AndroidSessionConfig {
             gemini_api_key: "test-key".to_string(),
-            enable_local_vlm: true,
+            vlm: Some(AndroidVlmConfig {
+                profile: "lfm3-vl".to_string(),
+                base_url: "http://127.0.0.1:8080/v1".to_string(),
+                model: None,
+                api_key: None,
+                timeout_ms: None,
+            }),
             ..AndroidSessionConfig::default()
         };
-        let tools_cfg = cfg_vlm.to_core_config().to_common_tools_config().unwrap();
-        let ports_vlm = build_platform_ports(Arc::clone(&host), true);
+        let tools_cfg = cfg_vlm
+            .to_core_config()
+            .unwrap()
+            .to_common_tools_config()
+            .unwrap();
+        let ports_vlm = build_platform_ports(Arc::clone(&host));
         let reg_vlm = build_android_tool_registry(&cfg_vlm, &tools_cfg, &ports_vlm).unwrap();
         let names = reg_vlm.names();
         assert_eq!(names.first().copied(), Some("device_control"));
@@ -632,18 +651,48 @@ mod tests {
         assert!(click_props.contains_key("double_tap"));
         assert!(!click_props.contains_key("button"));
 
-        // With local VLM disabled
+        // With VLM API not configured
         let cfg_no_vlm = AndroidSessionConfig {
             gemini_api_key: "test-key".to_string(),
-            enable_local_vlm: false,
+            vlm: None,
             ..AndroidSessionConfig::default()
         };
-        let ports_no_vlm = build_platform_ports(host, false);
+        let tools_cfg_no_vlm = cfg_no_vlm
+            .to_core_config()
+            .unwrap()
+            .to_common_tools_config()
+            .unwrap();
+        let ports_no_vlm = build_platform_ports(Arc::clone(&host));
         let reg_no_vlm =
-            build_android_tool_registry(&cfg_no_vlm, &tools_cfg, &ports_no_vlm).unwrap();
+            build_android_tool_registry(&cfg_no_vlm, &tools_cfg_no_vlm, &ports_no_vlm).unwrap();
         assert_eq!(reg_no_vlm.names().first().copied(), Some("device_control"));
         assert!(!reg_no_vlm.contains("click_screen"));
         assert!(!reg_no_vlm.contains("drag_screen"));
         assert!(reg_no_vlm.contains("scroll_screen"));
+
+        // With VLM configured but pointer tools disabled
+        let cfg_disabled_ptr = AndroidSessionConfig {
+            enabled_tools: AndroidToolsEnableConfig {
+                click_screen: false,
+                drag_screen: false,
+                ..AndroidToolsEnableConfig::default()
+            },
+            ..cfg_vlm
+        };
+        let tools_cfg_disabled_ptr = cfg_disabled_ptr
+            .to_core_config()
+            .unwrap()
+            .to_common_tools_config()
+            .unwrap();
+        let ports_disabled_ptr = build_platform_ports(host);
+        let reg_disabled_ptr = build_android_tool_registry(
+            &cfg_disabled_ptr,
+            &tools_cfg_disabled_ptr,
+            &ports_disabled_ptr,
+        )
+        .unwrap();
+        assert!(!reg_disabled_ptr.contains("click_screen"));
+        assert!(!reg_disabled_ptr.contains("drag_screen"));
+        assert!(reg_disabled_ptr.contains("scroll_screen"));
     }
 }

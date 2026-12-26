@@ -29,6 +29,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 tracing.workspace = true
 uniffi.workspace = true
+vlm-client.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true

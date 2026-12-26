@@ -12,9 +12,10 @@ uniffi::setup_scaffolding!();
 
 pub use ffi::{
     AndroidBatteryInfo, AndroidBridgeEvent, AndroidBrightnessInfo, AndroidClickNodeResult,
-    AndroidConnectivityInfo, AndroidGroundingResult, AndroidHostCallback, AndroidInstalledAppInfo,
+    AndroidConnectivityInfo, AndroidHostCallback, AndroidInstalledAppInfo,
     AndroidLaunchedAppInfo, AndroidSessionConfig, AndroidSnapshotData, AndroidSystemStatus,
     AndroidToolsEnableConfig, AndroidUiBounds, AndroidUiNodeInfo, AndroidUiStatus,
-    AndroidUiTreeSnapshot, AndroidVoiceFxConfig, AndroidVolumeInfo, BridgeError,
+    AndroidUiTreeSnapshot, AndroidVlmConfig, AndroidVoiceFxConfig, AndroidVolumeInfo,
+    BridgeError,
 };
 pub use runtime::AndroidRuntime;
