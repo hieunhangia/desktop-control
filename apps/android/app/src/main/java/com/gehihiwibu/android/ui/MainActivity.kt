@@ -22,7 +22,6 @@ import com.gehihiwibu.android.service.AgentForegroundService
 import com.gehihiwibu.android.service.AgentRuntimeHub
 import com.gehihiwibu.android.service.AgentSessionUiState
 import com.gehihiwibu.android.service.SessionPhase
-import com.gehihiwibu.android.vlm.VlmModelManager
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
 
@@ -200,15 +199,13 @@ class MainActivity : AppCompatActivity() {
             currentConfig.thinkingLevel
         )
 
-        val vlmStatus = if (currentConfig.enableLocalVlm) {
-            val modelManager = VlmModelManager(this)
-            val installed = modelManager.listInstalled()
-            val activeId = modelManager.getActiveModelId()
-            val active = installed.firstOrNull { it.id == activeId } ?: installed.firstOrNull()
-            if (active != null) {
-                getString(R.string.status_summary_vlm_on_model, active.displayName)
+        val vlmStatus = if (currentConfig.isVlmConfigured()) {
+            val profile = currentConfig.vlmProfile.trim().lowercase()
+            val customModel = currentConfig.vlmModel.trim()
+            if (customModel.isNotEmpty()) {
+                getString(R.string.status_summary_vlm_api_model, profile, customModel)
             } else {
-                getString(R.string.status_summary_vlm_on_no_model)
+                getString(R.string.status_summary_vlm_api, profile)
             }
         } else {
             getString(R.string.status_summary_vlm_off)

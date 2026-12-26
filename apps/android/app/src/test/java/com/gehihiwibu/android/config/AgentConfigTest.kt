@@ -22,7 +22,13 @@ class AgentConfigTest {
         assertEquals("", config.tavilyApiKey)
         assertEquals("https://api.tavily.com/search", config.tavilyApiUrl)
         assertEquals(50, config.maxToolCallsPerTurn)
-        assertFalse(config.enableLocalVlm)
+        assertEquals("", config.vlmProfile)
+        assertEquals("", config.vlmBaseUrl)
+        assertEquals("", config.vlmModel)
+        assertEquals("", config.vlmApiKey)
+        assertEquals("", config.vlmTimeoutMs)
+        assertFalse(config.hasAnyVlmConfig())
+        assertFalse(config.isVlmConfigured())
         assertTrue(config.showTapIndicator)
         assertFalse(AgentConfig.THINKING_LEVELS.contains(""))
         assertEquals(listOf("minimal", "low", "medium", "high"), AgentConfig.THINKING_LEVELS)
@@ -80,11 +86,99 @@ class AgentConfigTest {
     }
 
     @Test
+    fun validate_acceptsVlmDisabledAndValidProfiles() {
+        val disabled = AgentConfig(geminiApiKey = "k")
+        assertTrue(disabled.validate().isEmpty())
+        assertNull(disabled.toVlmBridgeConfig())
+
+        val offProfile = AgentConfig(geminiApiKey = "k", vlmProfile = "off")
+        assertFalse(offProfile.hasAnyVlmConfig())
+        assertFalse(offProfile.isVlmConfigured())
+        assertTrue(offProfile.validate().isEmpty())
+        assertNull(offProfile.toVlmBridgeConfig())
+
+        val lfm3 = AgentConfig(
+            geminiApiKey = "k",
+            vlmProfile = "  LFM3-VL  ",
+            vlmBaseUrl = "  http://192.168.1.10:8080/v1  ",
+            vlmModel = "   ",
+            vlmApiKey = "\t",
+            vlmTimeoutMs = " "
+        )
+        assertTrue(lfm3.hasAnyVlmConfig())
+        assertTrue(lfm3.isVlmConfigured())
+        assertTrue(lfm3.validate().isEmpty())
+        val lfm3Bridge = lfm3.toVlmBridgeConfig()!!
+        assertEquals("lfm3-vl", lfm3Bridge.profile)
+        assertEquals("http://192.168.1.10:8080/v1", lfm3Bridge.baseUrl)
+        assertNull(lfm3Bridge.model)
+        assertNull(lfm3Bridge.apiKey)
+        assertNull(lfm3Bridge.timeoutMs)
+
+        val holo = AgentConfig(
+            geminiApiKey = "k",
+            vlmProfile = "holo3.1",
+            vlmBaseUrl = "https://vlm.example.com/v1",
+            vlmModel = "  custom-holo  ",
+            vlmApiKey = "  secret-vlm  ",
+            vlmTimeoutMs = "2500"
+        )
+        assertTrue(holo.isVlmConfigured())
+        assertTrue(holo.validate().isEmpty())
+        val holoBridge = holo.toVlmBridgeConfig()!!
+        assertEquals("holo3.1", holoBridge.profile)
+        assertEquals("https://vlm.example.com/v1", holoBridge.baseUrl)
+        assertEquals("custom-holo", holoBridge.model)
+        assertEquals("secret-vlm", holoBridge.apiKey)
+        assertEquals(2500uL, holoBridge.timeoutMs)
+    }
+
+    @Test
+    fun validate_rejectsPartialOrInvalidVlmConfig() {
+        val missingProfile = AgentConfig(
+            geminiApiKey = "k",
+            vlmBaseUrl = "http://127.0.0.1:8080/v1"
+        )
+        assertFalse(missingProfile.isVlmConfigured())
+        assertTrue(missingProfile.validate().any { it.contains("lfm3-vl") && it.contains("holo3.1") })
+
+        val badProfile = AgentConfig(
+            geminiApiKey = "k",
+            vlmProfile = "qwen",
+            vlmBaseUrl = "http://127.0.0.1:8080/v1"
+        )
+        assertFalse(badProfile.isVlmConfigured())
+        assertTrue(badProfile.validate().any { it.contains("lfm3-vl") && it.contains("holo3.1") })
+
+        val missingUrl = AgentConfig(geminiApiKey = "k", vlmProfile = "lfm3-vl")
+        assertFalse(missingUrl.isVlmConfigured())
+        assertTrue(missingUrl.validate().any { it.contains("http://") })
+
+        val badUrl = AgentConfig(
+            geminiApiKey = "k",
+            vlmProfile = "holo3.1",
+            vlmBaseUrl = "not-a-url"
+        )
+        assertFalse(badUrl.isVlmConfigured())
+        assertTrue(badUrl.validate().any { it.contains("http://") })
+
+        for (badTimeout in listOf("0", "-1", "abc")) {
+            val cfg = AgentConfig(
+                geminiApiKey = "k",
+                vlmProfile = "holo3.1",
+                vlmBaseUrl = "http://127.0.0.1:8080/v1",
+                vlmTimeoutMs = badTimeout
+            )
+            assertFalse(cfg.isVlmConfigured())
+            assertTrue(cfg.validate().any { it.contains("Timeout") })
+        }
+    }
+
+    @Test
     fun toBridgeConfig_emitsTypedDefaults() {
         val config = AgentConfig(
             geminiApiKey = "  my-secret  ",
-            tavilyApiKey = "   ",
-            enableLocalVlm = false
+            tavilyApiKey = "   "
         )
 
         val bridge = config.toBridgeConfig()
@@ -95,7 +189,7 @@ class AgentConfigTest {
         assertEquals("https://api.tavily.com/search", bridge.tavilyApiUrl)
         assertEquals(50u, bridge.maxToolCallsPerTurn)
         assertNull(bridge.tavilyApiKey)
-        assertFalse(bridge.enableLocalVlm)
+        assertNull(bridge.vlm)
         assertEquals("anime_cute", bridge.voiceFx.preset)
         assertNull(bridge.voiceFx.pitchSemitones)
         assertNull(bridge.voiceFx.formantBrightness)
@@ -122,7 +216,11 @@ class AgentConfigTest {
                 webSearch = false,
                 deviceControl = false
             ),
-            enableLocalVlm = true
+            vlmProfile = "holo3.1",
+            vlmBaseUrl = "http://127.0.0.1:8080/v1",
+            vlmModel = "custom-model",
+            vlmApiKey = "vlm-key",
+            vlmTimeoutMs = "3000"
         )
 
         val bridge = config.toBridgeConfig()
@@ -132,7 +230,11 @@ class AgentConfigTest {
         assertEquals("tvly-123", bridge.tavilyApiKey)
         assertEquals("https://tavily.local/search", bridge.tavilyApiUrl)
         assertEquals(120u, bridge.maxToolCallsPerTurn)
-        assertTrue(bridge.enableLocalVlm)
+        assertEquals("holo3.1", bridge.vlm?.profile)
+        assertEquals("http://127.0.0.1:8080/v1", bridge.vlm?.baseUrl)
+        assertEquals("custom-model", bridge.vlm?.model)
+        assertEquals("vlm-key", bridge.vlm?.apiKey)
+        assertEquals(3000uL, bridge.vlm?.timeoutMs)
         assertEquals("anime_soft", bridge.voiceFx.preset)
         assertEquals(2.4f, bridge.voiceFx.pitchSemitones!!, 1e-5f)
         assertEquals(0.35f, bridge.voiceFx.formantBrightness!!, 1e-5f)

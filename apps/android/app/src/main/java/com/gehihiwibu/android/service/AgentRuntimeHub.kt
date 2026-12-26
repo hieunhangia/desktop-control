@@ -8,8 +8,6 @@ import com.gehihiwibu.android.config.AgentConfig
 import com.gehihiwibu.android.system.AndroidSystemController
 import com.gehihiwibu.android.uniffi.AndroidBridgeEvent
 import com.gehihiwibu.android.uniffi.AndroidRuntime
-import com.gehihiwibu.android.vlm.LiteRtVlmGrounder
-import com.gehihiwibu.android.vlm.VlmModelManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,9 +24,6 @@ object AgentRuntimeHub {
 
     @Volatile
     private var dispatcher: HostRequestDispatcher? = null
-
-    @Volatile
-    private var vlmGrounder: LiteRtVlmGrounder? = null
 
     @Volatile
     private var overlayVisibilityHook: ((Boolean) -> Unit)? = null
@@ -76,7 +71,6 @@ object AgentRuntimeHub {
         }
 
         return try {
-            val grounder = LiteRtVlmGrounder(ctx)
             val bridgeDispatcher = HostRequestDispatcher(
                 accessibilityProvider = { AgentAccessibilityService.instance },
                 systemActions = AndroidSystemController(ctx),
@@ -86,11 +80,9 @@ object AgentRuntimeHub {
                         tapIndicatorHook?.invoke(x, y)
                     }
                 },
-                localVlmGrounder = grounder,
                 onBridgeEvent = { onNativeEvent(it) }
             )
             val created = AndroidRuntime(bridgeDispatcher)
-            vlmGrounder = grounder
             dispatcher = bridgeDispatcher
             runtime = created
             true
@@ -109,12 +101,6 @@ object AgentRuntimeHub {
             }
 
             setTapIndicatorEnabled(config.showTapIndicator)
-
-            if (config.enableLocalVlm && VlmModelManager(appContext).resolveActiveModelFile() == null) {
-                val message = "Đã bật VLM On-device nhưng chưa tải hoặc nhập model .litertlm."
-                reportError(message)
-                return Result.failure(IllegalStateException(message))
-            }
 
             if (!ensureInitialized(appContext.applicationContext)) {
                 val message = "Không thể khởi tạo cầu nối native (libandroid_bridge.so)."
@@ -152,9 +138,7 @@ object AgentRuntimeHub {
         }
 
     fun stopSession(preserveErrorState: Boolean = false) = synchronized(lifecycleLock) {
-        vlmGrounder?.cancelActiveInference()
         runtime?.stopSession()
-        vlmGrounder?.unload()
         if (!preserveErrorState) {
             _state.update {
                 it.copy(
@@ -194,7 +178,6 @@ object AgentRuntimeHub {
     fun cancelActiveTools(): Result<Unit> {
         val rt = runtime ?: return Result.failure(IllegalStateException("Trợ lý chưa được khởi tạo."))
         return try {
-            vlmGrounder?.cancelActiveInference()
             rt.cancelActiveTools()
             Result.success(Unit)
         } catch (t: Throwable) {

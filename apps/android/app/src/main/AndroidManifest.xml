@@ -29,13 +29,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GehihiWibu">
 
-        <uses-native-library
-            android:name="libOpenCL.so"
-            android:required="false" />
-        <uses-native-library
-            android:name="libvndksupport.so"
-            android:required="false" />
-
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
@@ -50,10 +43,6 @@
             android:name=".ui.SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.VlmModelsActivity"
-            android:exported="false" />
 
         <service
             android:name=".accessibility.AgentAccessibilityService"

@@ -13,7 +13,6 @@ import com.gehihiwibu.android.uniffi.AndroidBridgeEvent
 import com.gehihiwibu.android.uniffi.AndroidBrightnessInfo
 import com.gehihiwibu.android.uniffi.AndroidClickNodeResult
 import com.gehihiwibu.android.uniffi.AndroidConnectivityInfo
-import com.gehihiwibu.android.uniffi.AndroidGroundingResult
 import com.gehihiwibu.android.uniffi.AndroidHostCallback
 import com.gehihiwibu.android.uniffi.AndroidInstalledAppInfo
 import com.gehihiwibu.android.uniffi.AndroidLaunchedAppInfo
@@ -24,15 +23,12 @@ import com.gehihiwibu.android.uniffi.AndroidUiNodeInfo
 import com.gehihiwibu.android.uniffi.AndroidUiTreeSnapshot
 import com.gehihiwibu.android.uniffi.AndroidVolumeInfo
 import com.gehihiwibu.android.uniffi.BridgeException
-import com.gehihiwibu.android.vlm.LocalVlmGrounder
-import com.gehihiwibu.android.vlm.VlmGroundingResult
 
 class HostRequestDispatcher(
     private val accessibilityProvider: () -> AccessibilityActions?,
     private val systemActions: SystemActions,
     private val onSnapshotOverlayVisibility: ((Boolean) -> Unit)? = null,
     private val onTapIndicator: ((Double, Double) -> Unit)? = null,
-    private val localVlmGrounder: LocalVlmGrounder? = null,
     private val onBridgeEvent: (AndroidBridgeEvent) -> Unit
 ) : AndroidHostCallback {
 
@@ -81,42 +77,6 @@ class HostRequestDispatcher(
                 sourceHeight = raw.sourceHeight.toUInt()
             )
         }
-
-    override fun groundScreen(
-        target: String,
-        context: String?,
-        mimeType: String,
-        imageBytes: ByteArray,
-        width: UInt,
-        height: UInt
-    ): AndroidGroundingResult = runTyped {
-        val grounder = localVlmGrounder
-            ?: throw BridgeException.Message("VLM on-device chưa được kích hoạt.")
-        when (
-            val result = grounder.groundScreen(
-                target = target,
-                context = context,
-                imageBytes = imageBytes,
-                mimeType = mimeType,
-                width = width.toInt(),
-                height = height.toInt()
-            )
-        ) {
-            is VlmGroundingResult.Found -> AndroidGroundingResult(
-                found = true,
-                x = result.x,
-                y = result.y,
-                rawResponse = result.rawResponse
-            )
-
-            is VlmGroundingResult.NotFound -> AndroidGroundingResult(
-                found = false,
-                x = null,
-                y = null,
-                rawResponse = result.rawResponse
-            )
-        }
-    }
 
     override fun typeText(text: String) {
         runTyped { requireAccessibility().typeText(text) }

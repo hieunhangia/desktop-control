@@ -13,15 +13,6 @@
 -keep interface * extends com.sun.jna.Callback { *; }
 -keep class * implements com.sun.jna.Callback { *; }
 
-# Preserve WorkManager worker constructor invoked via reflection
--keep class com.gehihiwibu.android.vlm.VlmModelDownloadWorker {
-    public <init>(android.content.Context, androidx.work.WorkerParameters);
-}
-
-# Preserve LiteRT-LM and LiteRT runtime JNI bindings under R8
--keep class com.google.ai.edge.litertlm.** { *; }
--keep class com.google.ai.edge.litert.** { *; }
-
 # Strip verbose and debug Android logs in release builds (keep info/warn/error)
 -assumenosideeffects class android.util.Log {
     public static int v(...);

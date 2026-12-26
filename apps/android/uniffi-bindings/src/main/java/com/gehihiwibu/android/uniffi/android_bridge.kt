@@ -665,63 +665,60 @@ internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod3 : com.sun.j
     fun callback(`uniffiHandle`: Long,`maxDimension`: Int,`jpegQuality`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod4 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`target`: RustBuffer.ByValue,`context`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`imageBytes`: RustBuffer.ByValue,`width`: Int,`height`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod5 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod6 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod7 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod8 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod7 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod9 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod8 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod9 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`percent`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod10 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`percent`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod11 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod12 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`percent`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod13 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod12 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`muted`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod14 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod13 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`action`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod15 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod14 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod16 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod15 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`action`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod17 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod16 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`query`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod18 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod17 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`filter`: RustBuffer.ByValue,`limit`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod19 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod18 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`target`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod20 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod19 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`query`: RustBuffer.ByValue,`maxNodes`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod21 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod20 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`snapshotId`: RustBuffer.ByValue,`nodeId`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,`longClick`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod22 : com.sun.jna.Callback {
+internal interface UniffiCallbackInterfaceAndroidHostCallbackMethod21 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`event`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "tap", "scroll", "drag", "captureSnapshot", "groundScreen", "typeText", "clipboardGet", "clipboardSet", "clipboardClear", "getBrightness", "setBrightness", "getVolume", "setVolume", "setMute", "mediaAction", "getSystemStatus", "deviceNavigate", "deviceOpenApp", "deviceListApps", "deviceOpenSettings", "deviceInspectUi", "deviceClickNode", "onEvent")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "tap", "scroll", "drag", "captureSnapshot", "typeText", "clipboardGet", "clipboardSet", "clipboardClear", "getBrightness", "setBrightness", "getVolume", "setVolume", "setMute", "mediaAction", "getSystemStatus", "deviceNavigate", "deviceOpenApp", "deviceListApps", "deviceOpenSettings", "deviceInspectUi", "deviceClickNode", "onEvent")
 internal open class UniffiVTableCallbackInterfaceAndroidHostCallback(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
@@ -729,25 +726,24 @@ internal open class UniffiVTableCallbackInterfaceAndroidHostCallback(
     @JvmField internal var `scroll`: UniffiCallbackInterfaceAndroidHostCallbackMethod1? = null,
     @JvmField internal var `drag`: UniffiCallbackInterfaceAndroidHostCallbackMethod2? = null,
     @JvmField internal var `captureSnapshot`: UniffiCallbackInterfaceAndroidHostCallbackMethod3? = null,
-    @JvmField internal var `groundScreen`: UniffiCallbackInterfaceAndroidHostCallbackMethod4? = null,
-    @JvmField internal var `typeText`: UniffiCallbackInterfaceAndroidHostCallbackMethod5? = null,
-    @JvmField internal var `clipboardGet`: UniffiCallbackInterfaceAndroidHostCallbackMethod6? = null,
-    @JvmField internal var `clipboardSet`: UniffiCallbackInterfaceAndroidHostCallbackMethod7? = null,
-    @JvmField internal var `clipboardClear`: UniffiCallbackInterfaceAndroidHostCallbackMethod8? = null,
-    @JvmField internal var `getBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod9? = null,
-    @JvmField internal var `setBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod10? = null,
-    @JvmField internal var `getVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod11? = null,
-    @JvmField internal var `setVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod12? = null,
-    @JvmField internal var `setMute`: UniffiCallbackInterfaceAndroidHostCallbackMethod13? = null,
-    @JvmField internal var `mediaAction`: UniffiCallbackInterfaceAndroidHostCallbackMethod14? = null,
-    @JvmField internal var `getSystemStatus`: UniffiCallbackInterfaceAndroidHostCallbackMethod15? = null,
-    @JvmField internal var `deviceNavigate`: UniffiCallbackInterfaceAndroidHostCallbackMethod16? = null,
-    @JvmField internal var `deviceOpenApp`: UniffiCallbackInterfaceAndroidHostCallbackMethod17? = null,
-    @JvmField internal var `deviceListApps`: UniffiCallbackInterfaceAndroidHostCallbackMethod18? = null,
-    @JvmField internal var `deviceOpenSettings`: UniffiCallbackInterfaceAndroidHostCallbackMethod19? = null,
-    @JvmField internal var `deviceInspectUi`: UniffiCallbackInterfaceAndroidHostCallbackMethod20? = null,
-    @JvmField internal var `deviceClickNode`: UniffiCallbackInterfaceAndroidHostCallbackMethod21? = null,
-    @JvmField internal var `onEvent`: UniffiCallbackInterfaceAndroidHostCallbackMethod22? = null,
+    @JvmField internal var `typeText`: UniffiCallbackInterfaceAndroidHostCallbackMethod4? = null,
+    @JvmField internal var `clipboardGet`: UniffiCallbackInterfaceAndroidHostCallbackMethod5? = null,
+    @JvmField internal var `clipboardSet`: UniffiCallbackInterfaceAndroidHostCallbackMethod6? = null,
+    @JvmField internal var `clipboardClear`: UniffiCallbackInterfaceAndroidHostCallbackMethod7? = null,
+    @JvmField internal var `getBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod8? = null,
+    @JvmField internal var `setBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod9? = null,
+    @JvmField internal var `getVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod10? = null,
+    @JvmField internal var `setVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod11? = null,
+    @JvmField internal var `setMute`: UniffiCallbackInterfaceAndroidHostCallbackMethod12? = null,
+    @JvmField internal var `mediaAction`: UniffiCallbackInterfaceAndroidHostCallbackMethod13? = null,
+    @JvmField internal var `getSystemStatus`: UniffiCallbackInterfaceAndroidHostCallbackMethod14? = null,
+    @JvmField internal var `deviceNavigate`: UniffiCallbackInterfaceAndroidHostCallbackMethod15? = null,
+    @JvmField internal var `deviceOpenApp`: UniffiCallbackInterfaceAndroidHostCallbackMethod16? = null,
+    @JvmField internal var `deviceListApps`: UniffiCallbackInterfaceAndroidHostCallbackMethod17? = null,
+    @JvmField internal var `deviceOpenSettings`: UniffiCallbackInterfaceAndroidHostCallbackMethod18? = null,
+    @JvmField internal var `deviceInspectUi`: UniffiCallbackInterfaceAndroidHostCallbackMethod19? = null,
+    @JvmField internal var `deviceClickNode`: UniffiCallbackInterfaceAndroidHostCallbackMethod20? = null,
+    @JvmField internal var `onEvent`: UniffiCallbackInterfaceAndroidHostCallbackMethod21? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -756,26 +752,25 @@ internal open class UniffiVTableCallbackInterfaceAndroidHostCallback(
         `scroll`: UniffiCallbackInterfaceAndroidHostCallbackMethod1? = null,
         `drag`: UniffiCallbackInterfaceAndroidHostCallbackMethod2? = null,
         `captureSnapshot`: UniffiCallbackInterfaceAndroidHostCallbackMethod3? = null,
-        `groundScreen`: UniffiCallbackInterfaceAndroidHostCallbackMethod4? = null,
-        `typeText`: UniffiCallbackInterfaceAndroidHostCallbackMethod5? = null,
-        `clipboardGet`: UniffiCallbackInterfaceAndroidHostCallbackMethod6? = null,
-        `clipboardSet`: UniffiCallbackInterfaceAndroidHostCallbackMethod7? = null,
-        `clipboardClear`: UniffiCallbackInterfaceAndroidHostCallbackMethod8? = null,
-        `getBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod9? = null,
-        `setBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod10? = null,
-        `getVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod11? = null,
-        `setVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod12? = null,
-        `setMute`: UniffiCallbackInterfaceAndroidHostCallbackMethod13? = null,
-        `mediaAction`: UniffiCallbackInterfaceAndroidHostCallbackMethod14? = null,
-        `getSystemStatus`: UniffiCallbackInterfaceAndroidHostCallbackMethod15? = null,
-        `deviceNavigate`: UniffiCallbackInterfaceAndroidHostCallbackMethod16? = null,
-        `deviceOpenApp`: UniffiCallbackInterfaceAndroidHostCallbackMethod17? = null,
-        `deviceListApps`: UniffiCallbackInterfaceAndroidHostCallbackMethod18? = null,
-        `deviceOpenSettings`: UniffiCallbackInterfaceAndroidHostCallbackMethod19? = null,
-        `deviceInspectUi`: UniffiCallbackInterfaceAndroidHostCallbackMethod20? = null,
-        `deviceClickNode`: UniffiCallbackInterfaceAndroidHostCallbackMethod21? = null,
-        `onEvent`: UniffiCallbackInterfaceAndroidHostCallbackMethod22? = null,
-    ): UniffiVTableCallbackInterfaceAndroidHostCallback(`uniffiFree`,`uniffiClone`,`tap`,`scroll`,`drag`,`captureSnapshot`,`groundScreen`,`typeText`,`clipboardGet`,`clipboardSet`,`clipboardClear`,`getBrightness`,`setBrightness`,`getVolume`,`setVolume`,`setMute`,`mediaAction`,`getSystemStatus`,`deviceNavigate`,`deviceOpenApp`,`deviceListApps`,`deviceOpenSettings`,`deviceInspectUi`,`deviceClickNode`,`onEvent`,), Structure.ByValue
+        `typeText`: UniffiCallbackInterfaceAndroidHostCallbackMethod4? = null,
+        `clipboardGet`: UniffiCallbackInterfaceAndroidHostCallbackMethod5? = null,
+        `clipboardSet`: UniffiCallbackInterfaceAndroidHostCallbackMethod6? = null,
+        `clipboardClear`: UniffiCallbackInterfaceAndroidHostCallbackMethod7? = null,
+        `getBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod8? = null,
+        `setBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod9? = null,
+        `getVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod10? = null,
+        `setVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod11? = null,
+        `setMute`: UniffiCallbackInterfaceAndroidHostCallbackMethod12? = null,
+        `mediaAction`: UniffiCallbackInterfaceAndroidHostCallbackMethod13? = null,
+        `getSystemStatus`: UniffiCallbackInterfaceAndroidHostCallbackMethod14? = null,
+        `deviceNavigate`: UniffiCallbackInterfaceAndroidHostCallbackMethod15? = null,
+        `deviceOpenApp`: UniffiCallbackInterfaceAndroidHostCallbackMethod16? = null,
+        `deviceListApps`: UniffiCallbackInterfaceAndroidHostCallbackMethod17? = null,
+        `deviceOpenSettings`: UniffiCallbackInterfaceAndroidHostCallbackMethod18? = null,
+        `deviceInspectUi`: UniffiCallbackInterfaceAndroidHostCallbackMethod19? = null,
+        `deviceClickNode`: UniffiCallbackInterfaceAndroidHostCallbackMethod20? = null,
+        `onEvent`: UniffiCallbackInterfaceAndroidHostCallbackMethod21? = null,
+    ): UniffiVTableCallbackInterfaceAndroidHostCallback(`uniffiFree`,`uniffiClone`,`tap`,`scroll`,`drag`,`captureSnapshot`,`typeText`,`clipboardGet`,`clipboardSet`,`clipboardClear`,`getBrightness`,`setBrightness`,`getVolume`,`setVolume`,`setMute`,`mediaAction`,`getSystemStatus`,`deviceNavigate`,`deviceOpenApp`,`deviceListApps`,`deviceOpenSettings`,`deviceInspectUi`,`deviceClickNode`,`onEvent`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceAndroidHostCallback) {
         `uniffiFree` = other.`uniffiFree`
@@ -784,7 +779,6 @@ internal open class UniffiVTableCallbackInterfaceAndroidHostCallback(
         `scroll` = other.`scroll`
         `drag` = other.`drag`
         `captureSnapshot` = other.`captureSnapshot`
-        `groundScreen` = other.`groundScreen`
         `typeText` = other.`typeText`
         `clipboardGet` = other.`clipboardGet`
         `clipboardSet` = other.`clipboardSet`
@@ -856,8 +850,6 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_android_bridge_checksum_method_androidhostcallback_drag(
     ): Int
     external fun uniffi_android_bridge_checksum_method_androidhostcallback_capture_snapshot(
-    ): Int
-    external fun uniffi_android_bridge_checksum_method_androidhostcallback_ground_screen(
     ): Int
     external fun uniffi_android_bridge_checksum_method_androidhostcallback_type_text(
     ): Int
@@ -1098,61 +1090,58 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_capture_snapshot() and 0xFFFF) != 60789) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_ground_screen() and 0xFFFF) != 6096) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_type_text() and 0xFFFF) != 43732) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_type_text() and 0xFFFF) != 21419) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_clipboard_get() and 0xFFFF) != 13569) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_clipboard_get() and 0xFFFF) != 52177) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_clipboard_set() and 0xFFFF) != 2930) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_clipboard_set() and 0xFFFF) != 63853) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_clipboard_clear() and 0xFFFF) != 45293) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_clipboard_clear() and 0xFFFF) != 62294) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_get_brightness() and 0xFFFF) != 48463) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_get_brightness() and 0xFFFF) != 12502) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_set_brightness() and 0xFFFF) != 40125) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_set_brightness() and 0xFFFF) != 58760) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_get_volume() and 0xFFFF) != 19168) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_get_volume() and 0xFFFF) != 30325) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_set_volume() and 0xFFFF) != 37180) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_set_volume() and 0xFFFF) != 14427) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_set_mute() and 0xFFFF) != 23666) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_set_mute() and 0xFFFF) != 40597) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_media_action() and 0xFFFF) != 30329) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_media_action() and 0xFFFF) != 38613) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_get_system_status() and 0xFFFF) != 24759) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_get_system_status() and 0xFFFF) != 21400) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_navigate() and 0xFFFF) != 4255) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_navigate() and 0xFFFF) != 47471) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_open_app() and 0xFFFF) != 28320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_open_app() and 0xFFFF) != 51906) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_list_apps() and 0xFFFF) != 43569) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_list_apps() and 0xFFFF) != 32285) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_open_settings() and 0xFFFF) != 1682) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_open_settings() and 0xFFFF) != 10600) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_inspect_ui() and 0xFFFF) != 49566) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_inspect_ui() and 0xFFFF) != 3680) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_click_node() and 0xFFFF) != 37626) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_device_click_node() and 0xFFFF) != 1003) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_on_event() and 0xFFFF) != 3544) {
+    if ((lib.uniffi_android_bridge_checksum_method_androidhostcallback_on_event() and 0xFFFF) != 56404) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -2120,54 +2109,6 @@ public object FfiConverterTypeAndroidConnectivityInfo: FfiConverterRustBuffer<An
 
 
 
-data class AndroidGroundingResult (
-    var `found`: kotlin.Boolean
-    , 
-    var `x`: kotlin.Double?
-    , 
-    var `y`: kotlin.Double?
-    , 
-    var `rawResponse`: kotlin.String?
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeAndroidGroundingResult: FfiConverterRustBuffer<AndroidGroundingResult> {
-    override fun read(buf: ByteBuffer): AndroidGroundingResult {
-        return AndroidGroundingResult(
-            FfiConverterBoolean.read(buf),
-            FfiConverterOptionalDouble.read(buf),
-            FfiConverterOptionalDouble.read(buf),
-            FfiConverterOptionalString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: AndroidGroundingResult) = (
-            FfiConverterBoolean.allocationSize(value.`found`) +
-            FfiConverterOptionalDouble.allocationSize(value.`x`) +
-            FfiConverterOptionalDouble.allocationSize(value.`y`) +
-            FfiConverterOptionalString.allocationSize(value.`rawResponse`)
-    )
-
-    override fun write(value: AndroidGroundingResult, buf: ByteBuffer) {
-            FfiConverterBoolean.write(value.`found`, buf)
-            FfiConverterOptionalDouble.write(value.`x`, buf)
-            FfiConverterOptionalDouble.write(value.`y`, buf)
-            FfiConverterOptionalString.write(value.`rawResponse`, buf)
-    }
-}
-
-
-
 data class AndroidInstalledAppInfo (
     var `packageName`: kotlin.String
     , 
@@ -2273,7 +2214,7 @@ data class AndroidSessionConfig (
     , 
     var `tavilyApiUrl`: kotlin.String?
     , 
-    var `enableLocalVlm`: kotlin.Boolean
+    var `vlm`: AndroidVlmConfig?
     
 ){
     
@@ -2304,7 +2245,7 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
-            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeAndroidVlmConfig.read(buf),
         )
     }
 
@@ -2323,7 +2264,7 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.allocationSize(value.`enableAudio`) +
             FfiConverterOptionalString.allocationSize(value.`tavilyApiKey`) +
             FfiConverterOptionalString.allocationSize(value.`tavilyApiUrl`) +
-            FfiConverterBoolean.allocationSize(value.`enableLocalVlm`)
+            FfiConverterOptionalTypeAndroidVlmConfig.allocationSize(value.`vlm`)
     )
 
     override fun write(value: AndroidSessionConfig, buf: ByteBuffer) {
@@ -2341,7 +2282,7 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.write(value.`enableAudio`, buf)
             FfiConverterOptionalString.write(value.`tavilyApiKey`, buf)
             FfiConverterOptionalString.write(value.`tavilyApiUrl`, buf)
-            FfiConverterBoolean.write(value.`enableLocalVlm`, buf)
+            FfiConverterOptionalTypeAndroidVlmConfig.write(value.`vlm`, buf)
     }
 }
 
@@ -2808,6 +2749,59 @@ public object FfiConverterTypeAndroidUiTreeSnapshot: FfiConverterRustBuffer<Andr
 
 
 
+data class AndroidVlmConfig (
+    var `profile`: kotlin.String
+    , 
+    var `baseUrl`: kotlin.String
+    , 
+    var `model`: kotlin.String?
+    , 
+    var `apiKey`: kotlin.String?
+    , 
+    var `timeoutMs`: kotlin.ULong?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAndroidVlmConfig: FfiConverterRustBuffer<AndroidVlmConfig> {
+    override fun read(buf: ByteBuffer): AndroidVlmConfig {
+        return AndroidVlmConfig(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AndroidVlmConfig) = (
+            FfiConverterString.allocationSize(value.`profile`) +
+            FfiConverterString.allocationSize(value.`baseUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`model`) +
+            FfiConverterOptionalString.allocationSize(value.`apiKey`) +
+            FfiConverterOptionalULong.allocationSize(value.`timeoutMs`)
+    )
+
+    override fun write(value: AndroidVlmConfig, buf: ByteBuffer) {
+            FfiConverterString.write(value.`profile`, buf)
+            FfiConverterString.write(value.`baseUrl`, buf)
+            FfiConverterOptionalString.write(value.`model`, buf)
+            FfiConverterOptionalString.write(value.`apiKey`, buf)
+            FfiConverterOptionalULong.write(value.`timeoutMs`, buf)
+    }
+}
+
+
+
 data class AndroidVoiceFxConfig (
     var `preset`: kotlin.String
     , 
@@ -3154,8 +3148,6 @@ public interface AndroidHostCallback {
     
     fun `captureSnapshot`(`maxDimension`: kotlin.UInt, `jpegQuality`: kotlin.UByte): AndroidSnapshotData
     
-    fun `groundScreen`(`target`: kotlin.String, `context`: kotlin.String?, `mimeType`: kotlin.String, `imageBytes`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt): AndroidGroundingResult
-    
     fun `typeText`(`text`: kotlin.String)
     
     fun `clipboardGet`(): kotlin.String?
@@ -3277,29 +3269,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `groundScreen`: UniffiCallbackInterfaceAndroidHostCallbackMethod4 {
-        override fun callback(`uniffiHandle`: Long,`target`: RustBuffer.ByValue,`context`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`imageBytes`: RustBuffer.ByValue,`width`: Int,`height`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`groundScreen`(
-                    FfiConverterString.lift(`target`),
-                    FfiConverterOptionalString.lift(`context`),
-                    FfiConverterString.lift(`mimeType`),
-                    FfiConverterByteArray.lift(`imageBytes`),
-                    FfiConverterUInt.lift(`width`),
-                    FfiConverterUInt.lift(`height`),
-                )
-            }
-            val writeReturn = { value: AndroidGroundingResult -> uniffiOutReturn.setValue(FfiConverterTypeAndroidGroundingResult.lower(value)) }
-            uniffiTraitInterfaceCallWithError(
-                uniffiCallStatus,
-                makeCall,
-                writeReturn,
-                { e: BridgeException -> FfiConverterTypeBridgeError.lower(e) }
-            )
-        }
-    }
-    internal object `typeText`: UniffiCallbackInterfaceAndroidHostCallbackMethod5 {
+    internal object `typeText`: UniffiCallbackInterfaceAndroidHostCallbackMethod4 {
         override fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3316,7 +3286,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `clipboardGet`: UniffiCallbackInterfaceAndroidHostCallbackMethod6 {
+    internal object `clipboardGet`: UniffiCallbackInterfaceAndroidHostCallbackMethod5 {
         override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3332,7 +3302,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `clipboardSet`: UniffiCallbackInterfaceAndroidHostCallbackMethod7 {
+    internal object `clipboardSet`: UniffiCallbackInterfaceAndroidHostCallbackMethod6 {
         override fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3349,7 +3319,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `clipboardClear`: UniffiCallbackInterfaceAndroidHostCallbackMethod8 {
+    internal object `clipboardClear`: UniffiCallbackInterfaceAndroidHostCallbackMethod7 {
         override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3365,7 +3335,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `getBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod9 {
+    internal object `getBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod8 {
         override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3381,7 +3351,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `setBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod10 {
+    internal object `setBrightness`: UniffiCallbackInterfaceAndroidHostCallbackMethod9 {
         override fun callback(`uniffiHandle`: Long,`percent`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3398,7 +3368,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `getVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod11 {
+    internal object `getVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod10 {
         override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3414,7 +3384,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `setVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod12 {
+    internal object `setVolume`: UniffiCallbackInterfaceAndroidHostCallbackMethod11 {
         override fun callback(`uniffiHandle`: Long,`percent`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3431,7 +3401,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `setMute`: UniffiCallbackInterfaceAndroidHostCallbackMethod13 {
+    internal object `setMute`: UniffiCallbackInterfaceAndroidHostCallbackMethod12 {
         override fun callback(`uniffiHandle`: Long,`muted`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3448,7 +3418,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `mediaAction`: UniffiCallbackInterfaceAndroidHostCallbackMethod14 {
+    internal object `mediaAction`: UniffiCallbackInterfaceAndroidHostCallbackMethod13 {
         override fun callback(`uniffiHandle`: Long,`action`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3465,7 +3435,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `getSystemStatus`: UniffiCallbackInterfaceAndroidHostCallbackMethod15 {
+    internal object `getSystemStatus`: UniffiCallbackInterfaceAndroidHostCallbackMethod14 {
         override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3481,7 +3451,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `deviceNavigate`: UniffiCallbackInterfaceAndroidHostCallbackMethod16 {
+    internal object `deviceNavigate`: UniffiCallbackInterfaceAndroidHostCallbackMethod15 {
         override fun callback(`uniffiHandle`: Long,`action`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3498,7 +3468,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `deviceOpenApp`: UniffiCallbackInterfaceAndroidHostCallbackMethod17 {
+    internal object `deviceOpenApp`: UniffiCallbackInterfaceAndroidHostCallbackMethod16 {
         override fun callback(`uniffiHandle`: Long,`query`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3515,7 +3485,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `deviceListApps`: UniffiCallbackInterfaceAndroidHostCallbackMethod18 {
+    internal object `deviceListApps`: UniffiCallbackInterfaceAndroidHostCallbackMethod17 {
         override fun callback(`uniffiHandle`: Long,`filter`: RustBuffer.ByValue,`limit`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3533,7 +3503,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `deviceOpenSettings`: UniffiCallbackInterfaceAndroidHostCallbackMethod19 {
+    internal object `deviceOpenSettings`: UniffiCallbackInterfaceAndroidHostCallbackMethod18 {
         override fun callback(`uniffiHandle`: Long,`target`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3550,7 +3520,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `deviceInspectUi`: UniffiCallbackInterfaceAndroidHostCallbackMethod20 {
+    internal object `deviceInspectUi`: UniffiCallbackInterfaceAndroidHostCallbackMethod19 {
         override fun callback(`uniffiHandle`: Long,`query`: RustBuffer.ByValue,`maxNodes`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3568,7 +3538,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `deviceClickNode`: UniffiCallbackInterfaceAndroidHostCallbackMethod21 {
+    internal object `deviceClickNode`: UniffiCallbackInterfaceAndroidHostCallbackMethod20 {
         override fun callback(`uniffiHandle`: Long,`snapshotId`: RustBuffer.ByValue,`nodeId`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,`longClick`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3588,7 +3558,7 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
             )
         }
     }
-    internal object `onEvent`: UniffiCallbackInterfaceAndroidHostCallbackMethod22 {
+    internal object `onEvent`: UniffiCallbackInterfaceAndroidHostCallbackMethod21 {
         override fun callback(`uniffiHandle`: Long,`event`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeAndroidHostCallback.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -3620,7 +3590,6 @@ internal object uniffiCallbackInterfaceAndroidHostCallback {
         `scroll`,
         `drag`,
         `captureSnapshot`,
-        `groundScreen`,
         `typeText`,
         `clipboardGet`,
         `clipboardSet`,
@@ -3939,6 +3908,38 @@ public object FfiConverterOptionalTypeAndroidConnectivityInfo: FfiConverterRustB
         } else {
             buf.put(1)
             FfiConverterTypeAndroidConnectivityInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAndroidVlmConfig: FfiConverterRustBuffer<AndroidVlmConfig?> {
+    override fun read(buf: ByteBuffer): AndroidVlmConfig? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAndroidVlmConfig.read(buf)
+    }
+
+    override fun allocationSize(value: AndroidVlmConfig?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAndroidVlmConfig.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AndroidVlmConfig?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAndroidVlmConfig.write(value, buf)
         }
     }
 }

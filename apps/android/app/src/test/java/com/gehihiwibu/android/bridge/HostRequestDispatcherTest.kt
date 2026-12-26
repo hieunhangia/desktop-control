@@ -15,11 +15,8 @@ import com.gehihiwibu.android.system.SystemStatusData
 import com.gehihiwibu.android.system.VolumeData
 import com.gehihiwibu.android.uniffi.AndroidBridgeEvent
 import com.gehihiwibu.android.uniffi.BridgeException
-import com.gehihiwibu.android.vlm.LocalVlmGrounder
-import com.gehihiwibu.android.vlm.VlmGroundingResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -120,32 +117,10 @@ class HostRequestDispatcherTest {
         override fun openSettings(target: String) {}
     }
 
-    private class FakeGrounder : LocalVlmGrounder {
-        var lastBytes: ByteArray? = null
-        override fun groundScreen(
-            target: String,
-            context: String?,
-            imageBytes: ByteArray,
-            mimeType: String,
-            width: Int,
-            height: Int
-        ): VlmGroundingResult {
-            lastBytes = imageBytes
-            return if (target == "OK") {
-                VlmGroundingResult.Found(0.5, 0.7, "ok")
-            } else {
-                VlmGroundingResult.NotFound("missing")
-            }
-        }
-        override fun cancelActiveInference() {}
-        override fun unload() {}
-    }
-
     @Test
     fun typedCallbacks_passRawBytesAndToggleOverlayVisibility() {
         val acc = FakeAccessibility()
         val sys = FakeSystem()
-        val grounder = FakeGrounder()
         val overlayEvents = mutableListOf<Boolean>()
         val tapIndicators = mutableListOf<Pair<Double, Double>>()
         val bridgeEvents = mutableListOf<AndroidBridgeEvent>()
@@ -155,7 +130,6 @@ class HostRequestDispatcherTest {
             systemActions = sys,
             onSnapshotOverlayVisibility = { overlayEvents.add(it) },
             onTapIndicator = { x, y -> tapIndicators.add(x to y) },
-            localVlmGrounder = grounder,
             onBridgeEvent = { bridgeEvents.add(it) }
         )
 
@@ -169,15 +143,6 @@ class HostRequestDispatcherTest {
         assertEquals("image/jpeg", snap.mimeType)
         assertArrayEquals(byteArrayOf(1, 2, 3), snap.jpegBytes)
         assertEquals(listOf(true, false), overlayEvents)
-
-        val found = dispatcher.groundScreen("OK", null, "image/jpeg", byteArrayOf(9, 8, 7), 768u, 1280u)
-        assertTrue(found.found)
-        assertEquals(0.5, found.x!!, 1e-6)
-        assertEquals(0.7, found.y!!, 1e-6)
-        assertArrayEquals(byteArrayOf(9, 8, 7), grounder.lastBytes)
-
-        val notFound = dispatcher.groundScreen("MISSING", null, "image/jpeg", byteArrayOf(9), 768u, 1280u)
-        assertFalse(notFound.found)
 
         assertEquals("initial", dispatcher.clipboardGet())
         dispatcher.clipboardSet("updated")

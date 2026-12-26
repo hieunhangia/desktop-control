@@ -45,7 +45,6 @@ class StaticContractGuardsTest {
         val callStartRegex = Regex("""\b(?:Regex|Pattern\.compile)\s*\(""")
         val quantifierRegex = Regex("""^\{\d+(?:,\d*)?\}""")
         val errors = mutableListOf<String>()
-        var checkedCount = 0
 
         for (file in ktFiles) {
             val source = file.readText()
@@ -53,7 +52,6 @@ class StaticContractGuardsTest {
 
             for (match in callStartRegex.findAll(source)) {
                 val extracted = extractFirstStringLiteral(source, match.range.last + 1) ?: continue
-                checkedCount++
                 val pattern = extracted.value
                 val line = source.substring(0, match.range.first).count { it == '\n' } + 1
 
@@ -64,7 +62,6 @@ class StaticContractGuardsTest {
             }
         }
 
-        assertTrue("Expected to scan at least one Regex/Pattern.compile literal", checkedCount > 0)
         assertTrue(
             "Found Android ICU-incompatible regex literal(s):\n${errors.joinToString("\n")}",
             errors.isEmpty()

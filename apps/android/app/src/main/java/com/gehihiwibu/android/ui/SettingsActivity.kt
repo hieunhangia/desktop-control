@@ -1,6 +1,5 @@
 package com.gehihiwibu.android.ui
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
@@ -12,8 +11,6 @@ import com.gehihiwibu.android.config.AgentConfigStore
 import com.gehihiwibu.android.config.EnabledToolsConfig
 import com.gehihiwibu.android.databinding.ActivitySettingsBinding
 import com.gehihiwibu.android.service.AgentRuntimeHub
-import com.gehihiwibu.android.vlm.VlmModelCatalog
-import com.gehihiwibu.android.vlm.VlmModelManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Locale
 
@@ -34,11 +31,6 @@ class SettingsActivity : AppCompatActivity() {
         setupDropdowns()
         loadConfigIntoForm(configStore.load())
         bindControls()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        updateActiveVlmSummary()
     }
 
     private fun setupDropdowns() {
@@ -69,6 +61,19 @@ class SettingsActivity : AppCompatActivity() {
                 binding.inputVoiceFxPreset.text?.toString().orEmpty()
             )
         }
+
+        binding.inputVlmProfile.setAdapter(
+            ArrayAdapter(
+                this,
+                android.R.layout.simple_dropdown_item_1line,
+                AgentConfig.VLM_PROFILE_OPTIONS
+            )
+        )
+        binding.inputVlmProfile.setOnItemClickListener { _, _, _, _ ->
+            updateVlmApiFieldsVisibility(
+                binding.inputVlmProfile.text?.toString().orEmpty()
+            )
+        }
     }
 
     private fun loadConfigIntoForm(config: AgentConfig) {
@@ -86,8 +91,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.inputTavilyApiKey.setText(config.tavilyApiKey)
         binding.inputTavilyApiUrl.setText(config.tavilyApiUrl)
 
-        binding.switchLocalVlmEnabled.isChecked = config.enableLocalVlm
-        updateActiveVlmSummary()
+        val vlmProfileSelection = config.vlmProfile.ifBlank { AgentConfig.VLM_PROFILE_OFF }
+        binding.inputVlmProfile.setText(vlmProfileSelection, false)
+        binding.inputVlmBaseUrl.setText(config.vlmBaseUrl)
+        binding.inputVlmModel.setText(config.vlmModel)
+        binding.inputVlmApiKey.setText(config.vlmApiKey)
+        binding.inputVlmTimeoutMs.setText(config.vlmTimeoutMs)
+        updateVlmApiFieldsVisibility(vlmProfileSelection)
 
         binding.inputMaxToolCallsPerTurn.setText(
             String.format(Locale.US, "%d", config.maxToolCallsPerTurn)
@@ -110,27 +120,17 @@ class SettingsActivity : AppCompatActivity() {
             if (normalized == "off") View.GONE else View.VISIBLE
     }
 
-    private fun updateActiveVlmSummary() {
-        val modelManager = VlmModelManager(this)
-        val installed = modelManager.listInstalled()
-        val activeId = modelManager.getActiveModelId()
-        val active = installed.firstOrNull { it.id == activeId } ?: installed.firstOrNull()
-        binding.textActiveVlmModel.text = if (active != null) {
-            getString(
-                R.string.status_local_vlm_active,
-                active.displayName,
-                VlmModelCatalog.formatBytes(active.sizeBytes)
-            )
-        } else {
-            getString(R.string.status_local_vlm_none)
-        }
+    private fun updateVlmApiFieldsVisibility(profile: String) {
+        val normalized = profile.trim().lowercase()
+        binding.containerVlmApiFields.visibility =
+            if (normalized.isEmpty() || normalized == AgentConfig.VLM_PROFILE_OFF) {
+                View.GONE
+            } else {
+                View.VISIBLE
+            }
     }
 
     private fun bindControls() {
-        binding.btnManageVlmModels.setOnClickListener {
-            startActivity(Intent(this, VlmModelsActivity::class.java))
-        }
-
         binding.btnSaveSettings.setOnClickListener {
             saveSettings()
         }
@@ -175,6 +175,14 @@ class SettingsActivity : AppCompatActivity() {
         val tavilyApiUrl = binding.inputTavilyApiUrl.text?.toString().orEmpty().trim()
             .ifEmpty { AgentConfig.DEFAULT_TAVILY_API_URL }
 
+        val rawVlmProfile = binding.inputVlmProfile.text?.toString().orEmpty().trim().lowercase()
+        val vlmEnabled = rawVlmProfile.isNotEmpty() && rawVlmProfile != AgentConfig.VLM_PROFILE_OFF
+        val vlmProfile = if (vlmEnabled) rawVlmProfile else ""
+        val vlmBaseUrl = if (vlmEnabled) binding.inputVlmBaseUrl.text?.toString().orEmpty().trim() else ""
+        val vlmModel = if (vlmEnabled) binding.inputVlmModel.text?.toString().orEmpty().trim() else ""
+        val vlmApiKey = if (vlmEnabled) binding.inputVlmApiKey.text?.toString().orEmpty().trim() else ""
+        val vlmTimeoutMs = if (vlmEnabled) binding.inputVlmTimeoutMs.text?.toString().orEmpty().trim() else ""
+
         val candidate = AgentConfig(
             geminiApiKey = binding.inputGeminiApiKey.text?.toString().orEmpty(),
             voice = voice,
@@ -198,7 +206,11 @@ class SettingsActivity : AppCompatActivity() {
                 systemControl = binding.switchToolSystemControl.isChecked,
                 deviceControl = binding.switchToolDeviceControl.isChecked
             ),
-            enableLocalVlm = binding.switchLocalVlmEnabled.isChecked,
+            vlmProfile = vlmProfile,
+            vlmBaseUrl = vlmBaseUrl,
+            vlmModel = vlmModel,
+            vlmApiKey = vlmApiKey,
+            vlmTimeoutMs = vlmTimeoutMs,
             showTapIndicator = binding.switchShowTapIndicator.isChecked
         )
 

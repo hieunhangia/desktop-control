@@ -2,6 +2,7 @@ package com.gehihiwibu.android.config
 
 import com.gehihiwibu.android.uniffi.AndroidSessionConfig
 import com.gehihiwibu.android.uniffi.AndroidToolsEnableConfig
+import com.gehihiwibu.android.uniffi.AndroidVlmConfig
 import com.gehihiwibu.android.uniffi.AndroidVoiceFxConfig
 import java.net.URI
 
@@ -42,9 +43,51 @@ data class AgentConfig(
     val tavilyApiUrl: String = DEFAULT_TAVILY_API_URL,
     val maxToolCallsPerTurn: Int = DEFAULT_MAX_TOOL_CALLS_PER_TURN,
     val enabledTools: EnabledToolsConfig = EnabledToolsConfig(),
-    val enableLocalVlm: Boolean = false,
+    val vlmProfile: String = "",
+    val vlmBaseUrl: String = "",
+    val vlmModel: String = "",
+    val vlmApiKey: String = "",
+    val vlmTimeoutMs: String = "",
     val showTapIndicator: Boolean = true
 ) {
+    fun hasAnyVlmConfig(): Boolean {
+        val normalizedProfile = normalizedVlmProfile()
+        return normalizedProfile.isNotEmpty() ||
+            vlmBaseUrl.isNotBlank() ||
+            vlmModel.isNotBlank() ||
+            vlmApiKey.isNotBlank() ||
+            vlmTimeoutMs.isNotBlank()
+    }
+
+    fun isVlmConfigured(): Boolean {
+        if (!hasAnyVlmConfig()) return false
+        val normalizedProfile = normalizedVlmProfile()
+        if (normalizedProfile !in VLM_PROFILES) return false
+        if (!isValidHttpUrl(vlmBaseUrl.trim())) return false
+        val trimmedTimeout = vlmTimeoutMs.trim()
+        if (trimmedTimeout.isNotEmpty()) {
+            val ms = trimmedTimeout.toLongOrNull()
+            if (ms == null || ms <= 0L) return false
+        }
+        return true
+    }
+
+    fun toVlmBridgeConfig(): AndroidVlmConfig? {
+        if (!hasAnyVlmConfig()) return null
+        return AndroidVlmConfig(
+            profile = normalizedVlmProfile(),
+            baseUrl = vlmBaseUrl.trim(),
+            model = vlmModel.trim().takeIf { it.isNotEmpty() },
+            apiKey = vlmApiKey.trim().takeIf { it.isNotEmpty() },
+            timeoutMs = vlmTimeoutMs.trim().toLongOrNull()?.takeIf { it > 0L }?.toULong()
+        )
+    }
+
+    private fun normalizedVlmProfile(): String {
+        val normalized = vlmProfile.trim().lowercase()
+        return if (normalized == VLM_PROFILE_OFF) "" else normalized
+    }
+
     fun validate(): List<String> {
         val errors = mutableListOf<String>()
         if (geminiApiKey.isBlank()) {
@@ -95,6 +138,22 @@ data class AgentConfig(
                 "Giới hạn tool mỗi lượt phải nằm trong khoảng $MIN_MAX_TOOL_CALLS_PER_TURN..$MAX_MAX_TOOL_CALLS_PER_TURN."
             )
         }
+        if (hasAnyVlmConfig()) {
+            val normalizedProfile = normalizedVlmProfile()
+            if (normalizedProfile.isEmpty() || normalizedProfile !in VLM_PROFILES) {
+                errors.add("Profile VLM API không hợp lệ (chọn: ${VLM_PROFILES.joinToString(", ")}).")
+            }
+            if (!isValidHttpUrl(vlmBaseUrl.trim())) {
+                errors.add("VLM API Base URL phải bắt đầu bằng http:// hoặc https:// và hợp lệ.")
+            }
+            val trimmedTimeout = vlmTimeoutMs.trim()
+            if (trimmedTimeout.isNotEmpty()) {
+                val ms = trimmedTimeout.toLongOrNull()
+                if (ms == null || ms <= 0L) {
+                    errors.add("VLM API Timeout (ms) phải là số nguyên dương.")
+                }
+            }
+        }
         return errors
     }
 
@@ -118,7 +177,7 @@ data class AgentConfig(
         enableAudio = true,
         tavilyApiKey = tavilyApiKey.trim().takeIf { it.isNotEmpty() },
         tavilyApiUrl = tavilyApiUrl.trim().ifEmpty { DEFAULT_TAVILY_API_URL },
-        enableLocalVlm = enableLocalVlm
+        vlm = toVlmBridgeConfig()
     )
 
     private fun validateOptionalFloat(
@@ -167,6 +226,11 @@ data class AgentConfig(
         val THINKING_LEVELS = listOf("minimal", "low", "medium", "high")
         val MEDIA_RESOLUTIONS = listOf("low", "medium", "high", "auto")
         val VOICE_FX_PRESETS = listOf("off", "anime_soft", "anime_cute", "anime_bright", "custom")
+
+        const val VLM_PROFILE_OFF = "off"
+        const val DEFAULT_VLM_TIMEOUT_MS = 15_000L
+        val VLM_PROFILES = listOf("lfm3-vl", "holo3.1")
+        val VLM_PROFILE_OPTIONS = listOf(VLM_PROFILE_OFF) + VLM_PROFILES
 
         fun defaults(): AgentConfig = AgentConfig()
     }
