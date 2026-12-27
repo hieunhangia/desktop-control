@@ -1,0 +1,36 @@
+[package]
+name = "desktop-core"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = []
+cursor-tracking = [
+    "platform-desktop-common/cursor-tracking",
+    "platform-wayland/cursor-tracking",
+    "platform-windows/cursor-tracking",
+]
+
+[dependencies]
+agent-tools.workspace = true
+anyhow.workspace = true
+gemini-live.workspace = true
+live-session.workspace = true
+platform-desktop-common.workspace = true
+platform-ports.workspace = true
+serde_json.workspace = true
+session-runtime.workspace = true
+tavily-client.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
+vlm-client.workspace = true
+
+[dev-dependencies]
+image = { workspace = true, features = ["jpeg", "png"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+platform-wayland.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+platform-windows.workspace = true

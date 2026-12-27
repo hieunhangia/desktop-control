@@ -963,6 +963,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop-core"
+version = "0.1.0"
+dependencies = [
+ "agent-tools",
+ "anyhow",
+ "gemini-live",
+ "image",
+ "live-session",
+ "platform-desktop-common",
+ "platform-ports",
+ "platform-wayland",
+ "platform-windows",
+ "serde_json",
+ "session-runtime",
+ "tavily-client",
+ "tokio",
+ "tracing",
+ "vlm-client",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1368,30 +1389,24 @@ dependencies = [
 name = "gehihi-voice-control-desktop"
 version = "0.1.0"
 dependencies = [
- "agent-tools",
  "anyhow",
  "bytes",
+ "desktop-core",
  "dotenvy",
  "egui",
  "egui-wgpu",
  "egui-winit",
  "gemini-live",
- "image",
  "live-session",
- "platform-desktop-common",
  "platform-ports",
- "platform-wayland",
  "platform-windows",
  "raw-window-handle",
- "serde_json",
  "session-runtime",
  "smithay-client-toolkit 0.21.1",
- "tavily-client",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "variant-gehihi-voice-control",
- "vlm-client",
  "voice-audio",
  "wayland-client",
  "wgpu",
@@ -1447,6 +1462,7 @@ dependencies = [
  "avatar-core",
  "avatar-wgpu",
  "bytes",
+ "desktop-core",
  "dotenvy",
  "egui",
  "egui-wgpu",
@@ -1454,20 +1470,16 @@ dependencies = [
  "gemini-live",
  "image",
  "live-session",
- "platform-desktop-common",
  "platform-ports",
- "platform-wayland",
  "platform-windows",
  "raw-window-handle",
  "serde_json",
  "session-runtime",
  "smithay-client-toolkit 0.21.1",
- "tavily-client",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "variant-gewibu-voice-control",
- "vlm-client",
  "voice-audio",
  "wayland-client",
  "wgpu",

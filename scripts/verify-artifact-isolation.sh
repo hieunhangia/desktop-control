@@ -122,6 +122,7 @@ CHECKS = [
     (
         "shared core crates",
         [
+            "crates/desktop-core",
             "crates/live-session",
             "platforms/android-bridge-core",
             "platforms/wayland",

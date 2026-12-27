@@ -5,6 +5,7 @@ members = [
     "crates/agent-tools",
     "crates/avatar-core",
     "crates/avatar-wgpu",
+    "crates/desktop-core",
     "crates/gemini-live",
     "crates/http-client",
     "crates/live-session",
@@ -34,6 +35,7 @@ agent-tools = { path = "crates/agent-tools" }
 android-bridge-core = { path = "platforms/android-bridge-core" }
 avatar-core = { path = "crates/avatar-core" }
 avatar-wgpu = { path = "crates/avatar-wgpu" }
+desktop-core = { path = "crates/desktop-core" }
 gemini-live = { path = "crates/gemini-live" }
 http-client = { path = "crates/http-client" }
 live-session = { path = "crates/live-session" }

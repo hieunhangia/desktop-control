@@ -33,8 +33,8 @@ echo "==> [1/6] Static Artifact & Source Isolation (--tree-only)"
 bash "${SCRIPT_DIR}/verify-artifact-isolation.sh" --tree-only
 
 echo "==> [2/6] Isolated Feature-OFF Checks (--no-default-features)"
-cargo clippy -p voice-audio -p session-runtime -p agent-tools -p platform-desktop-common -p platform-wayland --no-default-features --all-targets -- -D warnings
-cargo test -p voice-audio -p session-runtime -p agent-tools -p platform-desktop-common -p platform-wayland --no-default-features
+cargo clippy -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p platform-desktop-common -p platform-wayland --no-default-features --all-targets -- -D warnings
+cargo test -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p platform-desktop-common -p platform-wayland --no-default-features
 
 echo "==> [3/6] Isolated Per-Variant Clippy & Tests"
 cargo clippy -p gehihi-voice-control-desktop --all-targets -- -D warnings

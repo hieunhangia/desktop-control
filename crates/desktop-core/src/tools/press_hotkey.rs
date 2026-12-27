@@ -12,8 +12,8 @@ use live_session::tool::{BoxFuture, Tool, ToolObservation, ToolOutcome};
 use platform_ports::{KeyCombo, KeyboardPort, ScreenSnapshotPort};
 
 pub const PRESS_HOTKEY_TOOL_NAME: &str = "press_hotkey";
-pub const PRESS_HOTKEY_BUSY_STATUS_TEXT: &str = "Đang nhấn phím tắt...";
-pub const PRESS_HOTKEY_ERROR_NOTICE_TEXT: &str =
+const PRESS_HOTKEY_BUSY_STATUS_TEXT: &str = "Đang nhấn phím tắt...";
+const PRESS_HOTKEY_ERROR_NOTICE_TEXT: &str =
     "Không thể nhấn phím tắt lúc này, trợ lý vẫn sẽ trả lời bạn.";
 pub const MAX_HOTKEY_REPEAT: u32 = 10;
 const DEFAULT_REPEAT_DELAY: Duration = Duration::from_millis(30);
@@ -34,6 +34,7 @@ pub struct PressHotkeyTool {
 
 impl PressHotkeyTool {
     /// Create a new `PressHotkeyTool` backed by the provided [`KeyboardPort`].
+    #[cfg(test)]
     pub fn new(keyboard: Arc<dyn KeyboardPort>) -> Self {
         Self::with_exec_lock(keyboard, Arc::new(tokio::sync::Mutex::new(())))
     }
