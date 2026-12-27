@@ -105,6 +105,12 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <FrameLayout
+                android:id="@+id/containerVariantSettingsSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+
             <!-- 2. Tavily Web Search -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
