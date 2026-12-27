@@ -15,20 +15,6 @@ fn overlay_corner_cycles_through_all_four_corners_and_wraps() {
 }
 
 #[test]
-fn overlay_corner_maps_to_hud_anchor() {
-    assert_eq!(OverlayCorner::TopRight.to_hud_anchor(), HudAnchor::TopRight);
-    assert_eq!(
-        OverlayCorner::BottomRight.to_hud_anchor(),
-        HudAnchor::BottomRight
-    );
-    assert_eq!(
-        OverlayCorner::BottomLeft.to_hud_anchor(),
-        HudAnchor::BottomLeft
-    );
-    assert_eq!(OverlayCorner::TopLeft.to_hud_anchor(), HudAnchor::TopLeft);
-}
-
-#[test]
 fn overlay_corner_maps_to_expected_sctk_anchor() {
     assert_eq!(
         OverlayCorner::TopRight.to_anchor(),
@@ -46,26 +32,6 @@ fn overlay_corner_maps_to_expected_sctk_anchor() {
         OverlayCorner::TopLeft.to_anchor(),
         Anchor::TOP | Anchor::LEFT
     );
-}
-
-#[test]
-fn app_state_preserves_window_scale_across_corner_transitions() {
-    let runtime_cfg = RuntimeConfig {
-        app_config: None,
-        startup_error: None,
-        tools: std::sync::Arc::new(live_session::ToolRegistry::new()),
-    };
-
-    let mut state = AppState::new(&runtime_cfg);
-    assert_eq!(state.window_scale(), theme::WindowScalePreset::Normal);
-
-    let next = state.cycle_window_scale();
-    assert_eq!(next, theme::WindowScalePreset::Compact);
-
-    let corner = OverlayCorner::TopRight.next();
-    assert_eq!(corner, OverlayCorner::BottomRight);
-    assert_eq!(corner.to_hud_anchor(), HudAnchor::BottomRight);
-    assert_eq!(state.window_scale(), theme::WindowScalePreset::Compact);
 }
 
 #[test]

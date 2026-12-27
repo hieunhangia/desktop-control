@@ -7,14 +7,12 @@ edition.workspace = true
 anyhow.workspace = true
 bytes.workspace = true
 desktop-core.workspace = true
+desktop-ui.workspace = true
 dotenvy.workspace = true
 egui.workspace = true
-egui-wgpu.workspace = true
-egui-winit.workspace = true
 gemini-live.workspace = true
 live-session.workspace = true
 platform-ports.workspace = true
-raw-window-handle.workspace = true
 session-runtime.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
 tracing.workspace = true
@@ -22,15 +20,3 @@ tracing-subscriber.workspace = true
 variant-gehihi-voice-control.workspace = true
 voice-audio.workspace = true
 wgpu.workspace = true
-winit.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-smithay-client-toolkit.workspace = true
-wayland-client.workspace = true
-
-[target.'cfg(target_os = "windows")'.dependencies]
-platform-windows.workspace = true
-windows-sys = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_UI_WindowsAndMessaging",
-] }

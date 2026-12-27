@@ -47,16 +47,12 @@ use wayland_client::protocol::{
 };
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 
-use crate::ui::app_state::AppState;
-use crate::ui::controller::{RuntimeBridge, RuntimeConfig, WakeCallback};
-use crate::ui::hud::{
-    HudAction, HudAnchor, HudOutput, click_through_from_env, compute_input_region_rects,
-    configure_hud_fonts, draw_hud,
+use crate::hud::{
+    HudAction, click_through_from_env, compute_input_region_rects, configure_hud_fonts,
 };
-use crate::ui::renderer::NativeRenderer;
-use crate::ui::theme;
+use crate::renderer::NativeRenderer;
+use crate::shell::{DesktopShellHost, OverlayCorner, ShellConfig, WakeCallback};
 
-const LAYER_NAMESPACE: &str = crate::WAYLAND_LAYER_NAMESPACE;
 const LAYER_MARGIN: i32 = 10;
 const MAX_CLIPBOARD_PASTE_BYTES: usize = 1024 * 1024;
 
@@ -238,39 +234,13 @@ fn map_keysym_to_egui_key(keysym: Keysym) -> Option<egui::Key> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OverlayCorner {
-    TopRight,
-    BottomRight,
-    BottomLeft,
-    TopLeft,
-}
-
 impl OverlayCorner {
-    pub fn next(self) -> Self {
-        match self {
-            Self::TopRight => Self::BottomRight,
-            Self::BottomRight => Self::BottomLeft,
-            Self::BottomLeft => Self::TopLeft,
-            Self::TopLeft => Self::TopRight,
-        }
-    }
-
     pub fn to_anchor(self) -> Anchor {
         match self {
             Self::TopRight => Anchor::TOP | Anchor::RIGHT,
             Self::BottomRight => Anchor::BOTTOM | Anchor::RIGHT,
             Self::BottomLeft => Anchor::BOTTOM | Anchor::LEFT,
             Self::TopLeft => Anchor::TOP | Anchor::LEFT,
-        }
-    }
-
-    pub fn to_hud_anchor(self) -> HudAnchor {
-        match self {
-            Self::TopRight => HudAnchor::TopRight,
-            Self::BottomRight => HudAnchor::BottomRight,
-            Self::BottomLeft => HudAnchor::BottomLeft,
-            Self::TopLeft => HudAnchor::TopLeft,
         }
     }
 }
@@ -345,8 +315,7 @@ struct WaylandLayerRunner {
     conn: Connection,
     qh: QueueHandle<Self>,
 
-    state: AppState,
-    bridge: RuntimeBridge,
+    host: Box<dyn DesktopShellHost>,
     egui_ctx: egui::Context,
     corner: OverlayCorner,
     logical_width: u32,
@@ -373,13 +342,11 @@ struct WaylandLayerRunner {
 
 impl WaylandLayerRunner {
     fn drain_runtime_events(&mut self) {
-        for ev in self.bridge.drain_events() {
-            self.state.handle_runtime_event(ev);
-        }
+        self.host.drain_runtime_events();
     }
 
     fn sync_keyboard_interactivity(&mut self) {
-        let desired = desired_keyboard_interactivity(self.state.is_text_input_open());
+        let desired = desired_keyboard_interactivity(self.host.is_text_input_open());
         if desired != self.keyboard_interactivity {
             self.layer_surface.set_keyboard_interactivity(desired);
             self.layer_surface.commit();
@@ -602,12 +569,13 @@ impl WaylandLayerRunner {
         if !self.urgent_redraw
             && self
                 .last_render_at
-                .is_some_and(|t| t.elapsed() < self.state.target_frame_interval())
+                .is_some_and(|t| t.elapsed() < self.host.target_frame_interval())
         {
             return;
         }
 
         self.drain_runtime_events();
+        self.host.tick(Instant::now());
 
         let scale = self.scale_factor.max(1) as f32;
         let mut raw_input = egui::RawInput {
@@ -627,17 +595,12 @@ impl WaylandLayerRunner {
             .or_default()
             .native_pixels_per_point = Some(scale);
 
-        let focus_requested = self.state.take_focus_text_input_request();
         let ime_preedit_active = self.ime.is_preedit_active();
-        let mut hud_output = HudOutput::default();
+        let mut hud_output = crate::hud::HudOutput::default();
         let full_output = self.egui_ctx.run(raw_input, |ctx| {
-            let (hud_state, draft) = self.state.hud_view_state_and_draft_mut(
-                self.corner.to_hud_anchor(),
-                true,
-                focus_requested,
-                ime_preedit_active,
-            );
-            hud_output = draw_hud(ctx, &hud_state, draft);
+            hud_output = self
+                .host
+                .draw_hud(ctx, Some(self.corner), ime_preedit_active);
         });
 
         for cmd in &full_output.platform_output.commands {
@@ -650,46 +613,29 @@ impl WaylandLayerRunner {
         let mut follow_up_redraw = false;
         for action in hud_output.actions {
             match action {
-                HudAction::ToggleSession => self.state.toggle_session(),
-                HudAction::ToggleMic => self.state.toggle_mic(),
-                HudAction::ToggleTextInput => {
-                    self.state.toggle_text_input();
-                    follow_up_redraw = true;
-                }
-                HudAction::CloseTextInput => {
-                    self.state.close_text_input();
-                    follow_up_redraw = true;
-                }
-                HudAction::SendText => {
-                    self.state.submit_text_draft();
-                    follow_up_redraw = true;
-                }
-                HudAction::DismissNotice => self.state.dismiss_notice(),
                 HudAction::CycleCorner => {
                     self.corner = self.corner.next();
+                    self.host.on_corner_changed(self.corner);
                     self.layer_surface.set_anchor(self.corner.to_anchor());
-                    let (w, h) = self.state.window_size_px();
-                    self.last_requested_size = (w, h);
-                    self.layer_surface.set_size(w, h);
+                    let desired = self.host.window_size_logical();
+                    self.last_requested_size = desired;
+                    self.layer_surface.set_size(desired.0, desired.1);
                     self.layer_surface.commit();
                     follow_up_redraw = true;
                 }
-                HudAction::CycleWindowScale => {
-                    self.state.cycle_window_scale();
-                    follow_up_redraw = true;
-                }
-                HudAction::CancelActiveTools => {
-                    self.state.cancel_active_tools();
-                    follow_up_redraw = true;
-                }
                 HudAction::CloseWindow => {
-                    self.state.request_stop_if_active();
+                    self.host.request_stop_if_active();
                     self.should_exit = true;
                     return;
                 }
+                other => {
+                    if self.host.handle_hud_action(other) {
+                        follow_up_redraw = true;
+                    }
+                }
             }
         }
-        let desired_size = self.state.window_size_px();
+        let desired_size = self.host.window_size_logical();
         if desired_size != self.last_requested_size {
             self.last_requested_size = desired_size;
             self.layer_surface.set_size(desired_size.0, desired_size.1);
@@ -711,7 +657,10 @@ impl WaylandLayerRunner {
             self.frame_callback_pending = true;
         }
 
-        match renderer.render_frame(&self.egui_ctx, full_output, scale) {
+        match self
+            .host
+            .render_frame(renderer, &self.egui_ctx, full_output, scale)
+        {
             Ok(()) => {
                 self.last_render_at = Some(Instant::now());
                 self.urgent_redraw = follow_up_redraw;
@@ -731,7 +680,7 @@ impl WaylandLayerRunner {
             Err(wgpu::SurfaceError::OutOfMemory) => {
                 self.frame_callback_pending = false;
                 tracing::error!("wayland wgpu surface out of memory; shutting down");
-                self.state.request_stop_if_active();
+                self.host.request_stop_if_active();
                 self.should_exit = true;
             }
             Err(wgpu::SurfaceError::Other) => {
@@ -755,6 +704,7 @@ impl CompositorHandler for WaylandLayerRunner {
             if self.scale_factor != factor {
                 self.scale_factor = factor;
                 self.layer_surface.wl_surface().set_buffer_scale(factor);
+                self.host.set_display_scale(factor as f32);
                 if let Some(renderer) = self.renderer.as_mut() {
                     let phys_w = self.logical_width.saturating_mul(factor as u32).max(1);
                     let phys_h = self.logical_height.saturating_mul(factor as u32).max(1);
@@ -838,7 +788,7 @@ impl OutputHandler for WaylandLayerRunner {
 
 impl LayerShellHandler for WaylandLayerRunner {
     fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _layer: &LayerSurface) {
-        self.state.request_stop_if_active();
+        self.host.request_stop_if_active();
         self.should_exit = true;
     }
 
@@ -850,7 +800,7 @@ impl LayerShellHandler for WaylandLayerRunner {
         configure: LayerSurfaceConfigure,
         _serial: u32,
     ) {
-        let (target_w, target_h) = self.state.window_size_px();
+        let (target_w, target_h) = self.host.window_size_logical();
         self.logical_width = if configure.new_size.0 > 0 {
             configure.new_size.0
         } else {
@@ -900,6 +850,8 @@ impl LayerShellHandler for WaylandLayerRunner {
                 )
             } {
                 Ok(renderer) => {
+                    self.host.on_renderer_initialized(&renderer);
+                    self.host.set_display_scale(scale as f32);
                     self.renderer = Some(renderer);
                 }
                 Err(err) => {
@@ -1282,11 +1234,17 @@ impl PointerHandler for WaylandLayerRunner {
             match event.kind {
                 PointerEventKind::Enter { .. } => {
                     self.pending_egui_events.push(egui::Event::PointerMoved(pos));
+                    if !self.egui_ctx.is_pointer_over_area() {
+                        self.host.on_local_cursor_moved(pos.x, pos.y);
+                    }
                     self.urgent_redraw = true;
                     self.needs_redraw = true;
                 }
                 PointerEventKind::Motion { .. } => {
                     self.pending_egui_events.push(egui::Event::PointerMoved(pos));
+                    if !self.egui_ctx.is_pointer_over_area() {
+                        self.host.on_local_cursor_moved(pos.x, pos.y);
+                    }
                     self.needs_redraw = true;
                 }
                 PointerEventKind::Leave { .. } => {
@@ -1371,10 +1329,13 @@ impl ProvidesRegistryState for WaylandLayerRunner {
 smithay_client_toolkit::delegate_dispatch2!(WaylandLayerRunner);
 
 /// Launch the desktop application inside a floating `wlr-layer-shell` surface.
-pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
+pub fn run_wayland_layer_shell<F>(config: ShellConfig, build_host: F) -> anyhow::Result<()>
+where
+    F: FnOnce(WakeCallback) -> anyhow::Result<Box<dyn DesktopShellHost>>,
+{
     let conn = Connection::connect_to_env().context("failed to connect to Wayland display")?;
-    let (globals, event_queue) =
-        registry_queue_init::<WaylandLayerRunner>(&conn).context("failed to initialize Wayland registry")?;
+    let (globals, event_queue) = registry_queue_init::<WaylandLayerRunner>(&conn)
+        .context("failed to initialize Wayland registry")?;
     let qh = event_queue.handle();
 
     let compositor = CompositorState::bind(&globals, &qh)
@@ -1394,24 +1355,6 @@ pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()>
         );
     }
 
-    let wl_surface = compositor.create_surface(&qh);
-    let layer_surface = layer_shell.create_layer_surface(
-        &qh,
-        wl_surface,
-        Layer::Top,
-        Some(LAYER_NAMESPACE),
-        None,
-    );
-
-    let corner = OverlayCorner::TopRight;
-    let (init_w, init_h) = theme::WindowScalePreset::Normal.window_size_px(false, false);
-    layer_surface.set_anchor(corner.to_anchor());
-    layer_surface.set_exclusive_zone(0);
-    layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
-    layer_surface.set_margin(LAYER_MARGIN, LAYER_MARGIN, LAYER_MARGIN, LAYER_MARGIN);
-    layer_surface.set_size(init_w, init_h);
-    layer_surface.commit();
-
     let mut event_loop: EventLoop<WaylandLayerRunner> =
         EventLoop::try_new().context("failed to create calloop event loop")?;
     let loop_handle = event_loop.handle();
@@ -1425,12 +1368,23 @@ pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()>
         let _ = wake_tx.send(());
     });
 
-    let mut state = AppState::new(&runtime_cfg);
-    let bridge = RuntimeBridge::start(runtime_cfg, Some(wake))?;
-    if let Some(tx) = bridge.command_sender() {
-        state.set_controller_sender(tx);
-    }
-    let (init_w, init_h) = state.window_size_px();
+    let mut host = build_host(wake)?;
+    let corner = OverlayCorner::TopRight;
+    host.on_corner_changed(corner);
+    let (init_w, init_h) = host.window_size_logical();
+
+    let wl_surface = compositor.create_surface(&qh);
+    let layer_surface = layer_shell.create_layer_surface(
+        &qh,
+        wl_surface,
+        Layer::Top,
+        Some(config.wayland_layer_namespace),
+        None,
+    );
+    layer_surface.set_anchor(corner.to_anchor());
+    layer_surface.set_exclusive_zone(0);
+    layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+    layer_surface.set_margin(LAYER_MARGIN, LAYER_MARGIN, LAYER_MARGIN, LAYER_MARGIN);
     layer_surface.set_size(init_w, init_h);
     layer_surface.commit();
 
@@ -1448,12 +1402,12 @@ pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()>
 
     loop_handle
         .insert_source(
-            Timer::from_duration(state.target_frame_interval()),
+            Timer::from_duration(host.target_frame_interval()),
             |_, _, runner| {
                 if runner.renderer.is_some() && !runner.frame_callback_pending {
                     runner.needs_redraw = true;
                 }
-                TimeoutAction::ToDuration(runner.state.target_frame_interval())
+                TimeoutAction::ToDuration(runner.host.target_frame_interval())
             },
         )
         .map_err(|err| anyhow::anyhow!("failed to insert frame timer into calloop: {err}"))?;
@@ -1502,8 +1456,7 @@ pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()>
         output_state,
         conn,
         qh: qh.clone(),
-        state,
-        bridge,
+        host,
         egui_ctx,
         corner,
         logical_width: init_w,
@@ -1543,11 +1496,12 @@ pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()>
     }
 
     // CRITICAL: Drop `NativeRenderer` (`wgpu::Surface`) strictly BEFORE `layer_surface` and `conn`.
+    runner.host.on_renderer_dropped();
     drop(runner.renderer.take());
     if let Some(ti) = runner.text_input.take() {
         ti.destroy();
     }
-    runner.bridge.shutdown();
+    runner.host.shutdown_runtime();
 
     if let Some(err) = runner.fatal_error.take() {
         return Err(err);
@@ -1555,7 +1509,6 @@ pub fn run_wayland_layer_shell(runtime_cfg: RuntimeConfig) -> anyhow::Result<()>
 
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests;

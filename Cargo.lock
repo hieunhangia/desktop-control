@@ -984,6 +984,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop-ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "desktop-core",
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
+ "platform-ports",
+ "platform-windows",
+ "raw-window-handle",
+ "smithay-client-toolkit 0.21.1",
+ "tokio",
+ "tracing",
+ "wayland-client",
+ "wgpu",
+ "windows-sys 0.61.2",
+ "winit",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1392,26 +1413,19 @@ dependencies = [
  "anyhow",
  "bytes",
  "desktop-core",
+ "desktop-ui",
  "dotenvy",
  "egui",
- "egui-wgpu",
- "egui-winit",
  "gemini-live",
  "live-session",
  "platform-ports",
- "platform-windows",
- "raw-window-handle",
  "session-runtime",
- "smithay-client-toolkit 0.21.1",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "variant-gehihi-voice-control",
  "voice-audio",
- "wayland-client",
  "wgpu",
- "windows-sys 0.61.2",
- "winit",
 ]
 
 [[package]]
@@ -1463,28 +1477,21 @@ dependencies = [
  "avatar-wgpu",
  "bytes",
  "desktop-core",
+ "desktop-ui",
  "dotenvy",
  "egui",
- "egui-wgpu",
- "egui-winit",
  "gemini-live",
  "image",
  "live-session",
  "platform-ports",
- "platform-windows",
- "raw-window-handle",
  "serde_json",
  "session-runtime",
- "smithay-client-toolkit 0.21.1",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "variant-gewibu-voice-control",
  "voice-audio",
- "wayland-client",
  "wgpu",
- "windows-sys 0.61.2",
- "winit",
  "zip",
 ]
 

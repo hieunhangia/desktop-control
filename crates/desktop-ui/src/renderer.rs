@@ -74,6 +74,20 @@ pub fn create_transparent_wgpu_instance_with_backends() -> (wgpu::Instance, wgpu
     (wgpu::Instance::new(&desc), backends)
 }
 
+/// Object-safe hook for rendering an optional background layer underneath the `egui` HUD.
+pub trait BackgroundRenderPass {
+    fn prepare_and_render_offscreen(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        surface_size: [u32; 2],
+        pixels_per_point: f32,
+    );
+
+    fn render_into_main_pass(&self, render_pass: &mut wgpu::RenderPass<'_>);
+}
+
 /// Native `wgpu` + `egui-wgpu` rendering engine for transparent desktop windows.
 pub struct NativeRenderer {
     _instance: wgpu::Instance,
@@ -131,7 +145,7 @@ impl NativeRenderer {
                     .ok()
                     .is_some_and(|v| !v.trim().is_empty())
             });
-        let gpu_mode = crate::ui::gpu::GpuPreferenceMode::from_env();
+        let gpu_mode = crate::gpu::GpuPreferenceMode::from_env();
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
@@ -153,12 +167,12 @@ impl NativeRenderer {
                 .into_iter()
                 .filter(|a| a.is_surface_supported(&surface))
                 .collect();
-            let candidates: Vec<crate::ui::gpu::GpuAdapterCandidate> = supported_adapters
+            let candidates: Vec<crate::gpu::GpuAdapterCandidate> = supported_adapters
                 .iter()
-                .map(|a| crate::ui::gpu::GpuAdapterCandidate::from(a.get_info()))
+                .map(|a| crate::gpu::GpuAdapterCandidate::from(a.get_info()))
                 .collect();
             let ranked =
-                crate::ui::gpu::rank_candidates_indices(&candidates, gpu_mode, std::env::consts::OS);
+                crate::gpu::rank_candidates_indices(&candidates, gpu_mode, std::env::consts::OS);
 
             for idx in ranked {
                 let candidate = &candidates[idx];
@@ -253,6 +267,22 @@ impl NativeRenderer {
         })
     }
 
+    pub fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
+    pub fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+
+    pub fn surface_format(&self) -> wgpu::TextureFormat {
+        self.surface_config.format
+    }
+
+    pub fn alpha_mode(&self) -> wgpu::CompositeAlphaMode {
+        self.surface_config.alpha_mode
+    }
+
     /// Resize the swapchain surface. Zero-dimension resizes (e.g. minimized window) are ignored.
     pub fn resize(&mut self, width_px: u32, height_px: u32) {
         if width_px == 0 || height_px == 0 {
@@ -270,9 +300,20 @@ impl NativeRenderer {
         self.surface.configure(&self.device, &self.surface_config);
     }
 
-    /// Render a single frame containing the transparent `egui` HUD overlay.
+    /// Render a single frame containing only the transparent `egui` HUD overlay.
     pub fn render_frame(
         &mut self,
+        egui_ctx: &egui::Context,
+        full_output: egui::FullOutput,
+        pixels_per_point: f32,
+    ) -> std::result::Result<(), wgpu::SurfaceError> {
+        self.render_frame_with(None, egui_ctx, full_output, pixels_per_point)
+    }
+
+    /// Render a single frame containing an optional background pass and the transparent `egui` HUD overlay.
+    pub fn render_frame_with(
+        &mut self,
+        bg: Option<&mut dyn BackgroundRenderPass>,
         egui_ctx: &egui::Context,
         full_output: egui::FullOutput,
         pixels_per_point: f32,
@@ -297,6 +338,17 @@ impl NativeRenderer {
                 label: Some("native_frame_encoder"),
             });
 
+        let mut bg = bg;
+        if let Some(bg_pass) = bg.as_deref_mut() {
+            bg_pass.prepare_and_render_offscreen(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                [self.surface_config.width, self.surface_config.height],
+                safe_ppp,
+            );
+        }
+
         for (id, image_delta) in &full_output.textures_delta.set {
             self.egui_renderer
                 .update_texture(&self.device, &self.queue, *id, image_delta);
@@ -316,7 +368,7 @@ impl NativeRenderer {
         );
 
         {
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("native_main_surface_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -331,6 +383,10 @@ impl NativeRenderer {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+
+            if let Some(bg_pass) = bg.as_deref() {
+                bg_pass.render_into_main_pass(&mut pass);
+            }
 
             let mut pass_static = pass.forget_lifetime();
             self.egui_renderer

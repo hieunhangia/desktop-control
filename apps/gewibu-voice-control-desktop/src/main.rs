@@ -12,7 +12,7 @@ use gewibu_voice_control_desktop::ui::shell::run_adaptive_desktop;
 use live_session::ToolRegistry;
 
 #[cfg(debug_assertions)]
-const DEFAULT_LOG_FILTER: &str = "info,gewibu_voice_control_desktop=debug,desktop_core=debug,agent_tools=debug,avatar_core=debug,avatar_wgpu=debug,gemini_live=debug,live_session=debug,platform_desktop_common=debug,platform_wayland=debug,platform_windows=debug,session_runtime=debug,tavily_client=debug,vlm_client=debug,voice_audio=debug";
+const DEFAULT_LOG_FILTER: &str = "info,gewibu_voice_control_desktop=debug,desktop_core=debug,desktop_ui=debug,agent_tools=debug,avatar_core=debug,avatar_wgpu=debug,gemini_live=debug,live_session=debug,platform_desktop_common=debug,platform_wayland=debug,platform_windows=debug,session_runtime=debug,tavily_client=debug,vlm_client=debug,voice_audio=debug";
 #[cfg(not(debug_assertions))]
 const DEFAULT_LOG_FILTER: &str = "info";
 

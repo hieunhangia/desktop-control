@@ -1,12 +1,74 @@
-use crate::platform::{DisplayServer, detect_display_server};
-use crate::ui::controller::RuntimeConfig;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use desktop_core::platform::{DisplayServer, detect_display_server};
+
+use crate::hud::{HudAction, HudOutput};
+use crate::renderer::NativeRenderer;
+
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(target_os = "windows")]
 pub mod win32;
 pub mod winit;
 
-use crate::ui::shell::winit::run_winit_window;
+pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayCorner {
+    TopRight,
+    BottomRight,
+    BottomLeft,
+    TopLeft,
+}
+
+impl OverlayCorner {
+    pub fn next(self) -> Self {
+        match self {
+            Self::TopRight => Self::BottomRight,
+            Self::BottomRight => Self::BottomLeft,
+            Self::BottomLeft => Self::TopLeft,
+            Self::TopLeft => Self::TopRight,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ShellConfig {
+    pub window_title: &'static str,
+    pub min_window_size: (u32, u32),
+    #[cfg(target_os = "linux")]
+    pub wayland_layer_namespace: &'static str,
+}
+
+pub trait DesktopShellHost {
+    fn drain_runtime_events(&mut self);
+    fn tick(&mut self, _now: Instant) {}
+    fn target_frame_interval(&self) -> Duration;
+    fn is_text_input_open(&self) -> bool;
+    fn window_size_logical(&self) -> (u32, u32);
+    fn set_display_scale(&mut self, _scale_factor: f32) {}
+    fn on_local_cursor_moved(&mut self, _x: f32, _y: f32) {}
+    fn on_corner_changed(&mut self, _corner: OverlayCorner) {}
+    fn on_renderer_initialized(&mut self, _renderer: &NativeRenderer) {}
+    fn on_renderer_dropped(&mut self) {}
+    fn draw_hud(
+        &mut self,
+        ctx: &egui::Context,
+        corner: Option<OverlayCorner>,
+        ime_preedit_active: bool,
+    ) -> HudOutput;
+    fn handle_hud_action(&mut self, action: HudAction) -> bool;
+    fn render_frame(
+        &mut self,
+        renderer: &mut NativeRenderer,
+        egui_ctx: &egui::Context,
+        full_output: egui::FullOutput,
+        pixels_per_point: f32,
+    ) -> std::result::Result<(), wgpu::SurfaceError>;
+    fn request_stop_if_active(&mut self);
+    fn shutdown_runtime(&mut self);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowShellMode {
@@ -36,10 +98,7 @@ where
 pub fn select_shell_mode() -> WindowShellMode {
     #[cfg(target_os = "linux")]
     {
-        select_shell_mode_with(
-            detect_display_server(),
-            crate::ui::shell::wayland::probe_wlr_layer_shell,
-        )
+        select_shell_mode_with(detect_display_server(), wayland::probe_wlr_layer_shell)
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -48,7 +107,10 @@ pub fn select_shell_mode() -> WindowShellMode {
     }
 }
 
-pub fn run_adaptive_desktop(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
+pub fn run_adaptive_desktop<F>(config: ShellConfig, build_host: F) -> anyhow::Result<()>
+where
+    F: FnOnce(WakeCallback) -> anyhow::Result<Box<dyn DesktopShellHost>>,
+{
     let mode = select_shell_mode();
     tracing::info!(?mode, "Starting desktop UI shell");
 
@@ -56,16 +118,16 @@ pub fn run_adaptive_desktop(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
         WindowShellMode::WaylandLayerShell => {
             #[cfg(target_os = "linux")]
             {
-                crate::ui::shell::wayland::run_wayland_layer_shell(runtime_cfg)
+                wayland::run_wayland_layer_shell(config, build_host)
                     .map_err(|err| anyhow::anyhow!("Wayland layer-shell error: {err}"))
             }
             #[cfg(not(target_os = "linux"))]
             {
-                run_winit_window(runtime_cfg)
+                winit::run_winit_window(config, build_host)
                     .map_err(|err| anyhow::anyhow!("Standard window error: {err}"))
             }
         }
-        WindowShellMode::StandardWindow => run_winit_window(runtime_cfg)
+        WindowShellMode::StandardWindow => winit::run_winit_window(config, build_host)
             .map_err(|err| anyhow::anyhow!("Standard window error: {err}")),
     }
 }

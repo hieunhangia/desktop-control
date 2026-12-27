@@ -2,24 +2,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use desktop_core::platform::GlobalPointerProbe;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId, WindowLevel};
 
-use crate::platform::GlobalPointerProbe;
-
-use crate::ui::app_state::AvatarAppState;
-use crate::ui::controller::{RuntimeBridge, RuntimeConfig, WakeCallback};
-use crate::ui::hud::{
-    HudAction, HudOutput, click_through_from_env, configure_hud_fonts, draw_hud,
-    point_in_interactive_rects,
+use crate::hud::{
+    HudAction, HudOutput, click_through_from_env, configure_hud_fonts, point_in_interactive_rects,
 };
-use crate::ui::renderer::NativeRenderer;
-use crate::ui::theme;
+use crate::renderer::NativeRenderer;
 #[cfg(target_os = "windows")]
-use crate::ui::shell::win32::{apply_windows_capture_exclusion, set_windows_no_activate};
+use crate::shell::win32::{apply_windows_capture_exclusion, set_windows_no_activate};
+use crate::shell::{DesktopShellHost, ShellConfig, WakeCallback};
 #[cfg(target_os = "windows")]
 use platform_ports::ClipboardPort as _;
 #[cfg(target_os = "windows")]
@@ -33,7 +29,7 @@ pub fn parse_hide_from_capture_with<F>(lookup: F) -> bool
 where
     F: Fn(&str) -> Option<String>,
 {
-    crate::config::parse_bool_env_or_default(HIDE_FROM_CAPTURE_ENV, false, lookup)
+    desktop_core::config::parse_bool_env_or_default(HIDE_FROM_CAPTURE_ENV, false, lookup)
 }
 
 pub fn hide_from_capture_from_env() -> bool {
@@ -46,13 +42,14 @@ enum UserEvent {
 }
 
 struct WinitDesktopRunner {
-    state: AvatarAppState,
-    bridge: RuntimeBridge,
+    host: Box<dyn DesktopShellHost>,
+    config: ShellConfig,
     window: Option<Arc<Window>>,
     egui_ctx: Option<egui::Context>,
     egui_state: Option<egui_winit::State>,
     renderer: Option<NativeRenderer>,
     next_frame_at: Instant,
+    last_requested_size: (u32, u32),
     minimized: bool,
     click_through: bool,
     pointer_probe: GlobalPointerProbe,
@@ -69,15 +66,13 @@ struct WinitDesktopRunner {
 
 impl WinitDesktopRunner {
     fn drain_runtime_events(&mut self) {
-        for ev in self.bridge.drain_events() {
-            self.state.handle_runtime_event(ev);
-        }
+        self.host.drain_runtime_events();
     }
 
     fn sync_window_activation(&mut self, window: &Window) {
         #[cfg(target_os = "windows")]
         {
-            let want_no_activate = !self.state.is_text_input_open();
+            let want_no_activate = !self.host.is_text_input_open();
             if want_no_activate != self.windows_no_activate
                 && set_windows_no_activate(window, want_no_activate)
             {
@@ -135,16 +130,16 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
             return;
         }
 
+        let (init_w, init_h) = self.host.window_size_logical();
+        self.last_requested_size = (init_w, init_h);
+
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut attrs = Window::default_attributes()
-            .with_title(crate::WINDOW_TITLE)
-            .with_inner_size(LogicalSize::new(
-                theme::WINDOW_WIDTH as f64,
-                theme::WINDOW_HEIGHT as f64,
-            ))
+            .with_title(self.config.window_title)
+            .with_inner_size(LogicalSize::new(init_w as f64, init_h as f64))
             .with_min_inner_size(LogicalSize::new(
-                theme::WINDOW_MIN_WIDTH as f64,
-                theme::WINDOW_MIN_HEIGHT as f64,
+                self.config.min_window_size.0 as f64,
+                self.config.min_window_size.1 as f64,
             ))
             .with_transparent(true)
             .with_decorations(false)
@@ -164,7 +159,8 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
         let window = match event_loop.create_window(attrs) {
             Ok(win) => Arc::new(win),
             Err(err) => {
-                self.startup_error = Some(anyhow::Error::new(err).context("failed to create window"));
+                self.startup_error =
+                    Some(anyhow::Error::new(err).context("failed to create window"));
                 event_loop.exit();
                 return;
             }
@@ -212,7 +208,8 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
             }
         };
 
-        self.state.set_display_scale(scale_factor);
+        self.host.on_renderer_initialized(&renderer);
+        self.host.set_display_scale(scale_factor);
         window.request_redraw();
 
         tracing::info!(
@@ -308,8 +305,7 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
         match event {
             WindowEvent::CloseRequested => {
                 window.set_visible(false);
-                self.state.request_stop_if_active();
-                self.bridge.shutdown();
+                self.host.request_stop_if_active();
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
@@ -322,7 +318,7 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
                 }
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                self.state.set_display_scale(scale_factor as f32);
+                self.host.set_display_scale(scale_factor as f32);
                 window.request_redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -336,7 +332,7 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
                     .as_ref()
                     .is_some_and(|ctx| ctx.is_pointer_over_area());
                 if !egui_resp.consumed && !pointer_over_area {
-                    self.state.on_local_cursor_moved(lx, ly);
+                    self.host.on_local_cursor_moved(lx, ly);
                 }
             }
             WindowEvent::CursorLeft { .. } => {
@@ -377,9 +373,9 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
                 }
 
                 let sf = window.scale_factor() as f32;
-                self.state.set_display_scale(sf);
-                self.state.tick(Instant::now());
-                self.next_frame_at = Instant::now() + self.state.target_frame_interval();
+                self.host.set_display_scale(sf);
+                self.host.tick(Instant::now());
+                self.next_frame_at = Instant::now() + self.host.target_frame_interval();
 
                 let (Some(egui_ctx), Some(egui_state), Some(renderer)) = (
                     self.egui_ctx.as_ref(),
@@ -390,16 +386,10 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
                 };
 
                 let raw_input = egui_state.take_egui_input(&window);
-                let focus_requested = self.state.take_focus_text_input_request();
                 let ime_preedit_active = self.ime_preedit_active;
                 let mut hud_output = HudOutput::default();
                 let mut full_output = egui_ctx.run(raw_input, |ctx| {
-                    let (hud_state, draft) = self.state.hud_view_state_and_draft_mut(
-                        false,
-                        focus_requested,
-                        ime_preedit_active,
-                    );
-                    hud_output = draw_hud(ctx, &hud_state, draft);
+                    hud_output = self.host.draw_hud(ctx, None, ime_preedit_active);
                 });
 
                 self.hud_interactive_rects = hud_output.interactive_rects;
@@ -424,46 +414,36 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
 
                 for action in hud_output.actions {
                     match action {
-                        HudAction::ToggleSession => self.state.toggle_session(),
-                        HudAction::ToggleMic => self.state.toggle_mic(),
-                        HudAction::ToggleTextInput => {
-                            self.state.toggle_text_input();
-                            window.request_redraw();
-                        }
-                        HudAction::CloseTextInput => {
-                            self.state.close_text_input();
-                            window.request_redraw();
-                        }
-                        HudAction::SendText => {
-                            self.state.submit_text_draft();
-                            window.request_redraw();
-                        }
-                        HudAction::DismissNotice => self.state.dismiss_notice(),
-                        HudAction::CycleWindowScale => {
-                            self.state.cycle_window_scale();
-                            let (w, h) = self.state.window_size_logical();
-                            let _ = window.request_inner_size(LogicalSize::new(w as f64, h as f64));
-                        }
                         HudAction::CloseWindow => {
                             window.set_visible(false);
-                            self.state.request_stop_if_active();
-                            self.bridge.shutdown();
+                            self.host.request_stop_if_active();
                             event_loop.exit();
                             return;
                         }
-                        HudAction::CancelActiveTools => {
-                            self.state.cancel_active_tools();
-                            window.request_redraw();
-                        }
                         HudAction::CycleCorner => {}
+                        other => {
+                            if self.host.handle_hud_action(other) {
+                                window.request_redraw();
+                            }
+                        }
                     }
                 }
 
-                match renderer.render_frame(self.state.render_input(), egui_ctx, full_output, sf) {
-                    Ok(()) => {
-                        let cached_id = renderer.cached_avatar_model_id();
-                        self.state.release_cpu_assets_if_uploaded(cached_id);
-                    }
+                let desired_size = self.host.window_size_logical();
+                if desired_size != self.last_requested_size {
+                    let _ = window.request_inner_size(LogicalSize::new(
+                        desired_size.0 as f64,
+                        desired_size.1 as f64,
+                    ));
+                    self.last_requested_size = desired_size;
+                    window.request_redraw();
+                }
+
+                match self
+                    .host
+                    .render_frame(renderer, egui_ctx, full_output, sf)
+                {
+                    Ok(()) => {}
                     Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                         renderer.reconfigure();
                     }
@@ -472,8 +452,7 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
                     }
                     Err(wgpu::SurfaceError::OutOfMemory) => {
                         tracing::error!("wgpu surface out of memory; shutting down");
-                        self.state.request_stop_if_active();
-                        self.bridge.shutdown();
+                        self.host.request_stop_if_active();
                         event_loop.exit();
                     }
                     Err(wgpu::SurfaceError::Other) => {
@@ -507,7 +486,7 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
             self.sync_cursor_hittest(&window);
         }
         if now >= self.next_frame_at {
-            self.next_frame_at = now + self.state.target_frame_interval();
+            self.next_frame_at = now + self.host.target_frame_interval();
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
@@ -516,7 +495,10 @@ impl ApplicationHandler<UserEvent> for WinitDesktopRunner {
     }
 }
 
-pub fn run_winit_window(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
+pub fn run_winit_window<F>(config: ShellConfig, build_host: F) -> anyhow::Result<()>
+where
+    F: FnOnce(WakeCallback) -> anyhow::Result<Box<dyn DesktopShellHost>>,
+{
     let event_loop = EventLoop::<UserEvent>::with_user_event()
         .build()
         .context("failed to create winit event loop")?;
@@ -526,21 +508,18 @@ pub fn run_winit_window(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
         let _ = proxy.send_event(UserEvent::RuntimeWake);
     });
 
-    let bridge = RuntimeBridge::start(runtime_cfg.clone(), Some(wake))?;
-    let mut state = AvatarAppState::new(runtime_cfg);
-    if let Some(tx) = bridge.command_sender() {
-        state.set_controller_sender(tx);
-    }
-
-    let initial_frame_interval = state.target_frame_interval();
+    let host = build_host(wake)?;
+    let initial_frame_interval = host.target_frame_interval();
+    let initial_size = host.window_size_logical();
     let mut runner = WinitDesktopRunner {
-        state,
-        bridge,
+        host,
+        config,
         window: None,
         egui_ctx: None,
         egui_state: None,
         renderer: None,
         next_frame_at: Instant::now() + initial_frame_interval,
+        last_requested_size: initial_size,
         minimized: false,
         click_through: click_through_from_env(),
         pointer_probe: GlobalPointerProbe::new(),
@@ -556,7 +535,9 @@ pub fn run_winit_window(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
     };
 
     let run_result = event_loop.run_app(&mut runner);
-    runner.bridge.shutdown();
+    runner.host.on_renderer_dropped();
+    drop(runner.renderer.take());
+    runner.host.shutdown_runtime();
 
     if let Some(err) = runner.startup_error.take() {
         return Err(err);

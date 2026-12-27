@@ -88,4 +88,3 @@ pub fn load_vietnamese_system_font() -> Option<(&'static str, Vec<u8>)> {
         None
     }
 }
-

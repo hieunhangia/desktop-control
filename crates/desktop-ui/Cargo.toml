@@ -1,0 +1,28 @@
+[package]
+name = "desktop-ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+desktop-core.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+raw-window-handle.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tracing.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+platform-ports.workspace = true
+platform-windows.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }
