@@ -1,13 +1,6 @@
-# gehihi (`gewibu voice control desktop` & `gehihi voice control desktop`)
+# device-control
 
 Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằng **Rust (edition 2024, resolver 3)** + **Android Gradle multi-flavor**, kết nối trực tiếp với **Gemini 4 Live** (`BidiGenerateContent`) qua giọng nói hai chiều, chia sẻ màn hình ~1 FPS và khử tiếng vọng thuần Rust.
-
-Từ **một nhánh `main` duy nhất**, repository đóng gói **2 biến thể sản phẩm cô lập hoàn toàn** (không rò rỉ code, dependency, resource hay chuỗi nhận diện chéo nhau):
-
-| Biến thể | Định vị | Đặc điểm riêng | Desktop package | Android flavor / `applicationId` |
-| :--- | :--- | :--- | :--- | :--- |
-| **`gewibu voice control desktop`** (`gewibu-voice-control-desktop`) | Trợ lý anime hoạt bát (`em` / `senpai`, giọng mặc định `ja-jp-assistant-7`) | Nhân vật 3D **VRM/PMX + `.vrma`**, **Voice FX** anime, theo dõi con trỏ chuột, tool `set_avatar_state` | `apps/gewibu-voice-control-desktop` | `gewibuVoiceControlMobile` / `com.gewibuvoicecontrolmobile.android` |
-| **`gehihi voice control desktop`** (`gehihi-voice-control-desktop`) | Trợ lý công việc trung lập (`tôi` / `bạn`, giọng mặc định `Aoede`) | Giao diện thanh công cụ gọn nhẹ, không kéo `avatar-core` / `avatar-wgpu` / `voice-fx` / `cursor-tracking` | `apps/gehihi-voice-control-desktop` | `gehihiVoiceControlMobile` / `com.gehihivoicecontrolmobile.android` |
 
 ## Điểm nổi bật dùng chung
 
