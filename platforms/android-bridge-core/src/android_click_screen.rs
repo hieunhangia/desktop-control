@@ -23,8 +23,8 @@ use crate::ui_tree_first::{
     compact_ui_tree_json, count_interactive_nodes, match_high_confidence_node, node_center,
 };
 
-pub const ANDROID_CLICK_SCREEN_BUSY_STATUS_TEXT: &str = "Đang tìm vị trí và chạm màn hình...";
-pub const ANDROID_CLICK_SCREEN_ERROR_NOTICE_TEXT: &str =
+const ANDROID_CLICK_SCREEN_BUSY_STATUS_TEXT: &str = "Đang tìm vị trí và chạm màn hình...";
+const ANDROID_CLICK_SCREEN_ERROR_NOTICE_TEXT: &str =
     "Không thể chạm vào vị trí đó lúc này, trợ lý vẫn sẽ trả lời bạn.";
 
 const ANDROID_CLICK_SCREEN_SYSTEM_INSTRUCTION: &str = "\

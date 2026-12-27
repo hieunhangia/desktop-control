@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub const DEFAULT_TAVILY_API_URL: &str = "https://api.tavily.com/search";
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_RESULTS: usize = 4;
 pub const MAX_CONTENT_CHARS: usize = 450;
 

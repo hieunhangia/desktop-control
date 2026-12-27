@@ -12,7 +12,7 @@ use crate::device_control::DEFAULT_INSPECT_UI_MAX_NODES;
 
 pub const COMPACT_UI_TREE_MAX_NODES: usize = 48;
 pub const COMPACT_NON_INTERACTIVE_CAP: usize = 12;
-pub const DEFAULT_UI_TREE_FRESHNESS_TTL: Duration = Duration::from_secs(15);
+const DEFAULT_UI_TREE_FRESHNESS_TTL: Duration = Duration::from_secs(15);
 
 /// Returns `true` if the UI node accepts direct interaction (aligned with Kotlin `UiTreeExtractor`).
 pub fn is_interactive_node(node: &UiNodeInfo) -> bool {

@@ -133,13 +133,9 @@ impl ToolRegistry {
         Self::default()
     }
 
-    /// Register a concrete tool implementation.
+    /// Register a concrete tool implementation, rejecting blank or duplicate names.
     pub fn register<T: Tool + 'static>(&mut self, tool: T) -> Result<()> {
-        self.register_arc(Arc::new(tool))
-    }
-
-    /// Register a shared tool implementation, rejecting blank or duplicate names.
-    pub fn register_arc(&mut self, tool: Arc<dyn Tool>) -> Result<()> {
+        let tool: Arc<dyn Tool> = Arc::new(tool);
         let name = tool.name();
         if name.trim().is_empty() {
             bail!("tool name must not be empty");

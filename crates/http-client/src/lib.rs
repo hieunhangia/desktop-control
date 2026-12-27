@@ -17,7 +17,7 @@ pub fn ensure_rustls_crypto_provider() {
 }
 
 /// Return the parsed WebPKI root certificates cached once for the lifetime of the process.
-pub fn webpki_root_certificates() -> &'static [reqwest::Certificate] {
+fn webpki_root_certificates() -> &'static [reqwest::Certificate] {
     WEBPKI_ROOT_CERTS
         .get_or_init(|| {
             let certs: Vec<reqwest::Certificate> = webpki_root_certs::TLS_SERVER_ROOT_CERTS
@@ -39,7 +39,7 @@ pub fn webpki_root_certificates() -> &'static [reqwest::Certificate] {
 /// Construct a `reqwest::ClientBuilder` configured with `rustls` (`ring`) and WebPKI roots only.
 ///
 /// Using `tls_certs_only` prevents `reqwest` from invoking `rustls-platform-verifier` on Android.
-pub fn client_builder(timeout: Duration) -> reqwest::ClientBuilder {
+fn client_builder(timeout: Duration) -> reqwest::ClientBuilder {
     ensure_rustls_crypto_provider();
     reqwest::Client::builder()
         .tls_backend_rustls()

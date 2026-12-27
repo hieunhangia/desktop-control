@@ -7,8 +7,8 @@ use gemini_live::protocol::FunctionDeclaration;
 use live_session::tool::{BoxFuture, Tool, ToolOutcome};
 
 pub const SYSTEM_CONTROL_TOOL_NAME: &str = "system_control";
-pub const SYSTEM_CONTROL_BUSY_STATUS_TEXT: &str = "Đang điều chỉnh hệ thống...";
-pub const SYSTEM_CONTROL_ERROR_NOTICE_TEXT: &str =
+const SYSTEM_CONTROL_BUSY_STATUS_TEXT: &str = "Đang điều chỉnh hệ thống...";
+const SYSTEM_CONTROL_ERROR_NOTICE_TEXT: &str =
     "Không thể điều chỉnh cài đặt hệ thống lúc này, trợ lý vẫn sẽ trả lời bạn.";
 
 const SYSTEM_CONTROL_SYSTEM_INSTRUCTION: &str = "\

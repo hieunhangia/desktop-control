@@ -225,7 +225,7 @@ impl CameraFraming {
         framing
     }
 
-    pub fn with_eye_world_pos(mut self, eye_world_pos: Vec3) -> Self {
+    fn with_eye_world_pos(mut self, eye_world_pos: Vec3) -> Self {
         if eye_world_pos.is_finite() {
             self.eye_world_pos = eye_world_pos;
         }

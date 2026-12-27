@@ -11,7 +11,7 @@ use live_session::tool::{BoxFuture, Tool, ToolOutcome};
 
 pub const SET_AVATAR_STATE_TOOL_NAME: &str = "set_avatar_state";
 
-pub const AVATAR_STATE_SYSTEM_INSTRUCTION: &str = "\
+const AVATAR_STATE_SYSTEM_INSTRUCTION: &str = "\
 An on-screen 3D avatar is available. \
 Call set_avatar_state naturally when emotion, mood, or activity state changes \
 (e.g., happy, excited, thinking, focused, playful, surprised, concerned, confused, sad, neutral) \
@@ -20,7 +20,7 @@ Do not call it on every short reply; choose natural intensity (0.3-0.6 casual, 0
 Never mention tool names, English emotion names, or that the avatar expression is being changed.";
 
 /// Parses and validates JSON arguments for `set_avatar_state`.
-pub fn parse_avatar_state_args(args: &Value) -> Result<AvatarStateCommand, String> {
+fn parse_avatar_state_args(args: &Value) -> Result<AvatarStateCommand, String> {
     let Some(obj) = args.as_object() else {
         return Err("Invalid arguments: expected a JSON object.".to_string());
     };
@@ -111,11 +111,6 @@ pub struct SetAvatarStateTool {
 }
 
 impl SetAvatarStateTool {
-    /// Creates a `SetAvatarStateTool` publishing commands to an existing broadcast sender.
-    pub fn new(tx: broadcast::Sender<AvatarStateCommand>) -> Self {
-        Self::with_clips(tx, Vec::new())
-    }
-
     /// Creates a `SetAvatarStateTool` with dynamically discovered action `.vrma` clip names.
     pub fn with_clips(
         tx: broadcast::Sender<AvatarStateCommand>,
@@ -155,11 +150,6 @@ impl SetAvatarStateTool {
     ) -> (Self, broadcast::Receiver<AvatarStateCommand>) {
         let (tx, rx) = broadcast::channel(capacity.max(1));
         (Self::with_clips(tx, available_clips), rx)
-    }
-
-    /// Subscribes a new receiver to avatar state commands emitted by this tool.
-    pub fn subscribe(&self) -> broadcast::Receiver<AvatarStateCommand> {
-        self.tx.subscribe()
     }
 
     fn has_clip(&self, name: &str) -> bool {

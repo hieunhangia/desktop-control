@@ -143,7 +143,7 @@ pub struct PmxIkData {
 pub struct PmxBoneFlags(pub u16);
 
 impl PmxBoneFlags {
-    pub fn indexed_tail(self) -> bool {
+    fn indexed_tail(self) -> bool {
         (self.0 & 0x0001) != 0
     }
 
@@ -159,7 +159,7 @@ impl PmxBoneFlags {
         (self.0 & 0x0020) != 0
     }
 
-    pub fn local_inherit(self) -> bool {
+    fn local_inherit(self) -> bool {
         (self.0 & 0x0080) != 0
     }
 
@@ -179,11 +179,12 @@ impl PmxBoneFlags {
         (self.0 & 0x0800) != 0
     }
 
-    pub fn physics_after_deform(self) -> bool {
+    #[cfg(test)]
+    fn physics_after_deform(self) -> bool {
         (self.0 & 0x1000) != 0
     }
 
-    pub fn external_parent(self) -> bool {
+    fn external_parent(self) -> bool {
         (self.0 & 0x2000) != 0
     }
 }

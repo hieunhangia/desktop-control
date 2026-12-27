@@ -87,7 +87,7 @@ pub struct VrmaClip {
 /// Compute an adaptive loop-seam overlap crossfade duration for `clip`.
 ///
 /// Returns `0.0` if the clip is too short or already seamless at `t = 0` vs `t = duration`.
-pub fn compute_loop_seam_blend_sec(clip: &VrmaClip) -> f32 {
+fn compute_loop_seam_blend_sec(clip: &VrmaClip) -> f32 {
     if !clip.duration_sec.is_finite() || clip.duration_sec < 0.15 {
         return 0.0;
     }
@@ -779,7 +779,8 @@ impl VrmaLibrary {
         self.clips.is_empty()
     }
 
-    pub fn clip_names(&self) -> Vec<&str> {
+    #[cfg(test)]
+    fn clip_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.clips.keys().map(String::as_str).collect();
         names.sort_unstable();
         names
