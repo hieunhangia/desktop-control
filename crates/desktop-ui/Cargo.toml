@@ -9,6 +9,7 @@ desktop-core.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
+live-session.workspace = true
 raw-window-handle.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 tracing.workspace = true

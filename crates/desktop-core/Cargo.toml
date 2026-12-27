@@ -14,6 +14,7 @@ cursor-tracking = [
 [dependencies]
 agent-tools.workspace = true
 anyhow.workspace = true
+bytes.workspace = true
 gemini-live.workspace = true
 live-session.workspace = true
 platform-desktop-common.workspace = true
@@ -24,6 +25,7 @@ tavily-client.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
 vlm-client.workspace = true
+voice-audio.workspace = true
 
 [dev-dependencies]
 image = { workspace = true, features = ["jpeg", "png"] }

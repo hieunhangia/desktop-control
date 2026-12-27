@@ -1,7 +1,8 @@
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use desktop_core::platform::{DisplayServer, detect_display_server};
+
+pub use desktop_core::controller::WakeCallback;
 
 use crate::hud::{HudAction, HudOutput};
 use crate::renderer::NativeRenderer;
@@ -11,8 +12,6 @@ pub mod wayland;
 #[cfg(target_os = "windows")]
 pub mod win32;
 pub mod winit;
-
-pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayCorner {

@@ -968,6 +968,7 @@ version = "0.1.0"
 dependencies = [
  "agent-tools",
  "anyhow",
+ "bytes",
  "gemini-live",
  "image",
  "live-session",
@@ -981,6 +982,7 @@ dependencies = [
  "tokio",
  "tracing",
  "vlm-client",
+ "voice-audio",
 ]
 
 [[package]]
@@ -992,6 +994,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "live-session",
  "platform-ports",
  "platform-windows",
  "raw-window-handle",
@@ -1411,20 +1414,17 @@ name = "gehihi-voice-control-desktop"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bytes",
  "desktop-core",
  "desktop-ui",
  "dotenvy",
  "egui",
  "gemini-live",
  "live-session",
- "platform-ports",
  "session-runtime",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "variant-gehihi-voice-control",
- "voice-audio",
  "wgpu",
 ]
 
@@ -1475,7 +1475,6 @@ dependencies = [
  "anyhow",
  "avatar-core",
  "avatar-wgpu",
- "bytes",
  "desktop-core",
  "desktop-ui",
  "dotenvy",
@@ -1483,7 +1482,6 @@ dependencies = [
  "gemini-live",
  "image",
  "live-session",
- "platform-ports",
  "serde_json",
  "session-runtime",
  "tokio",

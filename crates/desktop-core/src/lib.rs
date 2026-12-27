@@ -1,5 +1,7 @@
-//! Shared variant-neutral desktop core foundation (config, platform dispatch, tools).
+//! Shared variant-neutral desktop core foundation (config, platform dispatch, tools, controller, app state).
 
+pub mod app_state;
 pub mod config;
+pub mod controller;
 pub mod platform;
 pub mod tools;

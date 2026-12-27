@@ -8,14 +8,12 @@ agent-tools = { workspace = true, features = ["avatar"] }
 anyhow.workspace = true
 avatar-core.workspace = true
 avatar-wgpu.workspace = true
-bytes.workspace = true
 desktop-core = { workspace = true, features = ["cursor-tracking"] }
 desktop-ui.workspace = true
 dotenvy.workspace = true
 egui.workspace = true
 gemini-live.workspace = true
 live-session.workspace = true
-platform-ports.workspace = true
 serde_json.workspace = true
 session-runtime = { workspace = true, features = ["voice-fx", "playback-reference"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }

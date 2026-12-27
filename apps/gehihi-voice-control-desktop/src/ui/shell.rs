@@ -4,7 +4,7 @@ use desktop_ui::renderer::NativeRenderer;
 use desktop_ui::shell::{DesktopShellHost, OverlayCorner, ShellConfig, WakeCallback};
 
 use crate::ui::app_state::AppState;
-use crate::ui::controller::{RuntimeBridge, RuntimeConfig};
+use crate::ui::controller::{RuntimeBridge, RuntimeConfig, start_runtime_bridge};
 use crate::ui::hud::{HudAction, HudAnchor, HudOutput, draw_hud};
 use crate::ui::theme;
 
@@ -131,7 +131,7 @@ pub fn run_adaptive_desktop(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
 
     desktop_ui::shell::run_adaptive_desktop(config, move |wake: WakeCallback| {
         let mut state = AppState::new(&runtime_cfg);
-        let bridge = RuntimeBridge::start(runtime_cfg, Some(wake))?;
+        let bridge = start_runtime_bridge(runtime_cfg, Some(wake))?;
         if let Some(tx) = bridge.command_sender() {
             state.set_controller_sender(tx);
         }

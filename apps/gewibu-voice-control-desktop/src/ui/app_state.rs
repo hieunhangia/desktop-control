@@ -13,19 +13,18 @@ use crate::platform::{
     AvatarAnchor, DEFAULT_EYE_VIEWPORT_UV, GlobalCursorSample, NormalizedGaze,
     cursor_to_gaze_with_eye_uv,
 };
-use live_session::ui_state::{ConnectionPhase, SessionUiState, UiStatusKind};
+use desktop_core::app_state::{CoreAppState, CoreEventOutcome};
+use live_session::ui_state::{ConnectionPhase, UiStatusKind};
 use crate::ui::controller::{
-    ControllerCommand, NoticeBanner, NoticeKind, RuntimeConfig, UiRuntimeEvent,
+    ControllerCommand, GewibuExtEvent, NoticeBanner, NoticeKind, RuntimeConfig, RuntimeEvent,
+    UiRuntimeEvent,
 };
 use crate::ui::hud::HudViewState;
 use crate::ui::renderer::AvatarRenderInput;
 use crate::ui::theme;
 
 pub struct AvatarAppState {
-    controller_tx: Option<mpsc::UnboundedSender<ControllerCommand>>,
-    current_run_id: u64,
-    ui_state: SessionUiState,
-    notice: Option<NoticeBanner>,
+    core: CoreAppState,
     avatar_animator: AvatarAnimator,
     avatar_pose: AvatarPose,
     avatar_anchor: AvatarAnchor,
@@ -34,9 +33,6 @@ pub struct AvatarAppState {
     vrma_library: Arc<VrmaLibrary>,
     window_scale: theme::WindowScalePreset,
     display_scale: f32,
-    text_input_open: bool,
-    text_draft: String,
-    focus_text_input_requested: bool,
     last_tick: Option<Instant>,
     last_global_cursor_at: Option<Instant>,
     last_global_cursor_sample: Option<GlobalCursorSample>,
@@ -44,15 +40,10 @@ pub struct AvatarAppState {
 
 impl AvatarAppState {
     pub fn new(runtime_cfg: RuntimeConfig) -> Self {
-        let notice_kind = if runtime_cfg.app_config.is_none() {
-            NoticeKind::Error
-        } else {
-            NoticeKind::Warning
-        };
-        let mut notice = runtime_cfg.startup_error.as_ref().map(|message| NoticeBanner {
-            kind: notice_kind,
-            message: message.clone(),
-        });
+        let mut core = CoreAppState::new(
+            runtime_cfg.app_config.is_some(),
+            runtime_cfg.startup_error.as_deref(),
+        );
 
         let mut avatar_animator = AvatarAnimator::new();
         avatar_animator.set_gaze_target(GazeTarget {
@@ -94,14 +85,12 @@ impl AvatarAppState {
                                     animations_dir = %animations_dir.display(),
                                     "3D VRM avatar requires idle.vrma in animations directory"
                                 );
-                                if notice.is_none() {
-                                    notice = Some(NoticeBanner {
-                                        kind: NoticeKind::Error,
-                                        message: format_missing_vrma_idle_error_vietnamese(
-                                            &animations_dir,
-                                        ),
-                                    });
-                                }
+                                core.set_notice_if_none(NoticeBanner {
+                                    kind: NoticeKind::Error,
+                                    message: format_missing_vrma_idle_error_vietnamese(
+                                        &animations_dir,
+                                    ),
+                                });
                             } else {
                                 avatar_backend = Some(build_avatar_backend(
                                     model,
@@ -117,25 +106,18 @@ impl AvatarAppState {
                                 label = %entry.label,
                                 "Failed to load selected avatar at startup"
                             );
-                            if notice.is_none() {
-                                notice = Some(NoticeBanner {
-                                    kind: NoticeKind::Error,
-                                    message: format_avatar_load_error_vietnamese(
-                                        &entry.label,
-                                        &err,
-                                    ),
-                                });
-                            }
+                            core.set_notice_if_none(NoticeBanner {
+                                kind: NoticeKind::Error,
+                                message: format_avatar_load_error_vietnamese(&entry.label, &err),
+                            });
                         }
                     },
                     Err(msg) => {
                         tracing::warn!(message = %msg, "No valid startup avatar selected");
-                        if notice.is_none() {
-                            notice = Some(NoticeBanner {
-                                kind: NoticeKind::Error,
-                                message: msg,
-                            });
-                        }
+                        core.set_notice_if_none(NoticeBanner {
+                            kind: NoticeKind::Error,
+                            message: msg,
+                        });
                     }
                 }
             }
@@ -145,23 +127,18 @@ impl AvatarAppState {
                     dir = %runtime_cfg.avatar_config.avatar_dir.display(),
                     "Failed to create or read avatar directory"
                 );
-                if notice.is_none() {
-                    notice = Some(NoticeBanner {
-                        kind: NoticeKind::Error,
-                        message: format!(
-                            "Không thể tạo hoặc đọc thư mục model \"{}\": {err}",
-                            runtime_cfg.avatar_config.avatar_dir.display()
-                        ),
-                    });
-                }
+                core.set_notice_if_none(NoticeBanner {
+                    kind: NoticeKind::Error,
+                    message: format!(
+                        "Không thể tạo hoặc đọc thư mục model \"{}\": {err}",
+                        runtime_cfg.avatar_config.avatar_dir.display()
+                    ),
+                });
             }
         }
 
         Self {
-            controller_tx: None,
-            current_run_id: 0,
-            ui_state: SessionUiState::default(),
-            notice,
+            core,
             avatar_animator,
             avatar_pose,
             avatar_anchor: AvatarAnchor::TopRight,
@@ -170,9 +147,6 @@ impl AvatarAppState {
             vrma_library,
             window_scale: theme::WindowScalePreset::OneX,
             display_scale: 1.0,
-            text_input_open: false,
-            text_draft: String::new(),
-            focus_text_input_requested: false,
             last_tick: None,
             last_global_cursor_at: None,
             last_global_cursor_sample: None,
@@ -180,7 +154,7 @@ impl AvatarAppState {
     }
 
     pub fn set_controller_sender(&mut self, tx: mpsc::UnboundedSender<ControllerCommand>) {
-        self.controller_tx = Some(tx);
+        self.core.set_controller_sender(tx);
     }
 
     pub fn set_avatar_anchor(&mut self, anchor: AvatarAnchor) {
@@ -246,22 +220,21 @@ impl AvatarAppState {
         focus_text_input: bool,
         ime_preedit_active: bool,
     ) -> (HudViewState<'_>, &mut String) {
-        let status = self.ui_state.derive_status();
+        let (snap, draft) = self.core.hud_snapshot_and_draft_mut();
         let hud_state = HudViewState {
-            status_kind: status.kind,
-            status_tone: status.tone,
-            tool_status_label: (status.kind == UiStatusKind::ToolRunning)
-                .then_some(status.status_text),
-            connection: self.ui_state.connection,
-            mic_muted: self.ui_state.mic_muted,
-            notice: self.notice.as_ref(),
+            status_kind: snap.status_kind,
+            status_tone: snap.status_tone,
+            tool_status_label: snap.tool_status_label,
+            connection: snap.connection,
+            mic_muted: snap.mic_muted,
+            notice: snap.notice,
             window_scale: self.window_scale,
             show_corner_button,
-            text_input_open: self.text_input_open,
+            text_input_open: snap.text_input_open,
             focus_text_input,
             ime_preedit_active,
         };
-        (hud_state, &mut self.text_draft)
+        (hud_state, draft)
     }
 
     pub fn render_input(&self) -> Option<AvatarRenderInput<'_>> {
@@ -293,8 +266,7 @@ impl AvatarAppState {
 
     /// Adaptive frame interval: 60 FPS when active/animating, 30 FPS when completely idle.
     pub fn target_frame_interval(&self) -> Duration {
-        let active = self.ui_state.connection != ConnectionPhase::Idle
-            || self.text_input_open
+        let active = self.core.is_session_or_input_active()
             || self.avatar_pose.gesture != AvatarGesture::None
             || self.avatar_pose.prev_gesture != AvatarGesture::None
             || self.avatar_pose.emotion != AvatarEmotion::Neutral
@@ -310,158 +282,56 @@ impl AvatarAppState {
     }
 
     pub fn toggle_session(&mut self) {
-        match self.ui_state.connection {
-            ConnectionPhase::Idle => {
-                let Some(tx) = self.controller_tx.as_ref() else {
-                    self.notice = Some(NoticeBanner {
-                        kind: NoticeKind::Info,
-                        message: "Đang khởi động dịch vụ, bạn vui lòng bấm lại sau một giây."
-                            .to_string(),
-                    });
-                    return;
-                };
-
-                self.current_run_id = self.current_run_id.wrapping_add(1);
-                let run_id = self.current_run_id;
-                self.notice = None;
-                self.ui_state.on_connect_started();
-
-                if tx
-                    .send(ControllerCommand::Start {
-                        run_id,
-                        mic_muted: self.ui_state.mic_muted,
-                    })
-                    .is_err()
-                {
-                    self.ui_state.on_stopped();
-                    self.notice = Some(NoticeBanner {
-                        kind: NoticeKind::Error,
-                        message: "Không thể kết nối tới bộ điều khiển nền. Bạn vui lòng mở lại ứng dụng."
-                            .to_string(),
-                    });
-                }
-            }
-            ConnectionPhase::Connecting | ConnectionPhase::Active => {
-                self.ui_state.on_stopping();
-                if let Some(tx) = self.controller_tx.as_ref() {
-                    let _ = tx.send(ControllerCommand::Stop {
-                        run_id: self.current_run_id,
-                    });
-                }
-            }
-            ConnectionPhase::Stopping => {}
-        }
+        self.core.toggle_session();
         self.sync_animator_activity();
     }
 
     pub fn toggle_mic(&mut self) {
-        if self.ui_state.connection == ConnectionPhase::Stopping {
-            return;
-        }
-        let next_muted = !self.ui_state.mic_muted;
-        self.ui_state.on_mic_muted_changed(next_muted);
-        if let Some(tx) = self.controller_tx.as_ref() {
-            let _ = tx.send(ControllerCommand::SetMicMuted(next_muted));
-        }
+        self.core.toggle_mic();
         self.sync_animator_activity();
     }
 
     pub fn dismiss_notice(&mut self) {
-        self.notice = None;
+        self.core.dismiss_notice();
     }
 
     pub fn cancel_active_tools(&mut self) {
-        if let Some(tx) = self.controller_tx.as_ref() {
-            let _ = tx.send(ControllerCommand::CancelActiveTools {
-                run_id: self.current_run_id,
-            });
-        }
+        self.core.cancel_active_tools();
     }
 
     pub fn is_text_input_open(&self) -> bool {
-        self.text_input_open
+        self.core.is_text_input_open()
     }
 
     pub fn toggle_text_input(&mut self) {
-        self.text_input_open = !self.text_input_open;
-        self.focus_text_input_requested = self.text_input_open;
+        self.core.toggle_text_input();
     }
 
     pub fn close_text_input(&mut self) {
-        self.text_input_open = false;
-        self.focus_text_input_requested = false;
+        self.core.close_text_input();
     }
 
     pub fn take_focus_text_input_request(&mut self) -> bool {
-        std::mem::take(&mut self.focus_text_input_requested)
+        self.core.take_focus_text_input_request()
     }
 
     #[cfg(test)]
     fn text_draft(&self) -> &str {
-        &self.text_draft
+        self.core.text_draft()
     }
 
     #[cfg(test)]
     fn text_draft_mut(&mut self) -> &mut String {
-        &mut self.text_draft
+        self.core.text_draft_mut()
     }
 
     pub fn submit_text_draft(&mut self) {
-        let trimmed = self.text_draft.trim().to_string();
-        if trimmed.is_empty() {
-            return;
-        }
-        match self.ui_state.connection {
-            ConnectionPhase::Idle => {
-                self.notice = Some(NoticeBanner {
-                    kind: NoticeKind::Info,
-                    message: "Hãy bấm Bắt đầu để kết nối trước khi gửi tin nhắn.".to_string(),
-                });
-            }
-            ConnectionPhase::Connecting => {
-                self.notice = Some(NoticeBanner {
-                    kind: NoticeKind::Info,
-                    message: "Đang kết nối tới trợ lý, bạn vui lòng chờ một chút...".to_string(),
-                });
-            }
-            ConnectionPhase::Stopping => {}
-            ConnectionPhase::Active => {
-                let Some(tx) = self.controller_tx.as_ref() else {
-                    self.notice = Some(NoticeBanner {
-                        kind: NoticeKind::Error,
-                        message: "Không thể gửi tin nhắn tới bộ điều khiển nền.".to_string(),
-                    });
-                    return;
-                };
-                if tx
-                    .send(ControllerCommand::SendText {
-                        run_id: self.current_run_id,
-                        text: trimmed,
-                    })
-                    .is_ok()
-                {
-                    self.text_draft.clear();
-                    if self
-                        .notice
-                        .as_ref()
-                        .is_some_and(|n| n.kind == NoticeKind::Info)
-                    {
-                        self.notice = None;
-                    }
-                    self.focus_text_input_requested = true;
-                } else {
-                    self.notice = Some(NoticeBanner {
-                        kind: NoticeKind::Error,
-                        message: "Không thể gửi tin nhắn tới bộ điều khiển nền.".to_string(),
-                    });
-                }
-            }
-        }
+        self.core.submit_text_draft();
     }
 
     pub fn request_stop_if_active(&mut self) {
         if matches!(
-            self.ui_state.connection,
+            self.core.ui_state().connection,
             ConnectionPhase::Connecting | ConnectionPhase::Active
         ) {
             self.toggle_session();
@@ -483,7 +353,7 @@ impl AvatarAppState {
     }
 
     pub fn on_local_cursor_moved(&mut self, x_logical: f32, y_logical: f32) {
-        if self.ui_state.connection == ConnectionPhase::Active
+        if self.core.ui_state().connection == ConnectionPhase::Active
             && self
                 .last_global_cursor_at
                 .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
@@ -506,98 +376,55 @@ impl AvatarAppState {
 
     pub fn handle_runtime_event(&mut self, event: UiRuntimeEvent) {
         match event {
-            UiRuntimeEvent::SessionReady { run_id } => {
-                if run_id != self.current_run_id {
-                    return;
+            RuntimeEvent::Core(core_ev) => match self.core.handle_core_event(core_ev) {
+                CoreEventOutcome::SessionReady
+                | CoreEventOutcome::Activity
+                | CoreEventOutcome::TurnComplete
+                | CoreEventOutcome::PlaybackChanged(_)
+                | CoreEventOutcome::BargeInChanged(_) => {
+                    self.sync_animator_activity();
                 }
-                self.ui_state.on_ready();
-                self.sync_animator_activity();
-            }
-            UiRuntimeEvent::Activity { run_id, activity } => {
-                if run_id != self.current_run_id {
-                    return;
+                CoreEventOutcome::Interrupted => {
+                    self.avatar_animator.set_lip_sync(LipSyncSample::silent());
+                    self.sync_animator_activity();
                 }
-                self.ui_state.on_server_activity(activity);
-                self.sync_animator_activity();
-            }
-            UiRuntimeEvent::Interrupted { run_id } => {
-                if run_id != self.current_run_id {
-                    return;
+                CoreEventOutcome::Stopped => {
+                    self.last_global_cursor_at = None;
+                    self.last_global_cursor_sample = None;
+                    self.avatar_animator.set_lip_sync(LipSyncSample::silent());
+                    self.sync_animator_activity();
                 }
-                self.ui_state.on_interrupted();
-                self.avatar_animator.set_lip_sync(LipSyncSample::silent());
-                self.sync_animator_activity();
-            }
-            UiRuntimeEvent::TurnComplete { run_id } => {
-                if run_id != self.current_run_id {
-                    return;
+                CoreEventOutcome::Ignored
+                | CoreEventOutcome::ScreenStateChanged(_)
+                | CoreEventOutcome::Notice => {}
+            },
+            RuntimeEvent::Extension(ext_ev) => match ext_ev {
+                GewibuExtEvent::OutputLipSync { run_id, sample } => {
+                    if run_id != self.core.current_run_id() {
+                        return;
+                    }
+                    self.avatar_animator.set_lip_sync(sample);
                 }
-                self.ui_state.on_turn_complete();
-                self.sync_animator_activity();
-            }
-            UiRuntimeEvent::PlaybackChanged { run_id, playing } => {
-                if run_id != self.current_run_id {
-                    return;
+                GewibuExtEvent::AvatarCommand { run_id, command } => {
+                    if run_id != self.core.current_run_id() {
+                        return;
+                    }
+                    if let Some(clip_name) = command.animation_clip.as_deref()
+                        && let Some(backend) = &mut self.avatar_backend
+                    {
+                        backend.rig.play_vrma_clip(clip_name, false);
+                    }
+                    self.avatar_animator.apply_command(command);
                 }
-                self.ui_state.on_playback_changed(playing);
-                self.sync_animator_activity();
-            }
-            UiRuntimeEvent::BargeInChanged { run_id, active } => {
-                if run_id != self.current_run_id {
-                    return;
+                GewibuExtEvent::CursorSample(sample) => {
+                    if self.core.ui_state().connection != ConnectionPhase::Active {
+                        return;
+                    }
+                    self.last_global_cursor_at = Some(Instant::now());
+                    self.last_global_cursor_sample = Some(sample);
+                    self.apply_global_cursor_sample(sample);
                 }
-                self.ui_state.on_barge_in_changed(active);
-                self.sync_animator_activity();
-            }
-            UiRuntimeEvent::OutputLipSync { run_id, sample } => {
-                if run_id != self.current_run_id {
-                    return;
-                }
-                self.avatar_animator.set_lip_sync(sample);
-            }
-            UiRuntimeEvent::AvatarCommand { run_id, command } => {
-                if run_id != self.current_run_id {
-                    return;
-                }
-                if let Some(clip_name) = command.animation_clip.as_deref()
-                    && let Some(backend) = &mut self.avatar_backend
-                {
-                    backend.rig.play_vrma_clip(clip_name, false);
-                }
-                self.avatar_animator.apply_command(command);
-            }
-            UiRuntimeEvent::CursorSample(sample) => {
-                if self.ui_state.connection != ConnectionPhase::Active {
-                    return;
-                }
-                self.last_global_cursor_at = Some(Instant::now());
-                self.last_global_cursor_sample = Some(sample);
-                self.apply_global_cursor_sample(sample);
-            }
-            UiRuntimeEvent::ScreenStateChanged { run_id, active } => {
-                if run_id != self.current_run_id {
-                    return;
-                }
-                self.ui_state.on_screen_active_changed(active);
-            }
-            UiRuntimeEvent::Notice { run_id, notice } => {
-                if let Some(id) = run_id
-                    && id != self.current_run_id
-                {
-                    return;
-                }
-                self.notice = Some(notice);
-            }
-            UiRuntimeEvent::Stopped { run_id } => {
-                if run_id != self.current_run_id {
-                    return;
-                }
-                self.last_global_cursor_at = None;
-                self.last_global_cursor_sample = None;
-                self.ui_state.on_stopped();
-                self.avatar_animator.set_lip_sync(LipSyncSample::silent());
-                self.sync_animator_activity();
-            }
+            },
         }
     }
 
@@ -610,7 +437,7 @@ impl AvatarAppState {
     }
 
     fn reapply_anchored_cursor_if_needed(&mut self) {
-        if self.ui_state.connection == ConnectionPhase::Active
+        if self.core.ui_state().connection == ConnectionPhase::Active
             && let Some(sample) = self.last_global_cursor_sample
             && sample.window_rect.is_none()
         {
@@ -634,7 +461,7 @@ impl AvatarAppState {
     }
 
     fn sync_animator_activity(&mut self) {
-        if self.ui_state.connection != ConnectionPhase::Active {
+        if self.core.ui_state().connection != ConnectionPhase::Active {
             self.last_global_cursor_at = None;
             self.last_global_cursor_sample = None;
             self.avatar_animator.set_gaze_target(GazeTarget {
@@ -643,7 +470,7 @@ impl AvatarAppState {
                 active: true,
             });
         }
-        let status = self.ui_state.derive_status();
+        let status = self.core.ui_state().derive_status();
         self.avatar_animator
             .set_speaking(status.kind == UiStatusKind::Speaking);
         self.avatar_animator
@@ -689,6 +516,7 @@ mod tests {
     use voice_audio::voice_fx::VoiceFxConfig;
     use crate::avatar::AvatarConfig;
     use crate::platform::{CursorCoordinateSpace, GlobalCursorSample, WindowScreenRect};
+    use crate::ui::controller::CoreUiEvent;
     use live_session::state::ServerActivity;
     use live_session::ToolRegistry;
 
@@ -813,7 +641,7 @@ mod tests {
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         app.set_controller_sender(cmd_tx);
         app.toggle_session();
-        app.handle_runtime_event(UiRuntimeEvent::SessionReady { run_id: 1 });
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::SessionReady { run_id: 1 }));
     }
 
     #[test]
@@ -823,8 +651,8 @@ mod tests {
             &tmp.path,
             Some("Thiếu cấu hình GEMINI_API_KEY"),
         ));
-        assert_eq!(app.ui_state.connection, ConnectionPhase::Idle);
-        let notice = app.notice.expect("startup notice should be present");
+        assert_eq!(app.core.ui_state().connection, ConnectionPhase::Idle);
+        let notice = app.core.notice().expect("startup notice should be present");
         assert_eq!(notice.kind, NoticeKind::Error);
         assert!(notice.message.contains("GEMINI_API_KEY"));
     }
@@ -839,8 +667,8 @@ mod tests {
 
         // Start session -> Connecting, bumps run_id = 1, sends Start command
         app.toggle_session();
-        assert_eq!(app.current_run_id, 1);
-        assert_eq!(app.ui_state.connection, ConnectionPhase::Connecting);
+        assert_eq!(app.core.current_run_id(), 1);
+        assert_eq!(app.core.ui_state().connection, ConnectionPhase::Connecting);
         app.tick(Instant::now());
         assert!(
             !app.avatar_pose().is_thinking,
@@ -855,24 +683,27 @@ mod tests {
         }
 
         // Stale event from run_id = 99 must be ignored
-        app.handle_runtime_event(UiRuntimeEvent::SessionReady { run_id: 99 });
-        assert_eq!(app.ui_state.connection, ConnectionPhase::Connecting);
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::SessionReady { run_id: 99 }));
+        assert_eq!(app.core.ui_state().connection, ConnectionPhase::Connecting);
 
         // Matching SessionReady -> Active
-        app.handle_runtime_event(UiRuntimeEvent::SessionReady { run_id: 1 });
-        assert_eq!(app.ui_state.connection, ConnectionPhase::Active);
-        assert_eq!(app.ui_state.derive_status().kind, UiStatusKind::Listening);
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::SessionReady { run_id: 1 }));
+        assert_eq!(app.core.ui_state().connection, ConnectionPhase::Active);
+        assert_eq!(
+            app.core.ui_state().derive_status().kind,
+            UiStatusKind::Listening
+        );
         {
             let (hud_state, _) = app.hud_view_state_and_draft_mut(false, false, false);
             assert_eq!(hud_state.tool_status_label, None);
         }
 
         // ToolRunning activity displays tool label
-        app.handle_runtime_event(UiRuntimeEvent::Activity {
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::Activity {
             run_id: 1,
             activity: ServerActivity::tool_running("web_search", "Đang tra cứu thông tin..."),
-        });
-        let status = app.ui_state.derive_status();
+        }));
+        let status = app.core.ui_state().derive_status();
         assert_eq!(status.kind, UiStatusKind::ToolRunning);
         assert_eq!(status.status_text, "Đang tra cứu thông tin...");
         {
@@ -884,55 +715,58 @@ mod tests {
         }
 
         // PlaybackChanged(true) -> Speaking
-        app.handle_runtime_event(UiRuntimeEvent::PlaybackChanged {
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::PlaybackChanged {
             run_id: 1,
             playing: true,
-        });
-        assert_eq!(app.ui_state.derive_status().kind, UiStatusKind::Speaking);
+        }));
+        assert_eq!(
+            app.core.ui_state().derive_status().kind,
+            UiStatusKind::Speaking
+        );
         {
             let (hud_state, _) = app.hud_view_state_and_draft_mut(false, false, false);
             assert_eq!(hud_state.tool_status_label, None);
         }
 
         // Clear playback & activity, then toggle_mic -> Muted and sends SetMicMuted(true)
-        app.handle_runtime_event(UiRuntimeEvent::PlaybackChanged {
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::PlaybackChanged {
             run_id: 1,
             playing: false,
-        });
-        app.handle_runtime_event(UiRuntimeEvent::Activity {
+        }));
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::Activity {
             run_id: 1,
             activity: ServerActivity::idle(),
-        });
+        }));
         app.toggle_mic();
-        assert_eq!(app.ui_state.derive_status().kind, UiStatusKind::Muted);
+        assert_eq!(app.core.ui_state().derive_status().kind, UiStatusKind::Muted);
         match cmd_rx.try_recv().expect("SetMicMuted command expected") {
             ControllerCommand::SetMicMuted(muted) => assert!(muted),
             other => panic!("unexpected command: {other:?}"),
         }
 
         // Notice + dismiss_notice
-        app.handle_runtime_event(UiRuntimeEvent::Notice {
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::Notice {
             run_id: Some(1),
             notice: NoticeBanner {
                 kind: NoticeKind::Warning,
                 message: "Thông báo thử".to_string(),
             },
-        });
-        assert!(app.notice.is_some());
+        }));
+        assert!(app.core.notice().is_some());
         app.dismiss_notice();
-        assert!(app.notice.is_none());
+        assert!(app.core.notice().is_none());
 
         // toggle_session -> Stopping and sends Stop
         app.toggle_session();
-        assert_eq!(app.ui_state.connection, ConnectionPhase::Stopping);
+        assert_eq!(app.core.ui_state().connection, ConnectionPhase::Stopping);
         match cmd_rx.try_recv().expect("Stop command expected") {
             ControllerCommand::Stop { run_id } => assert_eq!(run_id, 1),
             other => panic!("unexpected command: {other:?}"),
         }
 
         // Stopped -> Idle
-        app.handle_runtime_event(UiRuntimeEvent::Stopped { run_id: 1 });
-        assert_eq!(app.ui_state.connection, ConnectionPhase::Idle);
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::Stopped { run_id: 1 }));
+        assert_eq!(app.core.ui_state().connection, ConnectionPhase::Idle);
     }
 
     #[test]
@@ -1013,28 +847,32 @@ mod tests {
         let eye_phys_y = screen_h - 10.0 * scale - (h * scale) * (1.0 - eye_v);
 
         let mut now = Instant::now();
-        app.handle_runtime_event(UiRuntimeEvent::CursorSample(GlobalCursorSample {
-            x: 200.0,
-            y: 200.0,
-            screen_width: screen_w,
-            screen_height: screen_h,
-            coord_space: CursorCoordinateSpace::Physical,
-            window_rect: None,
-        }));
+        app.handle_runtime_event(RuntimeEvent::Extension(GewibuExtEvent::CursorSample(
+            GlobalCursorSample {
+                x: 200.0,
+                y: 200.0,
+                screen_width: screen_w,
+                screen_height: screen_h,
+                coord_space: CursorCoordinateSpace::Physical,
+                window_rect: None,
+            },
+        )));
         for _ in 0..30 {
             now += Duration::from_millis(16);
             app.tick(now);
         }
         assert!(app.avatar_pose().eye_x < -0.2);
 
-        app.handle_runtime_event(UiRuntimeEvent::CursorSample(GlobalCursorSample {
-            x: eye_phys_x,
-            y: eye_phys_y,
-            screen_width: screen_w,
-            screen_height: screen_h,
-            coord_space: CursorCoordinateSpace::Physical,
-            window_rect: None,
-        }));
+        app.handle_runtime_event(RuntimeEvent::Extension(GewibuExtEvent::CursorSample(
+            GlobalCursorSample {
+                x: eye_phys_x,
+                y: eye_phys_y,
+                screen_width: screen_w,
+                screen_height: screen_h,
+                coord_space: CursorCoordinateSpace::Physical,
+                window_rect: None,
+            },
+        )));
         for _ in 0..120 {
             now += Duration::from_millis(16);
             app.tick(now);
@@ -1075,28 +913,32 @@ mod tests {
             app.set_avatar_anchor(anchor);
             let mut now = Instant::now();
 
-            app.handle_runtime_event(UiRuntimeEvent::CursorSample(GlobalCursorSample {
-                x: 100.0,
-                y: 900.0,
-                screen_width: 1920.0,
-                screen_height: 1080.0,
-                coord_space: CursorCoordinateSpace::Physical,
-                window_rect: Some(rect),
-            }));
+            app.handle_runtime_event(RuntimeEvent::Extension(GewibuExtEvent::CursorSample(
+                GlobalCursorSample {
+                    x: 100.0,
+                    y: 900.0,
+                    screen_width: 1920.0,
+                    screen_height: 1080.0,
+                    coord_space: CursorCoordinateSpace::Physical,
+                    window_rect: Some(rect),
+                },
+            )));
             for _ in 0..30 {
                 now += Duration::from_millis(16);
                 app.tick(now);
             }
             assert!(app.avatar_pose().eye_x < -0.2);
 
-            app.handle_runtime_event(UiRuntimeEvent::CursorSample(GlobalCursorSample {
-                x: eye_x,
-                y: eye_y,
-                screen_width: 1920.0,
-                screen_height: 1080.0,
-                coord_space: CursorCoordinateSpace::Physical,
-                window_rect: Some(rect),
-            }));
+            app.handle_runtime_event(RuntimeEvent::Extension(GewibuExtEvent::CursorSample(
+                GlobalCursorSample {
+                    x: eye_x,
+                    y: eye_y,
+                    screen_width: 1920.0,
+                    screen_height: 1080.0,
+                    coord_space: CursorCoordinateSpace::Physical,
+                    window_rect: Some(rect),
+                },
+            )));
             for _ in 0..120 {
                 now += Duration::from_millis(16);
                 app.tick(now);
@@ -1224,7 +1066,7 @@ mod tests {
             app.render_input().is_none(),
             "3D VRM without idle.vrma must refuse to mount backend"
         );
-        let notice = app.notice.expect("expected missing idle.vrma error notice");
+        let notice = app.core.notice().expect("expected missing idle.vrma error notice");
         assert_eq!(notice.kind, NoticeKind::Error);
         assert!(notice.message.contains("idle.vrma"));
     }
@@ -1246,7 +1088,7 @@ mod tests {
             app.render_input().is_some(),
             "expected 3D VRM backend when idle.vrma is present"
         );
-        assert!(app.notice.is_none(), "expected no error notice");
+        assert!(app.core.notice().is_none(), "expected no error notice");
     }
 
     fn build_minimal_pmx_bytes_for_startup(texture_rel_path: &str) -> Vec<u8> {
@@ -1553,7 +1395,7 @@ mod tests {
         write_pmx_folder_fixture(&tmp.path, true);
 
         let mut app = AvatarAppState::new(test_runtime_cfg(&tmp.path, None));
-        assert!(app.notice.is_none(), "expected no error notice");
+        assert!(app.core.notice().is_none(), "expected no error notice");
         let initial_input = app
             .render_input()
             .expect("expected PMX backend to mount when idle.vrma is present");
@@ -1562,11 +1404,11 @@ mod tests {
 
         activate_test_app(&mut app);
 
-        app.handle_runtime_event(UiRuntimeEvent::PlaybackChanged {
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::PlaybackChanged {
             run_id: 1,
             playing: true,
-        });
-        app.handle_runtime_event(UiRuntimeEvent::OutputLipSync {
+        }));
+        app.handle_runtime_event(RuntimeEvent::Extension(GewibuExtEvent::OutputLipSync {
             run_id: 1,
             sample: LipSyncSample {
                 openness: 0.9,
@@ -1575,8 +1417,8 @@ mod tests {
                     ..Default::default()
                 },
             },
-        });
-        app.handle_runtime_event(UiRuntimeEvent::AvatarCommand {
+        }));
+        app.handle_runtime_event(RuntimeEvent::Extension(GewibuExtEvent::AvatarCommand {
             run_id: 1,
             command: crate::avatar::AvatarStateCommand {
                 emotion: crate::avatar::AvatarEmotion::Happy,
@@ -1585,15 +1427,17 @@ mod tests {
                 duration_sec: 4.0,
                 animation_clip: None,
             },
-        });
-        app.handle_runtime_event(UiRuntimeEvent::CursorSample(GlobalCursorSample {
-            x: 100.0,
-            y: 100.0,
-            screen_width: 1920.0,
-            screen_height: 1080.0,
-            coord_space: CursorCoordinateSpace::Physical,
-            window_rect: None,
         }));
+        app.handle_runtime_event(RuntimeEvent::Extension(GewibuExtEvent::CursorSample(
+            GlobalCursorSample {
+                x: 100.0,
+                y: 100.0,
+                screen_width: 1920.0,
+                screen_height: 1080.0,
+                coord_space: CursorCoordinateSpace::Physical,
+                window_rect: None,
+            },
+        )));
 
         let mut now = Instant::now();
         for _ in 0..10 {
@@ -1634,7 +1478,7 @@ mod tests {
             app.render_input().is_none(),
             "PMX without idle.vrma must refuse to mount backend"
         );
-        let notice = app.notice.expect("expected missing idle.vrma error notice");
+        let notice = app.core.notice().expect("expected missing idle.vrma error notice");
         assert_eq!(notice.kind, NoticeKind::Error);
         assert!(notice.message.contains("idle.vrma"));
     }
@@ -1680,7 +1524,7 @@ mod tests {
         }
 
         let mut app = AvatarAppState::new(test_runtime_cfg(&tmp.path, None));
-        assert!(app.notice.is_none(), "expected no error notice");
+        assert!(app.core.notice().is_none(), "expected no error notice");
         let initial_input = app
             .render_input()
             .expect("expected PMX ZIP backend to mount when idle.vrma is present");
@@ -1764,7 +1608,7 @@ mod tests {
         activate_test_app(&mut app);
         assert_eq!(app.target_frame_interval(), Duration::from_millis(16));
 
-        app.handle_runtime_event(UiRuntimeEvent::Stopped { run_id: 1 });
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::Stopped { run_id: 1 }));
         assert_eq!(app.target_frame_interval(), Duration::from_millis(33));
     }
 
@@ -1813,21 +1657,21 @@ mod tests {
     fn submit_text_draft_validates_phase_and_sends_trimmed_text() {
         let tmp = TempDirGuard::new("submit_text_draft");
         let mut app = AvatarAppState::new(test_runtime_cfg(&tmp.path, None));
-        app.notice = None;
+        app.core.set_notice(None);
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         app.set_controller_sender(cmd_tx);
 
         // Blank draft is a no-op
         *app.text_draft_mut() = "   \n\t  ".to_string();
         app.submit_text_draft();
-        assert!(app.notice.is_none());
+        assert!(app.core.notice().is_none());
         assert!(cmd_rx.try_recv().is_err());
 
         // Idle preserves draft and displays Info notice
         *app.text_draft_mut() = "  Xin chào Gemini  ".to_string();
         app.submit_text_draft();
         assert_eq!(app.text_draft(), "  Xin chào Gemini  ");
-        assert_eq!(app.notice.as_ref().map(|n| n.kind), Some(NoticeKind::Info));
+        assert_eq!(app.core.notice().map(|n| n.kind), Some(NoticeKind::Info));
         assert!(cmd_rx.try_recv().is_err());
 
         // Connecting preserves draft and displays Info notice
@@ -1835,14 +1679,14 @@ mod tests {
         let _ = cmd_rx.try_recv(); // Start
         app.submit_text_draft();
         assert_eq!(app.text_draft(), "  Xin chào Gemini  ");
-        assert_eq!(app.notice.as_ref().map(|n| n.kind), Some(NoticeKind::Info));
+        assert_eq!(app.core.notice().map(|n| n.kind), Some(NoticeKind::Info));
         assert!(cmd_rx.try_recv().is_err());
 
         // Active sends trimmed text, clears draft, clears Info notice, requests focus
-        app.handle_runtime_event(UiRuntimeEvent::SessionReady { run_id: 1 });
+        app.handle_runtime_event(RuntimeEvent::Core(CoreUiEvent::SessionReady { run_id: 1 }));
         app.submit_text_draft();
         assert!(app.text_draft().is_empty());
-        assert!(app.notice.is_none());
+        assert!(app.core.notice().is_none());
         assert!(app.take_focus_text_input_request());
         match cmd_rx.try_recv().expect("expected SendText command") {
             ControllerCommand::SendText { run_id, text } => {

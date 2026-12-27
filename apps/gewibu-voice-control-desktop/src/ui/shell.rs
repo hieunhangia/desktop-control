@@ -6,7 +6,7 @@ use desktop_ui::shell::{DesktopShellHost, OverlayCorner, ShellConfig, WakeCallba
 
 use crate::platform::AvatarAnchor;
 use crate::ui::app_state::AvatarAppState;
-use crate::ui::controller::{RuntimeBridge, RuntimeConfig};
+use crate::ui::controller::{RuntimeBridge, RuntimeConfig, start_runtime_bridge};
 use crate::ui::hud::{HudAction, HudOutput, draw_hud};
 use crate::ui::renderer::{AvatarBackgroundPass, create_avatar_pipeline};
 use crate::ui::theme;
@@ -170,7 +170,7 @@ pub fn run_adaptive_desktop(runtime_cfg: RuntimeConfig) -> anyhow::Result<()> {
     };
 
     desktop_ui::shell::run_adaptive_desktop(config, move |wake: WakeCallback| {
-        let bridge = RuntimeBridge::start(runtime_cfg.clone(), Some(wake))?;
+        let bridge = start_runtime_bridge(runtime_cfg.clone(), Some(wake))?;
         let mut state = AvatarAppState::new(runtime_cfg);
         if let Some(tx) = bridge.command_sender() {
             state.set_controller_sender(tx);

@@ -1,16 +1,22 @@
-use egui::{
-    Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, Rect, RichText,
-    Sense, Shape, Stroke, Vec2,
-};
+use egui::{Align2, Color32, Id, Order, Pos2, Rect, RichText, Sense, Vec2};
 
 pub use desktop_ui::hud::{
-    CLICK_THROUGH_ENV, HudAction, HudOutput, click_through_from_env, compute_input_region_rects,
-    configure_hud_fonts, parse_click_through_with, point_in_interactive_rects,
+    CLICK_THROUGH_ENV, ComposerPanelConfig, HudAction, HudOutput, click_through_from_env,
+    compact_status_label, compute_input_region_rects, configure_hud_fonts, draw_composer_area,
+    draw_notice_banner_area, measure_text_width, paint_chat_toggle_button, paint_close_icon,
+    paint_divider, paint_mic_icon, paint_move_corner_icon, paint_play_icon, paint_stop_icon,
+    parse_click_through_with, pill_button, pill_frame, point_in_interactive_rects,
+    status_dot_color, status_pill_label,
 };
 
-use crate::ui::controller::{NoticeBanner, NoticeKind};
+use crate::ui::controller::NoticeBanner;
 use crate::ui::theme;
 use live_session::ui_state::{ConnectionPhase, UiStatusKind, UiStatusTone};
+
+const PILL_BG_ALPHA: u8 = 212;
+const PILL_STROKE_ALPHA: u8 = 48;
+const COMPOSER_BG_ALPHA: u8 = 228;
+const COMPOSER_HINT_FULL: &str = "Nhập lệnh cho trợ lý...";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HudAnchor {
@@ -61,497 +67,6 @@ pub struct HudViewState<'a> {
     pub ime_preedit_active: bool,
 }
 
-pub fn status_pill_label(kind: UiStatusKind, tool_status_label: Option<&str>) -> &str {
-    if kind == UiStatusKind::ToolRunning
-        && let Some(label) = tool_status_label.map(str::trim).filter(|s| !s.is_empty())
-    {
-        return label;
-    }
-    compact_status_label(kind)
-}
-
-pub fn compact_status_label(kind: UiStatusKind) -> &'static str {
-    match kind {
-        UiStatusKind::Idle => "Sẵn sàng",
-        UiStatusKind::Connecting => "Kết nối...",
-        UiStatusKind::Stopping => "Đang dừng",
-        UiStatusKind::Reconnecting => "Kết nối lại",
-        UiStatusKind::Listening => "Đang nghe",
-        UiStatusKind::Muted => "Tắt mic",
-        UiStatusKind::Speaking => "Đang nói",
-        UiStatusKind::ToolRunning => "Đang xử lý",
-        UiStatusKind::Thinking => "Suy nghĩ...",
-    }
-}
-
-pub fn status_dot_color(tone: UiStatusTone) -> Color32 {
-    match tone {
-        UiStatusTone::Idle => Color32::from_rgb(0x9C, 0x94, 0x88),
-        UiStatusTone::Connecting => Color32::from_rgb(0xD9, 0x77, 0x06),
-        UiStatusTone::Listening => Color32::from_rgb(0x05, 0x96, 0x69),
-        UiStatusTone::Speaking => Color32::from_rgb(0x25, 0x63, 0xEB),
-        UiStatusTone::Busy => Color32::from_rgb(0xB4, 0x53, 0x09),
-        UiStatusTone::Muted => Color32::from_rgb(0x78, 0x71, 0x6C),
-        UiStatusTone::Stopping => Color32::from_rgb(0x6B, 0x72, 0x80),
-    }
-}
-
-fn paint_play_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let r = rect.shrink(rect.width().min(rect.height()) * 0.16);
-    let points = vec![
-        Pos2::new(r.left() + r.width() * 0.15, r.top()),
-        Pos2::new(r.right(), r.center().y),
-        Pos2::new(r.left() + r.width() * 0.15, r.bottom()),
-    ];
-    painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
-}
-
-fn paint_stop_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let r = rect.shrink(rect.width().min(rect.height()) * 0.18);
-    painter.rect_filled(r, CornerRadius::same(2), color);
-}
-
-fn paint_mic_icon(painter: &egui::Painter, rect: Rect, color: Color32, muted: bool) {
-    let side = rect.width().min(rect.height());
-    let center = rect.center();
-    let stroke_w = (side * 0.13).clamp(1.2, 2.0);
-    let stroke = Stroke::new(stroke_w, color);
-
-    let cap_w = side * 0.34;
-    let cap_h = side * 0.48;
-    let cap_rect = Rect::from_center_size(
-        Pos2::new(center.x, center.y - side * 0.12),
-        Vec2::new(cap_w, cap_h),
-    );
-    painter.rect_filled(cap_rect, CornerRadius::same(255), color);
-
-    let arc_r = side * 0.28;
-    let arc_center = Pos2::new(center.x, center.y - side * 0.04);
-    let mut arc_pts = Vec::with_capacity(9);
-    for i in 0..=8 {
-        let angle = std::f32::consts::PI * (i as f32 / 8.0);
-        arc_pts.push(Pos2::new(
-            arc_center.x + arc_r * angle.cos(),
-            arc_center.y + arc_r * angle.sin(),
-        ));
-    }
-    painter.add(Shape::line(arc_pts, stroke));
-
-    let stem_top = Pos2::new(center.x, arc_center.y + arc_r);
-    let stem_bottom = Pos2::new(center.x, rect.bottom() - side * 0.08);
-    painter.line_segment([stem_top, stem_bottom], stroke);
-    painter.line_segment(
-        [
-            Pos2::new(center.x - side * 0.18, stem_bottom.y),
-            Pos2::new(center.x + side * 0.18, stem_bottom.y),
-        ],
-        stroke,
-    );
-
-    if muted {
-        let pad = side * 0.12;
-        painter.line_segment(
-            [
-                Pos2::new(rect.left() + pad, rect.bottom() - pad),
-                Pos2::new(rect.right() - pad, rect.top() + pad),
-            ],
-            Stroke::new((stroke_w * 1.15).max(1.5), color),
-        );
-    }
-}
-
-fn paint_close_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let r = rect.shrink(rect.width().min(rect.height()) * 0.22);
-    let stroke = Stroke::new((rect.width().min(rect.height()) * 0.14).clamp(1.3, 2.0), color);
-    painter.line_segment([r.left_top(), r.right_bottom()], stroke);
-    painter.line_segment([r.right_top(), r.left_bottom()], stroke);
-}
-
-fn paint_move_corner_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let side = rect.width().min(rect.height());
-    let r = rect.shrink(side * 0.14);
-    let stroke = Stroke::new((side * 0.12).clamp(1.2, 1.8), color);
-
-    painter.rect_stroke(r, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
-
-    let start = Pos2::new(r.left() + r.width() * 0.28, r.bottom() - r.height() * 0.28);
-    let end = Pos2::new(r.right() - r.width() * 0.22, r.top() + r.height() * 0.22);
-    painter.line_segment([start, end], stroke);
-    painter.line_segment([end, Pos2::new(end.x - r.width() * 0.28, end.y)], stroke);
-    painter.line_segment([end, Pos2::new(end.x, end.y + r.height() * 0.28)], stroke);
-}
-
-fn paint_chat_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let side = rect.width().min(rect.height());
-    let stroke_w = (side * 0.12).clamp(1.1, 1.8);
-    let stroke = Stroke::new(stroke_w, color);
-
-    let bubble = Rect::from_min_max(
-        Pos2::new(rect.left() + side * 0.08, rect.top() + side * 0.12),
-        Pos2::new(rect.right() - side * 0.08, rect.bottom() - side * 0.28),
-    );
-    painter.rect_stroke(bubble, CornerRadius::same(3), stroke, egui::StrokeKind::Inside);
-
-    let tail_start = Pos2::new(bubble.left() + bubble.width() * 0.22, bubble.bottom());
-    let tail_tip = Pos2::new(bubble.left() + bubble.width() * 0.14, rect.bottom() - side * 0.06);
-    let tail_end = Pos2::new(bubble.left() + bubble.width() * 0.44, bubble.bottom());
-    painter.line_segment([tail_start, tail_tip], stroke);
-    painter.line_segment([tail_tip, tail_end], stroke);
-
-    let y1 = bubble.top() + bubble.height() * 0.36;
-    let y2 = bubble.top() + bubble.height() * 0.66;
-    painter.line_segment(
-        [
-            Pos2::new(bubble.left() + bubble.width() * 0.22, y1),
-            Pos2::new(bubble.right() - bubble.width() * 0.22, y1),
-        ],
-        stroke,
-    );
-    painter.line_segment(
-        [
-            Pos2::new(bubble.left() + bubble.width() * 0.22, y2),
-            Pos2::new(bubble.right() - bubble.width() * 0.38, y2),
-        ],
-        stroke,
-    );
-}
-
-fn paint_send_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let r = rect.shrink(rect.width().min(rect.height()) * 0.14);
-    let tip = Pos2::new(r.right(), r.top() + r.height() * 0.08);
-    let tail_top = Pos2::new(r.left(), r.top() + r.height() * 0.44);
-    let tail_bottom = Pos2::new(r.left() + r.width() * 0.54, r.bottom());
-    let notch = Pos2::new(r.left() + r.width() * 0.46, r.top() + r.height() * 0.54);
-    let stroke_w = (rect.width().min(rect.height()) * 0.12).clamp(1.2, 1.8);
-    let stroke = Stroke::new(stroke_w, color);
-
-    painter.add(Shape::line(vec![tail_top, tip, tail_bottom, notch, tail_top], stroke));
-    painter.line_segment([notch, tip], stroke);
-}
-
-fn paint_divider(ui: &mut egui::Ui, height: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, height), Sense::hover());
-    ui.painter().line_segment(
-        [
-            Pos2::new(rect.center().x, rect.top()),
-            Pos2::new(rect.center().x, rect.bottom()),
-        ],
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 45)),
-    );
-}
-
-fn pill_frame(pad_h: i8, pad_v: i8) -> Frame {
-    Frame::NONE
-        .fill(Color32::from_rgba_unmultiplied(28, 26, 33, 212))
-        .stroke(Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(255, 255, 255, 48),
-        ))
-        .corner_radius(CornerRadius::same(255))
-        .inner_margin(Margin::symmetric(pad_h, pad_v))
-}
-
-fn pill_button(
-    ui: &mut egui::Ui,
-    desired_size: Vec2,
-    enabled: bool,
-    draw_content: impl FnOnce(&egui::Painter, Rect, Color32),
-    base_color: Color32,
-) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(
-        desired_size,
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-
-    let bg = if !enabled {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 10)
-    } else if resp.is_pointer_button_down_on() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 66)
-    } else if resp.hovered() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 41)
-    } else {
-        Color32::TRANSPARENT
-    };
-
-    if bg != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, CornerRadius::same(255), bg);
-    }
-
-    let ink = if enabled {
-        base_color
-    } else {
-        Color32::from_rgba_unmultiplied(base_color.r(), base_color.g(), base_color.b(), 115)
-    };
-    draw_content(ui.painter(), rect, ink);
-
-    enabled && resp.clicked()
-}
-
-fn measure_text_width(ui: &egui::Ui, text: &str, font_size: f32) -> f32 {
-    let font_id = egui::FontId::proportional(font_size);
-    ui.fonts_mut(|f| {
-        f.layout_no_wrap(text.to_owned(), font_id, Color32::WHITE)
-            .size()
-            .x
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_notice_panel(
-    ctx: &egui::Context,
-    anchor: HudAnchor,
-    margin: f32,
-    offset_y: f32,
-    max_w: f32,
-    compact: bool,
-    notice: &NoticeBanner,
-    actions: &mut Vec<HudAction>,
-) -> Rect {
-    let (bg, border, ink) = match notice.kind {
-        NoticeKind::Warning => (
-            Color32::from_rgb(0xFE, 0xF6, 0xE4),
-            Color32::from_rgb(0xF2, 0xD0, 0x8B),
-            Color32::from_rgb(0x78, 0x35, 0x0F),
-        ),
-        NoticeKind::Error => (
-            Color32::from_rgb(0xFE, 0xF2, 0xF2),
-            Color32::from_rgb(0xFE, 0xCA, 0xCA),
-            Color32::from_rgb(0x99, 0x1B, 0x1B),
-        ),
-        NoticeKind::Info => (
-            Color32::from_rgb(0xEF, 0xF6, 0xFF),
-            Color32::from_rgb(0xBF, 0xDB, 0xFE),
-            Color32::from_rgb(0x1E, 0x3A, 0x8A),
-        ),
-    };
-
-    let notice_resp = egui::Area::new(Id::new("hud_notice"))
-        .anchor(
-            anchor.egui_align_for_bar(),
-            Vec2::new(anchor.x_offset(margin), offset_y),
-        )
-        .order(Order::Foreground)
-        .show(ctx, |ui| {
-            ui.set_max_width(max_w);
-            Frame::NONE
-                .fill(bg)
-                .stroke(Stroke::new(1.0_f32, border))
-                .corner_radius(CornerRadius::same(9))
-                .inner_margin(if compact {
-                    Margin::symmetric(5, 3)
-                } else {
-                    Margin::symmetric(8, 5)
-                })
-                .show(ui, |ui| {
-                    ui.set_max_width((max_w - if compact { 10.0 } else { 16.0 }).max(40.0));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let (close_rect, close_resp) =
-                            ui.allocate_exact_size(Vec2::new(19.0, 15.0), Sense::click());
-                        if close_resp.hovered() || close_resp.is_pointer_button_down_on() {
-                            ui.painter().rect_filled(
-                                close_rect,
-                                CornerRadius::same(6),
-                                Color32::from_rgba_unmultiplied(0, 0, 0, 15),
-                            );
-                        }
-                        paint_close_icon(
-                            ui.painter(),
-                            Rect::from_center_size(close_rect.center(), Vec2::splat(11.0)),
-                            Color32::from_rgb(0x57, 0x53, 0x4E),
-                        );
-                        if close_resp.clicked() {
-                            actions.push(HudAction::DismissNotice);
-                        }
-
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&notice.message)
-                                        .size(if compact { 9.5 } else { 11.0 })
-                                        .color(ink),
-                                )
-                                .wrap(),
-                            );
-                        });
-                    });
-                });
-        });
-
-    notice_resp.response.rect
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_composer_panel(
-    ctx: &egui::Context,
-    anchor: HudAnchor,
-    margin: f32,
-    offset_y: f32,
-    composer_w: f32,
-    compact: bool,
-    state: &HudViewState<'_>,
-    text_draft: &mut String,
-    actions: &mut Vec<HudAction>,
-) -> Rect {
-    let pad_h: i8 = if compact { 5 } else { 8 };
-    let pad_v: i8 = if compact { 4 } else { 6 };
-    let inner_w = (composer_w - (pad_h as f32) * 2.0).max(80.0);
-
-    let composer_resp = egui::Area::new(Id::new("hud_text_composer"))
-        .anchor(
-            anchor.egui_align_for_bar(),
-            Vec2::new(anchor.x_offset(margin), offset_y),
-        )
-        .order(Order::Foreground)
-        .show(ctx, |ui| {
-            ui.set_max_width(composer_w);
-            Frame::NONE
-                .fill(Color32::from_rgba_unmultiplied(24, 22, 30, 228))
-                .stroke(Stroke::new(
-                    1.0_f32,
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 62),
-                ))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(Margin::symmetric(pad_h, pad_v))
-                .show(ui, |ui| {
-                    // Force dark visuals so Windows Light Mode never renders dark text on dark glass.
-                    let mut visuals = egui::Visuals::dark();
-                    visuals.override_text_color = Some(Color32::WHITE);
-                    visuals.selection.bg_fill = Color32::from_rgb(0x25, 0x63, 0xEB);
-                    visuals.text_cursor.stroke = Stroke::new(1.5_f32, Color32::WHITE);
-                    ui.style_mut().visuals = visuals;
-                    ui.set_width(inner_w);
-
-                    let scroll_out = egui::ScrollArea::vertical()
-                        .id_salt("hud_text_scroll")
-                        .max_height(if compact { 46.0 } else { 78.0 })
-                        .show(ui, |ui| {
-                            let edit = egui::TextEdit::multiline(text_draft)
-                                .id(Id::new("hud_text_input"))
-                                .char_limit(4000)
-                                .desired_rows(if compact { 2 } else { 3 })
-                                .desired_width(f32::INFINITY)
-                                .frame(false)
-                                .font(egui::FontId::proportional(if compact {
-                                    10.5
-                                } else {
-                                    12.5
-                                }))
-                                .text_color(Color32::WHITE)
-                                .hint_text(
-                                    RichText::new(if compact {
-                                        "Nhập lệnh..."
-                                    } else {
-                                        "Nhập lệnh cho trợ lý..."
-                                    })
-                                    .color(Color32::from_rgba_unmultiplied(255, 255, 255, 115)),
-                                )
-                                .return_key(Some(egui::KeyboardShortcut::new(
-                                    egui::Modifiers::SHIFT,
-                                    egui::Key::Enter,
-                                )));
-                            ui.add(edit)
-                        });
-
-                    let text_resp = scroll_out.inner;
-                    if state.focus_text_input {
-                        text_resp.request_focus();
-                    }
-
-                    let has_ime_event_this_frame = ctx.input(|i| {
-                        i.events
-                            .iter()
-                            .any(|ev| matches!(ev, egui::Event::Ime(_)))
-                    });
-                    if !state.ime_preedit_active && !has_ime_event_this_frame {
-                        if text_resp.has_focus() {
-                            let enter_pressed = ctx.input(|i| {
-                                i.events.iter().any(|ev| {
-                                    matches!(
-                                        ev,
-                                        egui::Event::Key {
-                                            key: egui::Key::Enter,
-                                            pressed: true,
-                                            modifiers,
-                                            ..
-                                        } if !modifiers.shift
-                                            && !modifiers.ctrl
-                                            && !modifiers.alt
-                                            && !modifiers.command
-                                    )
-                                })
-                            });
-                            if enter_pressed {
-                                actions.push(HudAction::SendText);
-                            }
-                        }
-                        let escape_pressed = ctx.input(|i| {
-                            i.events.iter().any(|ev| {
-                                matches!(
-                                    ev,
-                                    egui::Event::Key {
-                                        key: egui::Key::Escape,
-                                        pressed: true,
-                                        ..
-                                    }
-                                )
-                            })
-                        });
-                        if escape_pressed {
-                            actions.push(HudAction::CloseTextInput);
-                        }
-                    }
-
-                    ui.add_space(if compact { 2.0 } else { 4.0 });
-                    let can_send = !text_draft.trim().is_empty()
-                        && state.connection != ConnectionPhase::Stopping;
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let send_size = if compact {
-                            Vec2::new(24.0, 20.0)
-                        } else {
-                            Vec2::new(26.0, 22.0)
-                        };
-                        let send_color = if can_send {
-                            Color32::from_rgb(0x60, 0xA5, 0xFA)
-                        } else {
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 115)
-                        };
-                        if pill_button(
-                            ui,
-                            send_size,
-                            can_send,
-                            |painter, rect, ink| {
-                                let icon_rect = Rect::from_center_size(
-                                    rect.center(),
-                                    Vec2::splat(if compact { 12.0 } else { 13.0 }),
-                                );
-                                paint_send_icon(painter, icon_rect, ink);
-                            },
-                            send_color,
-                        ) {
-                            actions.push(HudAction::SendText);
-                        }
-
-                        if !compact {
-                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new("Enter gửi · Shift+Enter xuống dòng")
-                                        .size(9.5)
-                                        .color(Color32::from_rgba_unmultiplied(255, 255, 255, 130)),
-                                );
-                            });
-                        }
-                    });
-                });
-        });
-
-    composer_resp.response.rect
-}
-
 pub fn draw_hud(
     ctx: &egui::Context,
     state: &HudViewState<'_>,
@@ -582,9 +97,9 @@ pub fn draw_hud(
         .show(ctx, |ui| {
             ui.set_max_width(bar_max_w);
             let frame = if compact {
-                pill_frame(6, 4)
+                pill_frame(6, 4, PILL_BG_ALPHA, PILL_STROKE_ALPHA)
             } else {
-                pill_frame(8, 5)
+                pill_frame(8, 5, PILL_BG_ALPHA, PILL_STROKE_ALPHA)
             };
             frame.show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -625,7 +140,10 @@ pub fn draw_hud(
                     if state.status_kind == UiStatusKind::ToolRunning
                         && pill_button(
                             ui,
-                            Vec2::new(if compact { 18.0 } else { 20.0 }, if compact { 18.0 } else { 20.0 }),
+                            Vec2::new(
+                                if compact { 18.0 } else { 20.0 },
+                                if compact { 18.0 } else { 20.0 },
+                            ),
                             true,
                             |painter, rect, ink| {
                                 let icon_rect =
@@ -756,38 +274,12 @@ pub fn draw_hud(
                     } else {
                         Vec2::new(26.0, 24.0)
                     };
-                    let chat_icon_color = if state.text_input_open {
-                        Color32::from_rgb(0x93, 0xC5, 0xFD)
-                    } else {
-                        Color32::WHITE
-                    };
-                    let (chat_rect, chat_resp) =
-                        ui.allocate_exact_size(chat_btn_size, Sense::click());
-                    let chat_bg = if state.text_input_open {
-                        if chat_resp.is_pointer_button_down_on() {
-                            Color32::from_rgba_unmultiplied(147, 197, 253, 88)
-                        } else if chat_resp.hovered() {
-                            Color32::from_rgba_unmultiplied(147, 197, 253, 72)
-                        } else {
-                            Color32::from_rgba_unmultiplied(147, 197, 253, 56)
-                        }
-                    } else if chat_resp.is_pointer_button_down_on() {
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 66)
-                    } else if chat_resp.hovered() {
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 41)
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    if chat_bg != Color32::TRANSPARENT {
-                        ui.painter()
-                            .rect_filled(chat_rect, CornerRadius::same(255), chat_bg);
-                    }
-                    let chat_icon_rect = Rect::from_center_size(
-                        chat_rect.center(),
-                        Vec2::splat(if compact { 11.0 } else { 13.0 }),
-                    );
-                    paint_chat_icon(ui.painter(), chat_icon_rect, chat_icon_color);
-                    if chat_resp.clicked() {
+                    if paint_chat_toggle_button(
+                        ui,
+                        chat_btn_size,
+                        if compact { 11.0 } else { 13.0 },
+                        state.text_input_open,
+                    ) {
                         actions.push(HudAction::ToggleTextInput);
                     }
 
@@ -895,18 +387,20 @@ pub fn draw_hud(
     interactive_rects.push(toolbar_rect);
 
     let panel_max_w = (screen_rect.width() - margin * 2.0).clamp(116.0, 496.0);
+    let align = state.anchor.egui_align_for_bar();
+    let x_offset = state.anchor.x_offset(margin);
 
     // 2. Stack optional notice & text composer relative to toolbar without overlap.
     if !state.anchor.is_bottom() {
         let mut cursor_y = margin + toolbar_rect.height() + panel_gap;
         if let Some(notice) = state.notice {
-            let notice_rect = draw_notice_panel(
+            let notice_rect = draw_notice_banner_area(
                 ctx,
-                state.anchor,
-                margin,
-                cursor_y,
+                align,
+                Vec2::new(x_offset, cursor_y),
                 panel_max_w,
                 compact,
+                9.5,
                 notice,
                 &mut actions,
             );
@@ -914,14 +408,19 @@ pub fn draw_hud(
             cursor_y += notice_rect.height() + panel_gap;
         }
         if state.text_input_open {
-            let composer_rect = draw_composer_panel(
+            let composer_rect = draw_composer_area(
                 ctx,
-                state.anchor,
-                margin,
-                cursor_y,
-                panel_max_w,
-                compact,
-                state,
+                &ComposerPanelConfig {
+                    align,
+                    offset: Vec2::new(x_offset, cursor_y),
+                    width: panel_max_w,
+                    compact,
+                    bg_alpha: COMPOSER_BG_ALPHA,
+                    hint_full: COMPOSER_HINT_FULL,
+                    connection: state.connection,
+                    focus_text_input: state.focus_text_input,
+                    ime_preedit_active: state.ime_preedit_active,
+                },
                 text_draft,
                 &mut actions,
             );
@@ -930,14 +429,19 @@ pub fn draw_hud(
     } else {
         let mut cursor_offset = -(margin + toolbar_rect.height() + panel_gap);
         if state.text_input_open {
-            let composer_rect = draw_composer_panel(
+            let composer_rect = draw_composer_area(
                 ctx,
-                state.anchor,
-                margin,
-                cursor_offset,
-                panel_max_w,
-                compact,
-                state,
+                &ComposerPanelConfig {
+                    align,
+                    offset: Vec2::new(x_offset, cursor_offset),
+                    width: panel_max_w,
+                    compact,
+                    bg_alpha: COMPOSER_BG_ALPHA,
+                    hint_full: COMPOSER_HINT_FULL,
+                    connection: state.connection,
+                    focus_text_input: state.focus_text_input,
+                    ime_preedit_active: state.ime_preedit_active,
+                },
                 text_draft,
                 &mut actions,
             );
@@ -945,13 +449,13 @@ pub fn draw_hud(
             cursor_offset -= composer_rect.height() + panel_gap;
         }
         if let Some(notice) = state.notice {
-            let notice_rect = draw_notice_panel(
+            let notice_rect = draw_notice_banner_area(
                 ctx,
-                state.anchor,
-                margin,
-                cursor_offset,
+                align,
+                Vec2::new(x_offset, cursor_offset),
                 panel_max_w,
                 compact,
+                9.5,
                 notice,
                 &mut actions,
             );
@@ -969,6 +473,7 @@ pub fn draw_hud(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::controller::NoticeKind;
 
     fn run_settled(
         ctx: &egui::Context,
@@ -994,43 +499,29 @@ mod tests {
     }
 
     #[test]
-    fn compact_status_label_covers_all_variants_concisely() {
-        let variants = [
-            UiStatusKind::Idle,
-            UiStatusKind::Connecting,
-            UiStatusKind::Stopping,
-            UiStatusKind::Reconnecting,
-            UiStatusKind::Listening,
-            UiStatusKind::Muted,
-            UiStatusKind::Speaking,
-            UiStatusKind::ToolRunning,
-            UiStatusKind::Thinking,
-        ];
-
-        for kind in variants {
-            let label = compact_status_label(kind);
-            assert!(!label.is_empty(), "label for {kind:?} must not be empty");
-            assert!(
-                label.chars().count() <= 12,
-                "label '{label}' for {kind:?} exceeds 12 chars"
-            );
-        }
-    }
-
-    #[test]
     fn draw_hud_renders_unified_horizontal_toolbar_across_modes_and_bounds() {
         let ctx = egui::Context::default();
         configure_hud_fonts(&ctx);
 
         for (scale, show_corner, status_kind, tool_label) in [
-            (theme::WindowScalePreset::Normal, false, UiStatusKind::Idle, None),
+            (
+                theme::WindowScalePreset::Normal,
+                false,
+                UiStatusKind::Idle,
+                None,
+            ),
             (
                 theme::WindowScalePreset::Normal,
                 true,
                 UiStatusKind::ToolRunning,
                 Some("Đang tra cứu thông tin rất dài trên internet..."),
             ),
-            (theme::WindowScalePreset::Compact, false, UiStatusKind::Listening, None),
+            (
+                theme::WindowScalePreset::Compact,
+                false,
+                UiStatusKind::Listening,
+                None,
+            ),
             (
                 theme::WindowScalePreset::Compact,
                 true,
@@ -1257,28 +748,5 @@ mod tests {
             }],
         );
         assert_eq!(actions, vec![HudAction::CloseTextInput]);
-    }
-
-    #[test]
-    fn status_pill_label_uses_tool_detail_only_for_tool_running() {
-        assert_eq!(
-            status_pill_label(
-                UiStatusKind::ToolRunning,
-                Some("  Đang tra cứu thông tin...  ")
-            ),
-            "Đang tra cứu thông tin..."
-        );
-        assert_eq!(
-            status_pill_label(UiStatusKind::ToolRunning, None),
-            "Đang xử lý"
-        );
-        assert_eq!(
-            status_pill_label(UiStatusKind::ToolRunning, Some("   ")),
-            "Đang xử lý"
-        );
-        assert_eq!(
-            status_pill_label(UiStatusKind::Listening, Some("Đang tra cứu thông tin...")),
-            "Đang nghe"
-        );
     }
 }
