@@ -7,7 +7,7 @@ Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằ
 - **Thoại 2 chiều & chia sẻ màn hình:** Giao tiếp giọng nói độ trễ thấp với Gemini 4 Live (barge-in, chào mở đầu theo khung giờ) cùng chia sẻ màn hình ~1 FPS trên native Wayland, Windows và Android.
 - **Âm thanh thuần Rust:** Khử tiếng vọng WebRTC AEC3 / NS / AGC2 (`sonora`) + `cpal` + `EchoGuard`.
 - **Kiến trúc 3 tầng & cô lập biến thể:** `crates/` → `platforms/` → `apps/`, tách rõ persona qua `crates/variant-gewibu-voice-control` / `crates/variant-gehihi-voice-control` và tính năng tùy chọn bằng Cargo features (`avatar`, `voice-fx`, `playback-reference`, `cursor-tracking`).
-- **Ứng dụng Android (API 30+ / Android 11+):** Floating pill overlay, điều khiển thiết bị qua `AccessibilityService` (`device_control` UI-tree-first + fallback VLM API tương thích OpenAI qua `vlm-client`), cầu nối **UniFFI 0.32** tách riêng (`android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile}`), căn chỉnh trang nhớ 16KB cho Android 15+.
+- **Ứng dụng Android (API 30+ / Android 11+):** Floating pill overlay, điều khiển thiết bị qua `AccessibilityService` (`device_control` UI-tree-first + fallback LLM grounding độc lập qua `llm_grounding`: `openai-compatible` / `google-ai-studio`), cầu nối **UniFFI 0.32** tách riêng (`android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile}`), căn chỉnh trang nhớ 16KB cho Android 15+.
 
 ## Khởi động nhanh
 

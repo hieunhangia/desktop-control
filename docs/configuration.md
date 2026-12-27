@@ -18,11 +18,11 @@ cp .env.example .env
 | `GEMINI_MEDIA_RESOLUTION` | Không | `medium` | Độ phân giải media gửi lên Gemini Live (`low`, `medium`, `high`, hoặc `auto` để bỏ qua `mediaResolution` trong `setup`). Ánh xạ sang ngân sách token thị giác; ảnh chụp màn hình phía client luôn thu phóng tối đa `768 px`. |
 | `TAVILY_API_KEY` | Không | *(trống)* | API key Tavily; khi cấu hình sẽ tự động kích hoạt tool `web_search`. |
 | `TAVILY_API_URL` | Không | `https://api.tavily.com/search` | Endpoint của Tavily Search API. |
-| `VLM_PROFILE` | Tùy chọn* | *(trống)* | Hồ sơ grounding VLM: `lfm3-vl` hoặc `holo3.1`. Bắt buộc nếu bất kỳ biến `VLM_*` nào được đặt; cần thiết để kích hoạt `click_screen` và `drag_screen`. |
-| `VLM_BASE_URL` | Tùy chọn* | *(trống)* | Endpoint OpenAI-compatible của server VLM (ví dụ `http://127.0.0.1:8080/v1`). Bắt buộc nếu bất kỳ biến `VLM_*` nào được đặt; cần thiết để kích hoạt `click_screen` và `drag_screen`. |
-| `VLM_MODEL` | Không | *(theo profile)* | Ghi đè tên model gửi tới endpoint VLM. |
-| `VLM_API_KEY` | Không | *(trống)* | API key tùy chọn cho endpoint VLM (không fallback về `GEMINI_API_KEY`). |
-| `VLM_TIMEOUT_MS` | Không | `15000` | Timeout gọi VLM theo mili-giây (số nguyên dương > 0). |
+| `VLM_PROFILE` | Tùy chọn* | *(trống)* | *(Chỉ Desktop)* Hồ sơ grounding VLM: `lfm3-vl` hoặc `holo3.1`. Bắt buộc nếu bất kỳ biến `VLM_*` nào được đặt; cần thiết để kích hoạt `click_screen` và `drag_screen` trên Desktop. |
+| `VLM_BASE_URL` | Tùy chọn* | *(trống)* | *(Chỉ Desktop)* Endpoint OpenAI-compatible của server VLM (ví dụ `http://127.0.0.1:8080/v1`). Bắt buộc nếu bất kỳ biến `VLM_*` nào được đặt; cần thiết để kích hoạt `click_screen` và `drag_screen` trên Desktop. |
+| `VLM_MODEL` | Không | *(theo profile)* | *(Chỉ Desktop)* Ghi đè tên model gửi tới endpoint VLM. |
+| `VLM_API_KEY` | Không | *(trống)* | *(Chỉ Desktop)* API key tùy chọn cho endpoint VLM (không fallback về `GEMINI_API_KEY`). |
+| `VLM_TIMEOUT_MS` | Không | `15000` | *(Chỉ Desktop)* Timeout gọi VLM theo mili-giây (số nguyên dương > 0). |
 | `TOOL_WEB_SEARCH_ENABLED` | Không | `true` | Bật/tắt tool `web_search` (vẫn yêu cầu `TAVILY_API_KEY`). |
 | `TOOL_TYPE_TEXT_ENABLED` | Không | `true` | Bật/tắt tool `type_text`. |
 | `TOOL_PRESS_HOTKEY_ENABLED` | Không | `true` | Bật/tắt tool `press_hotkey`. |
@@ -37,6 +37,8 @@ cp .env.example .env
 | `GEHIHI_CLICK_THROUGH` | Không | `true` | Bật/tắt chế độ cho phép chuột bấm xuyên qua vùng trong suốt bên ngoài các nút/thẻ HUD tương tác (`true`/`false`). |
 | `GEHIHI_GPU_MODE` | Không | `auto` | Ưu tiên chọn adapter GPU trên `wgpu`: `auto` (ưu tiên GPU rời hoạt động tốt, fallback iGPU), `discrete` (`high`/`dedicated`), hoặc `integrated` (`low`/`igpu`). |
 | `RUST_LOG` | Không | Release: `info`; Debug: `info` + `debug` cho các crate tương ứng của biến thể (`gewibu_voice_control_desktop` kèm `avatar_core`/`avatar_wgpu`; `gehihi_voice_control_desktop` không có avatar) | Bộ lọc mức log cho `tracing-subscriber` (`DEFAULT_LOG_FILTER` trong `apps/{gewibu-voice-control-desktop|gehihi-voice-control-desktop}/src/main.rs`). |
+
+> **Lưu ý Android:** Các biến `VLM_PROFILE` (`lfm3-vl` / `holo3.1`) và `VLM_*` ở trên chỉ áp dụng cho **Desktop**. Ứng dụng Android cấu hình LLM coordinate grounding trực tiếp trong **Cài đặt** (`off` / `openai-compatible` / `google-ai-studio`, mặc định `Timeout ms` là `20000`) — xem chi tiết tại [docs/android.md](android.md).
 
 ## 2. Biến môi trường chỉ dành cho `gewibu-voice-control-desktop`
 

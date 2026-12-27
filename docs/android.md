@@ -83,7 +83,7 @@ bash scripts/verify-artifact-isolation.sh --release --skip-desktop
 
 ## Kiến trúc cầu nối UniFFI & Gradle multi-flavor
 
-- **`platforms/android-bridge-core`**: Lõi dùng chung không chứa `uniffi` hay nhận diện biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs` dùng `session-runtime::LiveVoiceSession` + `PlatformPromptProfile::android()`, `jni_init.rs` giữ đúng 1 hàm JNI mỏng `nativeInitAndroidContext` cho `ndk_context`/`tracing-android`, cùng `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs` và bin `uniffi-bindgen` sau feature `bindgen-cli`).
+- **`platforms/android-bridge-core`**: Lõi dùng chung không chứa `uniffi` hay nhận diện biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs` dùng `session-runtime::LiveVoiceSession` + `PlatformPromptProfile::android()`, `jni_init.rs` giữ đúng 1 hàm JNI mỏng `nativeInitAndroidContext` cho `ndk_context`/`tracing-android`, cùng `llm_grounding.rs`, `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs` và bin `uniffi-bindgen` sau feature `bindgen-cli`).
 - **`platforms/android-bridge-gewibu-voice-control-mobile`**: Gắn `variant-gewibu-voice-control`, bật `session-runtime/voice-fx`, export UniFFI `libandroid_bridge_gewibu_voice_control_mobile.so` (kèm `AndroidVoiceFxConfig`).
 - **`platforms/android-bridge-gehihi-voice-control-mobile`**: Gắn `variant-gehihi-voice-control`, **không** bật `voice-fx`, export UniFFI `libandroid_bridge_gehihi_voice_control_mobile.so`.
 - **`apps/android/uniffi-bindings-gewibu-voice-control-mobile`** & **`apps/android/uniffi-bindings-gehihi-voice-control-mobile`**: Hai Gradle library module độc lập chứa Kotlin binding sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
@@ -102,9 +102,18 @@ adb install -r apps/android/app/build/outputs/apk/gehihiVoiceControlMobile/debug
 
 ## Cấu hình & 5 quyền cần cấp
 
-Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Tavily Search, **VLM API** tương thích OpenAI (`crates/vlm-client`: `Profile` `off` / `lfm3-vl` / `holo3.1`, `Base URL`, tùy chọn `Model`, `API Key`, `Timeout ms`) và các nhóm công cụ. Riêng flavor **`gewibuVoiceControlMobile`** có thêm mục **Hiệu ứng giọng nói (Voice FX)**.
+Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Tavily Search, **LLM Grounding** cho định vị tọa độ màn hình (`platforms/android-bridge-core/src/llm_grounding.rs`, `AndroidGroundingConfig`) và các nhóm công cụ. Riêng flavor **`gewibuVoiceControlMobile`** có thêm mục **Hiệu ứng giọng nói (Voice FX)**.
 
-Android dùng cùng luồng HTTP VLM API như Desktop: điều khiển giao diện luôn ưu tiên UI tree của `AccessibilityService` và chỉ gọi VLM API làm fallback trực quan khi được cấu hình — không tải model cục bộ hay suy luận trên thiết bị.
+Tùy chọn nhà cung cấp **LLM Grounding** (dropdown):
+- **`off`**: Tắt fallback trực quan, chỉ dùng UI tree của `AccessibilityService`.
+- **`openai-compatible`**:
+  - Bắt buộc: **`Base URL`**, **`Model`**.
+  - Tùy chọn: **`API Key`**, **`Timeout ms`** (mặc định `20000`).
+- **`google-ai-studio`**:
+  - Bắt buộc: **`Model`** (ví dụ `gemini-2.5-flash`) và **`Google AI Studio API Key`** riêng biệt (tách khỏi API key của Gemini Live).
+  - Tùy chọn: **`Base URL`** (mặc định `https://generativelanguage.googleapis.com`), **`Timeout ms`** (mặc định `20000`).
+
+Cả hai provider đều dùng chung **universal JSON coordinate prompt chuẩn hóa `0..=1000`**. Điều khiển giao diện vẫn theo nguyên tắc **UI-tree-first** (`inspect_ui` / `click_node` là chính) và chỉ gọi LLM Grounding làm fallback trực quan qua `click_screen` / `drag_screen` khi cần — không tải model cục bộ hay suy luận trên thiết bị.
 
 Cấp đủ 5 quyền:
 1. **Microphone (`RECORD_AUDIO`)**

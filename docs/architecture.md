@@ -12,7 +12,7 @@ Dự án dùng một nhánh **`main`** duy nhất dưới dạng **Virtual Works
 - `crates/avatar-wgpu`: *(Chỉ `gewibu-voice-control-desktop`)* Pipeline render 3D `wgpu` tái sử dụng (MToon shader, Toon LUT, Sphere/Matcap maps, viền outline, blit) kèm helper `select_transparent_alpha_mode` / `select_surface_format`.
 - `crates/gemini-live`: WebSocket client kết nối Gemini Live & giao thức `BidiGenerateContent` (dùng `clientContent` với `turnComplete: true` cho tin nhắn văn bản; không bật `proactivity`).
 - `crates/tavily-client`: Async HTTP client gọi Tavily Search API.
-- `crates/vlm-client`: OpenAI-compatible HTTP client cho VLM grounding (`lfm3-vl` / `holo3.1`).
+- `crates/vlm-client`: *(Chỉ Desktop)* OpenAI-compatible HTTP client cho VLM grounding (`lfm3-vl` / `holo3.1`).
 - `crates/voice-audio`: Thu/phát âm thanh native `cpal`, DSP WebRTC `sonora` (AEC3/NS/AGC2) và `EchoGuard`.
   - Feature tùy chọn **`voice-fx`**: Bộ biến đổi giọng nói 24 kHz WSOLA `VoiceFx` (chỉ bật ở `gewibu-voice-control-desktop` và `android-bridge-gewibu-voice-control-mobile`).
   - Feature tùy chọn **`playback-reference`**: Kênh xuất mẫu âm thanh playback cho lip-sync (chỉ bật ở `gewibu-voice-control-desktop`).
@@ -25,7 +25,7 @@ Dự án dùng một nhánh **`main`** duy nhất dưới dạng **Virtual Works
 - `platforms/desktop-common`: Helper thuần CPU dùng chung giữa Wayland và Windows (`control`, `cursor`, `keys`, `screen`, `screen_frame`, `system_math`, `typing`). Feature tùy chọn **`cursor-tracking`** (chỉ bật ở `gewibu-voice-control-desktop`).
 - `platforms/wayland`: Toàn bộ backend Linux Wayland (Portal, PipeWire, EIS, wlr-virtual-input, ext-capture, `token_store`, `sysfs`/`wpctl`/`ddcutil`/`pactl`). Feature tùy chọn **`cursor-tracking`** (Hyprland cursor + `MetaCursor`; chỉ bật ở `gewibu-voice-control-desktop`).
 - `platforms/windows`: Toàn bộ backend Windows (`Win32` SendInput, Clipboard, `xcap`, Core Audio WASAPI, WMI/DDC brightness, Per-Monitor DPI v2). Feature tùy chọn **`cursor-tracking`** (`GetCursorPos`; chỉ bật ở `gewibu-voice-control-desktop`).
-- `platforms/android-bridge-core`: Lõi cầu nối Android **không phụ thuộc `uniffi`** và trung lập về biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs`, `jni_init.rs` với đúng 1 hàm JNI mỏng `nativeInitAndroidContext`, cùng `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs`). Có bin `uniffi-bindgen` sau feature tùy chọn **`bindgen-cli`**.
+- `platforms/android-bridge-core`: Lõi cầu nối Android **không phụ thuộc `uniffi`** và trung lập về biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs`, `jni_init.rs` với đúng 1 hàm JNI mỏng `nativeInitAndroidContext`, cùng module grounding độc lập `llm_grounding.rs` hỗ trợ `openai-compatible` / `google-ai-studio`, `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs`). Có bin `uniffi-bindgen` sau feature tùy chọn **`bindgen-cli`**.
 - `platforms/android-bridge-gewibu-voice-control-mobile`: Wrapper **UniFFI 0.32** gắn `variant-gewibu-voice-control` + `session-runtime/voice-fx`, biên dịch thành `libandroid_bridge_gewibu_voice_control_mobile.so`.
 - `platforms/android-bridge-gehihi-voice-control-mobile`: Wrapper **UniFFI 0.32** gắn `variant-gehihi-voice-control` (không `voice-fx`), biên dịch thành `libandroid_bridge_gehihi_voice_control_mobile.so`.
 
