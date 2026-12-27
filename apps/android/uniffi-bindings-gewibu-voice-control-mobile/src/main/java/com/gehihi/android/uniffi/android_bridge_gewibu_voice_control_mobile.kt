@@ -2109,6 +2109,59 @@ public object FfiConverterTypeAndroidConnectivityInfo: FfiConverterRustBuffer<An
 
 
 
+data class AndroidGroundingConfig (
+    var `provider`: kotlin.String
+    , 
+    var `baseUrl`: kotlin.String?
+    , 
+    var `model`: kotlin.String
+    , 
+    var `apiKey`: kotlin.String?
+    , 
+    var `timeoutMs`: kotlin.ULong?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAndroidGroundingConfig: FfiConverterRustBuffer<AndroidGroundingConfig> {
+    override fun read(buf: ByteBuffer): AndroidGroundingConfig {
+        return AndroidGroundingConfig(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AndroidGroundingConfig) = (
+            FfiConverterString.allocationSize(value.`provider`) +
+            FfiConverterOptionalString.allocationSize(value.`baseUrl`) +
+            FfiConverterString.allocationSize(value.`model`) +
+            FfiConverterOptionalString.allocationSize(value.`apiKey`) +
+            FfiConverterOptionalULong.allocationSize(value.`timeoutMs`)
+    )
+
+    override fun write(value: AndroidGroundingConfig, buf: ByteBuffer) {
+            FfiConverterString.write(value.`provider`, buf)
+            FfiConverterOptionalString.write(value.`baseUrl`, buf)
+            FfiConverterString.write(value.`model`, buf)
+            FfiConverterOptionalString.write(value.`apiKey`, buf)
+            FfiConverterOptionalULong.write(value.`timeoutMs`, buf)
+    }
+}
+
+
+
 data class AndroidInstalledAppInfo (
     var `packageName`: kotlin.String
     , 
@@ -2214,7 +2267,7 @@ data class AndroidSessionConfig (
     , 
     var `tavilyApiUrl`: kotlin.String?
     , 
-    var `vlm`: AndroidVlmConfig?
+    var `grounding`: AndroidGroundingConfig?
     
 ){
     
@@ -2245,7 +2298,7 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
-            FfiConverterOptionalTypeAndroidVlmConfig.read(buf),
+            FfiConverterOptionalTypeAndroidGroundingConfig.read(buf),
         )
     }
 
@@ -2264,7 +2317,7 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.allocationSize(value.`enableAudio`) +
             FfiConverterOptionalString.allocationSize(value.`tavilyApiKey`) +
             FfiConverterOptionalString.allocationSize(value.`tavilyApiUrl`) +
-            FfiConverterOptionalTypeAndroidVlmConfig.allocationSize(value.`vlm`)
+            FfiConverterOptionalTypeAndroidGroundingConfig.allocationSize(value.`grounding`)
     )
 
     override fun write(value: AndroidSessionConfig, buf: ByteBuffer) {
@@ -2282,7 +2335,7 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.write(value.`enableAudio`, buf)
             FfiConverterOptionalString.write(value.`tavilyApiKey`, buf)
             FfiConverterOptionalString.write(value.`tavilyApiUrl`, buf)
-            FfiConverterOptionalTypeAndroidVlmConfig.write(value.`vlm`, buf)
+            FfiConverterOptionalTypeAndroidGroundingConfig.write(value.`grounding`, buf)
     }
 }
 
@@ -2744,59 +2797,6 @@ public object FfiConverterTypeAndroidUiTreeSnapshot: FfiConverterRustBuffer<Andr
             FfiConverterUInt.write(value.`totalNodes`, buf)
             FfiConverterBoolean.write(value.`truncated`, buf)
             FfiConverterSequenceTypeAndroidUiNodeInfo.write(value.`nodes`, buf)
-    }
-}
-
-
-
-data class AndroidVlmConfig (
-    var `profile`: kotlin.String
-    , 
-    var `baseUrl`: kotlin.String
-    , 
-    var `model`: kotlin.String?
-    , 
-    var `apiKey`: kotlin.String?
-    , 
-    var `timeoutMs`: kotlin.ULong?
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeAndroidVlmConfig: FfiConverterRustBuffer<AndroidVlmConfig> {
-    override fun read(buf: ByteBuffer): AndroidVlmConfig {
-        return AndroidVlmConfig(
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterOptionalULong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: AndroidVlmConfig) = (
-            FfiConverterString.allocationSize(value.`profile`) +
-            FfiConverterString.allocationSize(value.`baseUrl`) +
-            FfiConverterOptionalString.allocationSize(value.`model`) +
-            FfiConverterOptionalString.allocationSize(value.`apiKey`) +
-            FfiConverterOptionalULong.allocationSize(value.`timeoutMs`)
-    )
-
-    override fun write(value: AndroidVlmConfig, buf: ByteBuffer) {
-            FfiConverterString.write(value.`profile`, buf)
-            FfiConverterString.write(value.`baseUrl`, buf)
-            FfiConverterOptionalString.write(value.`model`, buf)
-            FfiConverterOptionalString.write(value.`apiKey`, buf)
-            FfiConverterOptionalULong.write(value.`timeoutMs`, buf)
     }
 }
 
@@ -3918,28 +3918,28 @@ public object FfiConverterOptionalTypeAndroidConnectivityInfo: FfiConverterRustB
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeAndroidVlmConfig: FfiConverterRustBuffer<AndroidVlmConfig?> {
-    override fun read(buf: ByteBuffer): AndroidVlmConfig? {
+public object FfiConverterOptionalTypeAndroidGroundingConfig: FfiConverterRustBuffer<AndroidGroundingConfig?> {
+    override fun read(buf: ByteBuffer): AndroidGroundingConfig? {
         if (buf.get().toInt() == 0) {
             return null
         }
-        return FfiConverterTypeAndroidVlmConfig.read(buf)
+        return FfiConverterTypeAndroidGroundingConfig.read(buf)
     }
 
-    override fun allocationSize(value: AndroidVlmConfig?): ULong {
+    override fun allocationSize(value: AndroidGroundingConfig?): ULong {
         if (value == null) {
             return 1UL
         } else {
-            return 1UL + FfiConverterTypeAndroidVlmConfig.allocationSize(value)
+            return 1UL + FfiConverterTypeAndroidGroundingConfig.allocationSize(value)
         }
     }
 
-    override fun write(value: AndroidVlmConfig?, buf: ByteBuffer) {
+    override fun write(value: AndroidGroundingConfig?, buf: ByteBuffer) {
         if (value == null) {
             buf.put(0)
         } else {
             buf.put(1)
-            FfiConverterTypeAndroidVlmConfig.write(value, buf)
+            FfiConverterTypeAndroidGroundingConfig.write(value, buf)
         }
     }
 }

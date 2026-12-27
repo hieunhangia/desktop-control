@@ -39,8 +39,9 @@ class AgentConfigStore(context: Context) {
             AgentConfig.DEFAULT_VOICE_FX_PRESET
         }
 
-        val rawVlmProfile = prefs.getString(KEY_VLM_PROFILE, "")?.trim()?.lowercase().orEmpty()
-        val vlmProfile = if (rawVlmProfile == AgentConfig.VLM_PROFILE_OFF) "" else rawVlmProfile
+        val rawGroundingProvider = prefs.getString(KEY_GROUNDING_PROVIDER, "")?.trim()?.lowercase().orEmpty()
+        val groundingProvider =
+            if (rawGroundingProvider == AgentConfig.GROUNDING_PROVIDER_OFF) "" else rawGroundingProvider
 
         return AgentConfig(
             geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, "") ?: "",
@@ -75,11 +76,11 @@ class AgentConfigStore(context: Context) {
                 systemControl = prefs.getBoolean(KEY_TOOL_SYSTEM_CONTROL, true),
                 deviceControl = prefs.getBoolean(KEY_TOOL_DEVICE_CONTROL, true)
             ),
-            vlmProfile = vlmProfile,
-            vlmBaseUrl = prefs.getString(KEY_VLM_BASE_URL, "") ?: "",
-            vlmModel = prefs.getString(KEY_VLM_MODEL, "") ?: "",
-            vlmApiKey = prefs.getString(KEY_VLM_API_KEY, "") ?: "",
-            vlmTimeoutMs = prefs.getString(KEY_VLM_TIMEOUT_MS, "") ?: "",
+            groundingProvider = groundingProvider,
+            groundingBaseUrl = prefs.getString(KEY_GROUNDING_BASE_URL, "") ?: "",
+            groundingModel = prefs.getString(KEY_GROUNDING_MODEL, "") ?: "",
+            groundingApiKey = prefs.getString(KEY_GROUNDING_API_KEY, "") ?: "",
+            groundingTimeoutMs = prefs.getString(KEY_GROUNDING_TIMEOUT_MS, "") ?: "",
             showTapIndicator = prefs.getBoolean(KEY_SHOW_TAP_INDICATOR, true)
         )
     }
@@ -106,15 +107,15 @@ class AgentConfigStore(context: Context) {
             putBoolean(KEY_TOOL_DRAG_SCREEN, config.enabledTools.dragScreen)
             putBoolean(KEY_TOOL_SYSTEM_CONTROL, config.enabledTools.systemControl)
             putBoolean(KEY_TOOL_DEVICE_CONTROL, config.enabledTools.deviceControl)
-            val normalizedVlmProfile = config.vlmProfile.trim().lowercase()
+            val normalizedGroundingProvider = config.groundingProvider.trim().lowercase()
             putString(
-                KEY_VLM_PROFILE,
-                if (normalizedVlmProfile == AgentConfig.VLM_PROFILE_OFF) "" else normalizedVlmProfile
+                KEY_GROUNDING_PROVIDER,
+                if (normalizedGroundingProvider == AgentConfig.GROUNDING_PROVIDER_OFF) "" else normalizedGroundingProvider
             )
-            putString(KEY_VLM_BASE_URL, config.vlmBaseUrl.trim())
-            putString(KEY_VLM_MODEL, config.vlmModel.trim())
-            putString(KEY_VLM_API_KEY, config.vlmApiKey.trim())
-            putString(KEY_VLM_TIMEOUT_MS, config.vlmTimeoutMs.trim())
+            putString(KEY_GROUNDING_BASE_URL, config.groundingBaseUrl.trim())
+            putString(KEY_GROUNDING_MODEL, config.groundingModel.trim())
+            putString(KEY_GROUNDING_API_KEY, config.groundingApiKey.trim())
+            putString(KEY_GROUNDING_TIMEOUT_MS, config.groundingTimeoutMs.trim())
             putBoolean(KEY_SHOW_TAP_INDICATOR, config.showTapIndicator)
         }
     }
@@ -156,11 +157,11 @@ class AgentConfigStore(context: Context) {
         private const val KEY_TOOL_DRAG_SCREEN = "tool_drag_screen_enabled"
         private const val KEY_TOOL_SYSTEM_CONTROL = "tool_system_control_enabled"
         private const val KEY_TOOL_DEVICE_CONTROL = "tool_device_control_enabled"
-        private const val KEY_VLM_PROFILE = "vlm_profile"
-        private const val KEY_VLM_BASE_URL = "vlm_base_url"
-        private const val KEY_VLM_MODEL = "vlm_model"
-        private const val KEY_VLM_API_KEY = "vlm_api_key"
-        private const val KEY_VLM_TIMEOUT_MS = "vlm_timeout_ms"
+        private const val KEY_GROUNDING_PROVIDER = "grounding_provider"
+        private const val KEY_GROUNDING_BASE_URL = "grounding_base_url"
+        private const val KEY_GROUNDING_MODEL = "grounding_model"
+        private const val KEY_GROUNDING_API_KEY = "grounding_api_key"
+        private const val KEY_GROUNDING_TIMEOUT_MS = "grounding_timeout_ms"
         private const val KEY_SHOW_TAP_INDICATOR = "show_tap_indicator"
     }
 }

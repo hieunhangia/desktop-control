@@ -1,7 +1,7 @@
 package com.gehihi.android.config
 
+import com.gehihi.android.uniffi.AndroidGroundingConfig
 import com.gehihi.android.uniffi.AndroidSessionConfig
-import com.gehihi.android.uniffi.AndroidVlmConfig
 import java.net.URI
 
 data class AgentConfig(
@@ -13,51 +13,87 @@ data class AgentConfig(
     val tavilyApiUrl: String = DEFAULT_TAVILY_API_URL,
     val maxToolCallsPerTurn: Int = DEFAULT_MAX_TOOL_CALLS_PER_TURN,
     val enabledTools: EnabledToolsConfig = EnabledToolsConfig(),
-    val vlmProfile: String = "",
-    val vlmBaseUrl: String = "",
-    val vlmModel: String = "",
-    val vlmApiKey: String = "",
-    val vlmTimeoutMs: String = "",
+    val groundingProvider: String = "",
+    val groundingBaseUrl: String = "",
+    val groundingModel: String = "",
+    val groundingApiKey: String = "",
+    val groundingTimeoutMs: String = "",
     val showTapIndicator: Boolean = true
 ) {
     fun secondarySummaryValue(): String = mediaResolution
 
-    fun hasAnyVlmConfig(): Boolean {
-        val normalizedProfile = normalizedVlmProfile()
-        return normalizedProfile.isNotEmpty() ||
-            vlmBaseUrl.isNotBlank() ||
-            vlmModel.isNotBlank() ||
-            vlmApiKey.isNotBlank() ||
-            vlmTimeoutMs.isNotBlank()
+    fun hasAnyGroundingConfig(): Boolean {
+        val normalizedProvider = normalizedGroundingProvider()
+        return normalizedProvider.isNotEmpty() ||
+            groundingBaseUrl.isNotBlank() ||
+            groundingModel.isNotBlank() ||
+            groundingApiKey.isNotBlank() ||
+            groundingTimeoutMs.isNotBlank()
     }
 
-    fun isVlmConfigured(): Boolean {
-        if (!hasAnyVlmConfig()) return false
-        val normalizedProfile = normalizedVlmProfile()
-        if (normalizedProfile !in VLM_PROFILES) return false
-        if (!isValidHttpUrl(vlmBaseUrl.trim())) return false
-        val trimmedTimeout = vlmTimeoutMs.trim()
-        if (trimmedTimeout.isNotEmpty()) {
-            val ms = trimmedTimeout.toLongOrNull()
-            if (ms == null || ms <= 0L) return false
-        }
-        return true
+    fun isGroundingConfigured(): Boolean {
+        if (!hasAnyGroundingConfig()) return false
+        val errors = mutableListOf<String>()
+        validateGrounding(errors)
+        return errors.isEmpty()
     }
 
-    fun toVlmBridgeConfig(): AndroidVlmConfig? {
-        if (!hasAnyVlmConfig()) return null
-        return AndroidVlmConfig(
-            profile = normalizedVlmProfile(),
-            baseUrl = vlmBaseUrl.trim(),
-            model = vlmModel.trim().takeIf { it.isNotEmpty() },
-            apiKey = vlmApiKey.trim().takeIf { it.isNotEmpty() },
-            timeoutMs = vlmTimeoutMs.trim().toLongOrNull()?.takeIf { it > 0L }?.toULong()
+    fun toGroundingBridgeConfig(): AndroidGroundingConfig? {
+        if (!hasAnyGroundingConfig()) return null
+        return AndroidGroundingConfig(
+            provider = normalizedGroundingProvider(),
+            baseUrl = groundingBaseUrl.trim().takeIf { it.isNotEmpty() },
+            model = groundingModel.trim(),
+            apiKey = groundingApiKey.trim().takeIf { it.isNotEmpty() },
+            timeoutMs = groundingTimeoutMs.trim().toLongOrNull()?.takeIf { it > 0L }?.toULong()
         )
     }
 
-    private fun normalizedVlmProfile(): String {
-        val normalized = vlmProfile.trim().lowercase()
-        return if (normalized == VLM_PROFILE_OFF) "" else normalized
+    private fun normalizedGroundingProvider(): String {
+        val normalized = groundingProvider.trim().lowercase()
+        return if (normalized == GROUNDING_PROVIDER_OFF) "" else normalized
+    }
+
+    private fun validateGrounding(errors: MutableList<String>) {
+        val provider = normalizedGroundingProvider()
+        if (provider !in GROUNDING_PROVIDERS) {
+            errors.add("Nhà cung cấp LLM API tọa độ không hợp lệ (chọn: ${GROUNDING_PROVIDERS.joinToString(", ")}).")
+        }
+        val model = groundingModel.trim()
+        if (model.isEmpty()) {
+            errors.add("Model LLM API tọa độ không được để trống.")
+        }
+        val trimmedBaseUrl = groundingBaseUrl.trim()
+        when (provider) {
+            GROUNDING_PROVIDER_OPENAI -> {
+                if (!isValidHttpUrl(trimmedBaseUrl)) {
+                    errors.add("OpenAI-compatible Base URL phải bắt đầu bằng http:// hoặc https:// và hợp lệ.")
+                }
+            }
+            GROUNDING_PROVIDER_GOOGLE -> {
+                if (model.isNotEmpty()) {
+                    val normalizedModel = model.removePrefix("models/")
+                    if (normalizedModel.isEmpty() ||
+                        normalizedModel.any { it.isWhitespace() || it == '?' || it == '#' || it == '/' }
+                    ) {
+                        errors.add("Model Google AI Studio không hợp lệ (không được chứa khoảng trắng, ?, #, /).")
+                    }
+                }
+                if (groundingApiKey.trim().isEmpty()) {
+                    errors.add("Google AI Studio API Key không được để trống.")
+                }
+                if (trimmedBaseUrl.isNotEmpty() && !isValidHttpUrl(trimmedBaseUrl)) {
+                    errors.add("Google AI Studio Base URL phải bắt đầu bằng http:// hoặc https:// và hợp lệ.")
+                }
+            }
+        }
+        val trimmedTimeout = groundingTimeoutMs.trim()
+        if (trimmedTimeout.isNotEmpty()) {
+            val ms = trimmedTimeout.toLongOrNull()
+            if (ms == null || ms <= 0L) {
+                errors.add("Timeout LLM API tọa độ (ms) phải là số nguyên dương.")
+            }
+        }
     }
 
     fun validate(): List<String> {
@@ -85,21 +121,8 @@ data class AgentConfig(
                 "Giới hạn tool mỗi lượt phải nằm trong khoảng $MIN_MAX_TOOL_CALLS_PER_TURN..$MAX_MAX_TOOL_CALLS_PER_TURN."
             )
         }
-        if (hasAnyVlmConfig()) {
-            val normalizedProfile = normalizedVlmProfile()
-            if (normalizedProfile.isEmpty() || normalizedProfile !in VLM_PROFILES) {
-                errors.add("Profile VLM API không hợp lệ (chọn: ${VLM_PROFILES.joinToString(", ")}).")
-            }
-            if (!isValidHttpUrl(vlmBaseUrl.trim())) {
-                errors.add("VLM API Base URL phải bắt đầu bằng http:// hoặc https:// và hợp lệ.")
-            }
-            val trimmedTimeout = vlmTimeoutMs.trim()
-            if (trimmedTimeout.isNotEmpty()) {
-                val ms = trimmedTimeout.toLongOrNull()
-                if (ms == null || ms <= 0L) {
-                    errors.add("VLM API Timeout (ms) phải là số nguyên dương.")
-                }
-            }
+        if (hasAnyGroundingConfig()) {
+            validateGrounding(errors)
         }
         return errors
     }
@@ -118,7 +141,7 @@ data class AgentConfig(
         enableAudio = true,
         tavilyApiKey = tavilyApiKey.trim().takeIf { it.isNotEmpty() },
         tavilyApiUrl = tavilyApiUrl.trim().ifEmpty { DEFAULT_TAVILY_API_URL },
-        vlm = toVlmBridgeConfig()
+        grounding = toGroundingBridgeConfig()
     )
 
     private fun isValidHttpUrl(raw: String): Boolean {
@@ -142,11 +165,11 @@ data class AgentConfig(
             "tavilyApiUrl=$tavilyApiUrl, " +
             "maxToolCallsPerTurn=$maxToolCallsPerTurn, " +
             "enabledTools=$enabledTools, " +
-            "vlmProfile=$vlmProfile, " +
-            "vlmBaseUrl=$vlmBaseUrl, " +
-            "vlmModel=$vlmModel, " +
-            "vlmApiKey=${redactSecret(vlmApiKey)}, " +
-            "vlmTimeoutMs=$vlmTimeoutMs, " +
+            "groundingProvider=$groundingProvider, " +
+            "groundingBaseUrl=$groundingBaseUrl, " +
+            "groundingModel=$groundingModel, " +
+            "groundingApiKey=${redactSecret(groundingApiKey)}, " +
+            "groundingTimeoutMs=$groundingTimeoutMs, " +
             "showTapIndicator=$showTapIndicator" +
             ")"
 
@@ -165,9 +188,11 @@ data class AgentConfig(
         val THINKING_LEVELS = listOf("minimal", "low", "medium", "high")
         val MEDIA_RESOLUTIONS = listOf("low", "medium", "high", "auto")
 
-        const val VLM_PROFILE_OFF = "off"
-        val VLM_PROFILES = listOf("lfm3-vl", "holo3.1")
-        val VLM_PROFILE_OPTIONS = listOf(VLM_PROFILE_OFF) + VLM_PROFILES
+        const val GROUNDING_PROVIDER_OFF = "off"
+        const val GROUNDING_PROVIDER_OPENAI = "openai-compatible"
+        const val GROUNDING_PROVIDER_GOOGLE = "google-ai-studio"
+        val GROUNDING_PROVIDERS = listOf(GROUNDING_PROVIDER_OPENAI, GROUNDING_PROVIDER_GOOGLE)
+        val GROUNDING_PROVIDER_OPTIONS = listOf(GROUNDING_PROVIDER_OFF) + GROUNDING_PROVIDERS
 
         fun defaults(): AgentConfig = AgentConfig()
     }

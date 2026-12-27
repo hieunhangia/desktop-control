@@ -199,21 +199,21 @@ class MainActivity : AppCompatActivity() {
             currentConfig.thinkingLevel
         )
 
-        val vlmStatus = if (currentConfig.isVlmConfigured()) {
-            val profile = currentConfig.vlmProfile.trim().lowercase()
-            val customModel = currentConfig.vlmModel.trim()
-            if (customModel.isNotEmpty()) {
-                getString(R.string.status_summary_vlm_api_model, profile, customModel)
+        val groundingStatus = if (currentConfig.isGroundingConfigured()) {
+            val provider = currentConfig.groundingProvider.trim().lowercase()
+            val model = currentConfig.groundingModel.trim()
+            if (model.isNotEmpty()) {
+                getString(R.string.status_summary_grounding_api_model, provider, model)
             } else {
-                getString(R.string.status_summary_vlm_api, profile)
+                getString(R.string.status_summary_grounding_api, provider)
             }
         } else {
-            getString(R.string.status_summary_vlm_off)
+            getString(R.string.status_summary_grounding_off)
         }
         binding.textConfigSummarySecondary.text = getString(
             R.string.config_summary_secondary,
             currentConfig.secondarySummaryValue(),
-            vlmStatus
+            groundingStatus
         )
     }
 

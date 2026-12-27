@@ -241,7 +241,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 4. VLM API (OpenAI-compatible) -->
+            <!-- 4. LLM API tọa độ (Visual Grounding) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -258,7 +258,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="12dp"
-                        android:text="@string/section_settings_vlm"
+                        android:text="@string/section_settings_grounding"
                         android:textAppearance="?attr/textAppearanceTitleMedium"
                         android:textStyle="bold" />
 
@@ -266,17 +266,17 @@
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="@string/hint_vlm_profile">
+                        android:hint="@string/hint_grounding_provider">
 
                         <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                            android:id="@+id/inputVlmProfile"
+                            android:id="@+id/inputGroundingProvider"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="none" />
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <LinearLayout
-                        android:id="@+id/containerVlmApiFields"
+                        android:id="@+id/containerGroundingApiFields"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
@@ -284,13 +284,14 @@
                         android:visibility="gone">
 
                         <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/layoutGroundingBaseUrl"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="8dp"
-                            android:hint="@string/hint_vlm_base_url">
+                            android:hint="@string/hint_grounding_base_url_openai">
 
                             <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/inputVlmBaseUrl"
+                                android:id="@+id/inputGroundingBaseUrl"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:inputType="textUri"
@@ -298,13 +299,14 @@
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/layoutGroundingModel"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="8dp"
-                            android:hint="@string/hint_vlm_model">
+                            android:hint="@string/hint_grounding_model_openai">
 
                             <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/inputVlmModel"
+                                android:id="@+id/inputGroundingModel"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:inputType="textNoSuggestions"
@@ -312,14 +314,15 @@
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/layoutGroundingApiKey"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="8dp"
-                            android:hint="@string/hint_vlm_api_key"
+                            android:hint="@string/hint_grounding_api_key_openai"
                             app:endIconMode="password_toggle">
 
                             <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/inputVlmApiKey"
+                                android:id="@+id/inputGroundingApiKey"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:inputType="textPassword"
@@ -327,12 +330,13 @@
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/layoutGroundingTimeoutMs"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="@string/hint_vlm_timeout_ms">
+                            android:hint="@string/hint_grounding_timeout_ms">
 
                             <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/inputVlmTimeoutMs"
+                                android:id="@+id/inputGroundingTimeoutMs"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:inputType="number"

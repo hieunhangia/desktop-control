@@ -33,13 +33,14 @@ class AgentConfigTest {
         assertEquals("", config.tavilyApiKey)
         assertEquals("https://api.tavily.com/search", config.tavilyApiUrl)
         assertEquals(50, config.maxToolCallsPerTurn)
-        assertEquals("", config.vlmProfile)
-        assertEquals("", config.vlmBaseUrl)
-        assertEquals("", config.vlmModel)
-        assertEquals("", config.vlmApiKey)
-        assertEquals("", config.vlmTimeoutMs)
-        assertFalse(config.hasAnyVlmConfig())
-        assertFalse(config.isVlmConfigured())
+        assertEquals("", config.groundingProvider)
+        assertEquals("", config.groundingBaseUrl)
+        assertEquals("", config.groundingModel)
+        assertEquals("", config.groundingApiKey)
+        assertEquals("", config.groundingTimeoutMs)
+        assertFalse(config.hasAnyGroundingConfig())
+        assertFalse(config.isGroundingConfigured())
+        assertNull(config.toBridgeConfig().grounding)
         assertTrue(config.showTapIndicator)
         assertFalse(AgentConfig.THINKING_LEVELS.contains(""))
         assertEquals(listOf("minimal", "low", "medium", "high"), AgentConfig.THINKING_LEVELS)
@@ -97,90 +98,163 @@ class AgentConfigTest {
     }
 
     @Test
-    fun validate_acceptsVlmDisabledAndValidProfiles() {
+    fun validate_acceptsGroundingDisabledAndValidProviders() {
         val disabled = AgentConfig(geminiApiKey = "k")
         assertTrue(disabled.validate().isEmpty())
-        assertNull(disabled.toVlmBridgeConfig())
+        assertNull(disabled.toGroundingBridgeConfig())
 
-        val offProfile = AgentConfig(geminiApiKey = "k", vlmProfile = "off")
-        assertFalse(offProfile.hasAnyVlmConfig())
-        assertFalse(offProfile.isVlmConfigured())
-        assertTrue(offProfile.validate().isEmpty())
-        assertNull(offProfile.toVlmBridgeConfig())
+        val offProvider = AgentConfig(geminiApiKey = "k", groundingProvider = "off")
+        assertFalse(offProvider.hasAnyGroundingConfig())
+        assertFalse(offProvider.isGroundingConfigured())
+        assertTrue(offProvider.validate().isEmpty())
+        assertNull(offProvider.toGroundingBridgeConfig())
 
-        val lfm3 = AgentConfig(
+        val openaiNoKey = AgentConfig(
             geminiApiKey = "k",
-            vlmProfile = "  LFM3-VL  ",
-            vlmBaseUrl = "  http://192.168.1.10:8080/v1  ",
-            vlmModel = "   ",
-            vlmApiKey = "\t",
-            vlmTimeoutMs = " "
+            groundingProvider = "  OpenAI-Compatible  ",
+            groundingBaseUrl = "  http://192.168.1.10:8080/v1  ",
+            groundingModel = "  gpt-4o-mini  ",
+            groundingApiKey = "\t",
+            groundingTimeoutMs = " "
         )
-        assertTrue(lfm3.hasAnyVlmConfig())
-        assertTrue(lfm3.isVlmConfigured())
-        assertTrue(lfm3.validate().isEmpty())
-        val lfm3Bridge = lfm3.toVlmBridgeConfig()!!
-        assertEquals("lfm3-vl", lfm3Bridge.profile)
-        assertEquals("http://192.168.1.10:8080/v1", lfm3Bridge.baseUrl)
-        assertNull(lfm3Bridge.model)
-        assertNull(lfm3Bridge.apiKey)
-        assertNull(lfm3Bridge.timeoutMs)
+        assertTrue(openaiNoKey.hasAnyGroundingConfig())
+        assertTrue(openaiNoKey.isGroundingConfigured())
+        assertTrue(openaiNoKey.validate().isEmpty())
+        val openaiBridge = openaiNoKey.toGroundingBridgeConfig()!!
+        assertEquals("openai-compatible", openaiBridge.provider)
+        assertEquals("http://192.168.1.10:8080/v1", openaiBridge.baseUrl)
+        assertEquals("gpt-4o-mini", openaiBridge.model)
+        assertNull(openaiBridge.apiKey)
+        assertNull(openaiBridge.timeoutMs)
 
-        val holo = AgentConfig(
+        val openaiWithKeyAndTimeout = AgentConfig(
             geminiApiKey = "k",
-            vlmProfile = "holo3.1",
-            vlmBaseUrl = "https://vlm.example.com/v1",
-            vlmModel = "  custom-holo  ",
-            vlmApiKey = "  secret-vlm  ",
-            vlmTimeoutMs = "2500"
+            groundingProvider = "openai-compatible",
+            groundingBaseUrl = "https://api.openai.com/v1",
+            groundingModel = "gpt-4o-mini",
+            groundingApiKey = "  sk-test  ",
+            groundingTimeoutMs = "5000"
         )
-        assertTrue(holo.isVlmConfigured())
-        assertTrue(holo.validate().isEmpty())
-        val holoBridge = holo.toVlmBridgeConfig()!!
-        assertEquals("holo3.1", holoBridge.profile)
-        assertEquals("https://vlm.example.com/v1", holoBridge.baseUrl)
-        assertEquals("custom-holo", holoBridge.model)
-        assertEquals("secret-vlm", holoBridge.apiKey)
-        assertEquals(2500uL, holoBridge.timeoutMs)
+        assertTrue(openaiWithKeyAndTimeout.isGroundingConfigured())
+        assertTrue(openaiWithKeyAndTimeout.validate().isEmpty())
+        val openaiFullBridge = openaiWithKeyAndTimeout.toGroundingBridgeConfig()!!
+        assertEquals("sk-test", openaiFullBridge.apiKey)
+        assertEquals(5000uL, openaiFullBridge.timeoutMs)
+
+        val googleDefaultUrl = AgentConfig(
+            geminiApiKey = "k",
+            groundingProvider = "  Google-AI-Studio  ",
+            groundingBaseUrl = "   ",
+            groundingModel = "  models/gemini-2.5-flash  ",
+            groundingApiKey = "  google-key  ",
+            groundingTimeoutMs = "2500"
+        )
+        assertTrue(googleDefaultUrl.isGroundingConfigured())
+        assertTrue(googleDefaultUrl.validate().isEmpty())
+        val googleBridge = googleDefaultUrl.toGroundingBridgeConfig()!!
+        assertEquals("google-ai-studio", googleBridge.provider)
+        assertNull(googleBridge.baseUrl)
+        assertEquals("models/gemini-2.5-flash", googleBridge.model)
+        assertEquals("google-key", googleBridge.apiKey)
+        assertEquals(2500uL, googleBridge.timeoutMs)
+
+        val googleCustomUrl = AgentConfig(
+            geminiApiKey = "k",
+            groundingProvider = "google-ai-studio",
+            groundingBaseUrl = "https://generativelanguage.example.com",
+            groundingModel = "gemini-2.5-flash",
+            groundingApiKey = "google-key"
+        )
+        assertTrue(googleCustomUrl.isGroundingConfigured())
+        assertTrue(googleCustomUrl.validate().isEmpty())
+        assertEquals("https://generativelanguage.example.com", googleCustomUrl.toGroundingBridgeConfig()?.baseUrl)
     }
 
     @Test
-    fun validate_rejectsPartialOrInvalidVlmConfig() {
-        val missingProfile = AgentConfig(
-            geminiApiKey = "k",
-            vlmBaseUrl = "http://127.0.0.1:8080/v1"
-        )
-        assertFalse(missingProfile.isVlmConfigured())
-        assertTrue(missingProfile.validate().any { it.contains("lfm3-vl") && it.contains("holo3.1") })
+    fun validate_rejectsPartialOrInvalidGroundingConfig() {
+        for (legacyProvider in listOf("lfm3-vl", "holo3.1", "qwen", "off", "")) {
+            val cfg = AgentConfig(
+                geminiApiKey = "k",
+                groundingProvider = legacyProvider,
+                groundingBaseUrl = "http://127.0.0.1:8080/v1",
+                groundingModel = "gpt-4o-mini"
+            )
+            assertTrue(cfg.hasAnyGroundingConfig())
+            assertFalse(cfg.isGroundingConfigured())
+            assertTrue(
+                "Expected provider error for '$legacyProvider'",
+                cfg.validate().any { it.contains("openai-compatible") && it.contains("google-ai-studio") }
+            )
+        }
 
-        val badProfile = AgentConfig(
+        val missingOpenAiUrl = AgentConfig(
             geminiApiKey = "k",
-            vlmProfile = "qwen",
-            vlmBaseUrl = "http://127.0.0.1:8080/v1"
+            groundingProvider = "openai-compatible",
+            groundingModel = "gpt-4o-mini"
         )
-        assertFalse(badProfile.isVlmConfigured())
-        assertTrue(badProfile.validate().any { it.contains("lfm3-vl") && it.contains("holo3.1") })
+        assertFalse(missingOpenAiUrl.isGroundingConfigured())
+        assertTrue(missingOpenAiUrl.validate().any { it.contains("OpenAI-compatible Base URL") })
 
-        val missingUrl = AgentConfig(geminiApiKey = "k", vlmProfile = "lfm3-vl")
-        assertFalse(missingUrl.isVlmConfigured())
-        assertTrue(missingUrl.validate().any { it.contains("http://") })
-
-        val badUrl = AgentConfig(
+        val badOpenAiUrl = AgentConfig(
             geminiApiKey = "k",
-            vlmProfile = "holo3.1",
-            vlmBaseUrl = "not-a-url"
+            groundingProvider = "openai-compatible",
+            groundingBaseUrl = "not-a-url",
+            groundingModel = "gpt-4o-mini"
         )
-        assertFalse(badUrl.isVlmConfigured())
-        assertTrue(badUrl.validate().any { it.contains("http://") })
+        assertFalse(badOpenAiUrl.isGroundingConfigured())
+        assertTrue(badOpenAiUrl.validate().any { it.contains("OpenAI-compatible Base URL") })
+
+        val missingModel = AgentConfig(
+            geminiApiKey = "k",
+            groundingProvider = "openai-compatible",
+            groundingBaseUrl = "http://127.0.0.1:8080/v1",
+            groundingModel = "   "
+        )
+        assertFalse(missingModel.isGroundingConfigured())
+        assertTrue(missingModel.validate().any { it.contains("Model LLM API tọa độ") })
+
+        for (badGoogleModel in listOf("models/", "gemini?x", "gemini#y", "gemini 2.5", "models/a/b")) {
+            val cfg = AgentConfig(
+                geminiApiKey = "k",
+                groundingProvider = "google-ai-studio",
+                groundingModel = badGoogleModel,
+                groundingApiKey = "google-key"
+            )
+            assertFalse(cfg.isGroundingConfigured())
+            assertTrue(
+                "Expected google model error for '$badGoogleModel'",
+                cfg.validate().any { it.contains("Model Google AI Studio") }
+            )
+        }
+
+        val missingGoogleKey = AgentConfig(
+            geminiApiKey = "main-gemini-key-must-not-be-reused",
+            groundingProvider = "google-ai-studio",
+            groundingModel = "gemini-2.5-flash",
+            groundingApiKey = "   "
+        )
+        assertFalse(missingGoogleKey.isGroundingConfigured())
+        assertTrue(missingGoogleKey.validate().any { it.contains("Google AI Studio API Key") })
+
+        val badGoogleUrl = AgentConfig(
+            geminiApiKey = "k",
+            groundingProvider = "google-ai-studio",
+            groundingBaseUrl = "ftp://bad.example.com",
+            groundingModel = "gemini-2.5-flash",
+            groundingApiKey = "google-key"
+        )
+        assertFalse(badGoogleUrl.isGroundingConfigured())
+        assertTrue(badGoogleUrl.validate().any { it.contains("Google AI Studio Base URL") })
 
         for (badTimeout in listOf("0", "-1", "abc")) {
             val cfg = AgentConfig(
                 geminiApiKey = "k",
-                vlmProfile = "holo3.1",
-                vlmBaseUrl = "http://127.0.0.1:8080/v1",
-                vlmTimeoutMs = badTimeout
+                groundingProvider = "openai-compatible",
+                groundingBaseUrl = "http://127.0.0.1:8080/v1",
+                groundingModel = "gpt-4o-mini",
+                groundingTimeoutMs = badTimeout
             )
-            assertFalse(cfg.isVlmConfigured())
+            assertFalse(cfg.isGroundingConfigured())
             assertTrue(cfg.validate().any { it.contains("Timeout") })
         }
     }
@@ -200,7 +274,7 @@ class AgentConfigTest {
         assertEquals("https://api.tavily.com/search", bridge.tavilyApiUrl)
         assertEquals(50u, bridge.maxToolCallsPerTurn)
         assertNull(bridge.tavilyApiKey)
-        assertNull(bridge.vlm)
+        assertNull(bridge.grounding)
         assertEquals("anime_cute", bridge.voiceFx.preset)
         assertNull(bridge.voiceFx.pitchSemitones)
         assertNull(bridge.voiceFx.formantBrightness)
@@ -227,11 +301,11 @@ class AgentConfigTest {
                 webSearch = false,
                 deviceControl = false
             ),
-            vlmProfile = "holo3.1",
-            vlmBaseUrl = "http://127.0.0.1:8080/v1",
-            vlmModel = "custom-model",
-            vlmApiKey = "vlm-key",
-            vlmTimeoutMs = "3000"
+            groundingProvider = "openai-compatible",
+            groundingBaseUrl = "http://127.0.0.1:8080/v1",
+            groundingModel = "gpt-4o-mini",
+            groundingApiKey = "grounding-key",
+            groundingTimeoutMs = "3000"
         )
 
         val bridge = config.toBridgeConfig()
@@ -241,11 +315,11 @@ class AgentConfigTest {
         assertEquals("tvly-123", bridge.tavilyApiKey)
         assertEquals("https://tavily.local/search", bridge.tavilyApiUrl)
         assertEquals(120u, bridge.maxToolCallsPerTurn)
-        assertEquals("holo3.1", bridge.vlm?.profile)
-        assertEquals("http://127.0.0.1:8080/v1", bridge.vlm?.baseUrl)
-        assertEquals("custom-model", bridge.vlm?.model)
-        assertEquals("vlm-key", bridge.vlm?.apiKey)
-        assertEquals(3000uL, bridge.vlm?.timeoutMs)
+        assertEquals("openai-compatible", bridge.grounding?.provider)
+        assertEquals("http://127.0.0.1:8080/v1", bridge.grounding?.baseUrl)
+        assertEquals("gpt-4o-mini", bridge.grounding?.model)
+        assertEquals("grounding-key", bridge.grounding?.apiKey)
+        assertEquals(3000uL, bridge.grounding?.timeoutMs)
         assertEquals("anime_soft", bridge.voiceFx.preset)
         assertEquals(2.4f, bridge.voiceFx.pitchSemitones!!, 1e-5f)
         assertEquals(0.35f, bridge.voiceFx.formantBrightness!!, 1e-5f)
@@ -260,31 +334,33 @@ class AgentConfigTest {
         val withSecrets = AgentConfig(
             geminiApiKey = "gem-secret-123",
             tavilyApiKey = "tvly-secret-456",
-            vlmApiKey = "vlm-secret-789",
+            groundingApiKey = "grounding-secret-789",
             voice = "ja-jp-assistant-7",
-            vlmProfile = "holo3.1",
-            vlmBaseUrl = "https://vlm.example.com/v1"
+            groundingProvider = "google-ai-studio",
+            groundingBaseUrl = "https://generativelanguage.googleapis.com",
+            groundingModel = "gemini-2.5-flash"
         )
         val rendered = withSecrets.toString()
         assertFalse(rendered.contains("gem-secret-123"))
         assertFalse(rendered.contains("tvly-secret-456"))
-        assertFalse(rendered.contains("vlm-secret-789"))
+        assertFalse(rendered.contains("grounding-secret-789"))
         assertTrue(rendered.contains("geminiApiKey=[REDACTED]"))
         assertTrue(rendered.contains("tavilyApiKey=[REDACTED]"))
-        assertTrue(rendered.contains("vlmApiKey=[REDACTED]"))
+        assertTrue(rendered.contains("groundingApiKey=[REDACTED]"))
         assertTrue(rendered.contains("voice=ja-jp-assistant-7"))
-        assertTrue(rendered.contains("vlmProfile=holo3.1"))
-        assertTrue(rendered.contains("vlmBaseUrl=https://vlm.example.com/v1"))
+        assertTrue(rendered.contains("groundingProvider=google-ai-studio"))
+        assertTrue(rendered.contains("groundingBaseUrl=https://generativelanguage.googleapis.com"))
+        assertTrue(rendered.contains("groundingModel=gemini-2.5-flash"))
 
         val blankSecrets = AgentConfig(
             geminiApiKey = "",
             tavilyApiKey = "   ",
-            vlmApiKey = "\t"
+            groundingApiKey = "\t"
         )
         val blankRendered = blankSecrets.toString()
         assertTrue(blankRendered.contains("geminiApiKey=, "))
         assertTrue(blankRendered.contains("tavilyApiKey=, "))
-        assertTrue(blankRendered.contains("vlmApiKey=, "))
+        assertTrue(blankRendered.contains("groundingApiKey=, "))
         assertFalse(blankRendered.contains("[REDACTED]"))
     }
 }

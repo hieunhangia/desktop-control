@@ -48,16 +48,16 @@ class SettingsActivity : AppCompatActivity() {
                 AgentConfig.MEDIA_RESOLUTIONS
             )
         )
-        binding.inputVlmProfile.setAdapter(
+        binding.inputGroundingProvider.setAdapter(
             ArrayAdapter(
                 this,
                 android.R.layout.simple_dropdown_item_1line,
-                AgentConfig.VLM_PROFILE_OPTIONS
+                AgentConfig.GROUNDING_PROVIDER_OPTIONS
             )
         )
-        binding.inputVlmProfile.setOnItemClickListener { _, _, _, _ ->
-            updateVlmApiFieldsVisibility(
-                binding.inputVlmProfile.text?.toString().orEmpty()
+        binding.inputGroundingProvider.setOnItemClickListener { _, _, _, _ ->
+            updateGroundingFieldsState(
+                binding.inputGroundingProvider.text?.toString().orEmpty()
             )
         }
     }
@@ -71,13 +71,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.inputTavilyApiKey.setText(config.tavilyApiKey)
         binding.inputTavilyApiUrl.setText(config.tavilyApiUrl)
 
-        val vlmProfileSelection = config.vlmProfile.ifBlank { AgentConfig.VLM_PROFILE_OFF }
-        binding.inputVlmProfile.setText(vlmProfileSelection, false)
-        binding.inputVlmBaseUrl.setText(config.vlmBaseUrl)
-        binding.inputVlmModel.setText(config.vlmModel)
-        binding.inputVlmApiKey.setText(config.vlmApiKey)
-        binding.inputVlmTimeoutMs.setText(config.vlmTimeoutMs)
-        updateVlmApiFieldsVisibility(vlmProfileSelection)
+        val groundingSelection = config.groundingProvider.ifBlank { AgentConfig.GROUNDING_PROVIDER_OFF }
+        binding.inputGroundingProvider.setText(groundingSelection, false)
+        binding.inputGroundingBaseUrl.setText(config.groundingBaseUrl)
+        binding.inputGroundingModel.setText(config.groundingModel)
+        binding.inputGroundingApiKey.setText(config.groundingApiKey)
+        binding.inputGroundingTimeoutMs.setText(config.groundingTimeoutMs)
+        updateGroundingFieldsState(groundingSelection)
 
         binding.inputMaxToolCallsPerTurn.setText(
             String.format(Locale.US, "%d", config.maxToolCallsPerTurn)
@@ -94,14 +94,25 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchShowTapIndicator.isChecked = config.showTapIndicator
     }
 
-    private fun updateVlmApiFieldsVisibility(profile: String) {
-        val normalized = profile.trim().lowercase()
-        binding.containerVlmApiFields.visibility =
-            if (normalized.isEmpty() || normalized == AgentConfig.VLM_PROFILE_OFF) {
-                View.GONE
-            } else {
-                View.VISIBLE
+    private fun updateGroundingFieldsState(provider: String) {
+        val normalized = provider.trim().lowercase()
+        when (normalized) {
+            "", AgentConfig.GROUNDING_PROVIDER_OFF -> {
+                binding.containerGroundingApiFields.visibility = View.GONE
             }
+            AgentConfig.GROUNDING_PROVIDER_GOOGLE -> {
+                binding.containerGroundingApiFields.visibility = View.VISIBLE
+                binding.layoutGroundingBaseUrl.hint = getString(R.string.hint_grounding_base_url_google)
+                binding.layoutGroundingModel.hint = getString(R.string.hint_grounding_model_google)
+                binding.layoutGroundingApiKey.hint = getString(R.string.hint_grounding_api_key_google)
+            }
+            else -> {
+                binding.containerGroundingApiFields.visibility = View.VISIBLE
+                binding.layoutGroundingBaseUrl.hint = getString(R.string.hint_grounding_base_url_openai)
+                binding.layoutGroundingModel.hint = getString(R.string.hint_grounding_model_openai)
+                binding.layoutGroundingApiKey.hint = getString(R.string.hint_grounding_api_key_openai)
+            }
+        }
     }
 
     private fun bindControls() {
@@ -147,13 +158,18 @@ class SettingsActivity : AppCompatActivity() {
         val tavilyApiUrl = binding.inputTavilyApiUrl.text?.toString().orEmpty().trim()
             .ifEmpty { AgentConfig.DEFAULT_TAVILY_API_URL }
 
-        val rawVlmProfile = binding.inputVlmProfile.text?.toString().orEmpty().trim().lowercase()
-        val vlmEnabled = rawVlmProfile.isNotEmpty() && rawVlmProfile != AgentConfig.VLM_PROFILE_OFF
-        val vlmProfile = if (vlmEnabled) rawVlmProfile else ""
-        val vlmBaseUrl = if (vlmEnabled) binding.inputVlmBaseUrl.text?.toString().orEmpty().trim() else ""
-        val vlmModel = if (vlmEnabled) binding.inputVlmModel.text?.toString().orEmpty().trim() else ""
-        val vlmApiKey = if (vlmEnabled) binding.inputVlmApiKey.text?.toString().orEmpty().trim() else ""
-        val vlmTimeoutMs = if (vlmEnabled) binding.inputVlmTimeoutMs.text?.toString().orEmpty().trim() else ""
+        val rawGroundingProvider = binding.inputGroundingProvider.text?.toString().orEmpty().trim().lowercase()
+        val groundingEnabled =
+            rawGroundingProvider.isNotEmpty() && rawGroundingProvider != AgentConfig.GROUNDING_PROVIDER_OFF
+        val groundingProvider = if (groundingEnabled) rawGroundingProvider else ""
+        val groundingBaseUrl =
+            if (groundingEnabled) binding.inputGroundingBaseUrl.text?.toString().orEmpty().trim() else ""
+        val groundingModel =
+            if (groundingEnabled) binding.inputGroundingModel.text?.toString().orEmpty().trim() else ""
+        val groundingApiKey =
+            if (groundingEnabled) binding.inputGroundingApiKey.text?.toString().orEmpty().trim() else ""
+        val groundingTimeoutMs =
+            if (groundingEnabled) binding.inputGroundingTimeoutMs.text?.toString().orEmpty().trim() else ""
 
         val candidate = AgentConfig(
             geminiApiKey = binding.inputGeminiApiKey.text?.toString().orEmpty(),
@@ -174,11 +190,11 @@ class SettingsActivity : AppCompatActivity() {
                 systemControl = binding.switchToolSystemControl.isChecked,
                 deviceControl = binding.switchToolDeviceControl.isChecked
             ),
-            vlmProfile = vlmProfile,
-            vlmBaseUrl = vlmBaseUrl,
-            vlmModel = vlmModel,
-            vlmApiKey = vlmApiKey,
-            vlmTimeoutMs = vlmTimeoutMs,
+            groundingProvider = groundingProvider,
+            groundingBaseUrl = groundingBaseUrl,
+            groundingModel = groundingModel,
+            groundingApiKey = groundingApiKey,
+            groundingTimeoutMs = groundingTimeoutMs,
             showTapIndicator = binding.switchShowTapIndicator.isChecked
         )
 

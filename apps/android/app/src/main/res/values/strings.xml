@@ -17,13 +17,13 @@
     <string name="status_api_key_configured">Đã cấu hình</string>
     <string name="status_api_key_missing">Chưa cấu hình</string>
     <string name="config_summary_primary">API Key: %1$s · %2$s · %3$s</string>
-    <string name="status_summary_vlm_api">%1$s</string>
-    <string name="status_summary_vlm_api_model">%1$s (%2$s)</string>
-    <string name="status_summary_vlm_off">chưa cấu hình (chỉ dùng UI tree)</string>
+    <string name="status_summary_grounding_api">%1$s</string>
+    <string name="status_summary_grounding_api_model">%1$s (%2$s)</string>
+    <string name="status_summary_grounding_off">chưa cấu hình (chỉ dùng UI tree)</string>
 
     <string name="section_settings_gemini">Gemini Live</string>
     <string name="section_settings_tavily">Tìm kiếm web (Tavily)</string>
-    <string name="section_settings_vlm">VLM API (OpenAI-compatible)</string>
+    <string name="section_settings_grounding">LLM API tọa độ (Visual Grounding)</string>
     <string name="section_settings_tools">Công cụ &amp; Giới hạn Agent</string>
 
     <string name="hint_gemini_api_key">Gemini API Key</string>
@@ -31,18 +31,21 @@
     <string name="hint_media_resolution">Độ phân giải media (low / medium / high / auto)</string>
     <string name="hint_tavily_api_key">Tavily API Key (tuỳ chọn)</string>
     <string name="hint_tavily_api_url">Tavily API URL</string>
-    <string name="hint_vlm_profile">Profile VLM API (off / lfm3-vl / holo3.1)</string>
-    <string name="hint_vlm_base_url">Base URL (vd: http://192.168.1.10:8080/v1)</string>
-    <string name="hint_vlm_model">Model override (tuỳ chọn)</string>
-    <string name="hint_vlm_api_key">VLM API Key (tuỳ chọn)</string>
-    <string name="hint_vlm_timeout_ms">Timeout ms (mặc định: 15000)</string>
+    <string name="hint_grounding_provider">Loại LLM API (off / openai-compatible / google-ai-studio)</string>
+    <string name="hint_grounding_base_url_openai">Base URL (bắt buộc, vd: https://api.openai.com/v1)</string>
+    <string name="hint_grounding_base_url_google">Base URL (tuỳ chọn, mặc định: generativelanguage.googleapis.com)</string>
+    <string name="hint_grounding_model_openai">Model (bắt buộc, vd: gpt-4o-mini)</string>
+    <string name="hint_grounding_model_google">Model (bắt buộc, vd: gemini-2.5-flash)</string>
+    <string name="hint_grounding_api_key_openai">API Key (tuỳ chọn)</string>
+    <string name="hint_grounding_api_key_google">Google AI Studio API Key (bắt buộc, dùng riêng)</string>
+    <string name="hint_grounding_timeout_ms">Timeout ms (mặc định: 20000)</string>
     <string name="hint_max_tool_calls_per_turn">Giới hạn tool mỗi lượt (1..500)</string>
 
     <string name="label_tool_web_search">Tìm kiếm web (web_search)</string>
     <string name="label_tool_type_text">Nhập văn bản (type_text)</string>
     <string name="label_tool_clipboard">Bảng nhớ tạm (clipboard)</string>
     <string name="label_tool_wait">Chờ (wait)</string>
-    <string name="label_tool_click_screen">Chạm màn hình VLM fallback (click_screen)</string>
+    <string name="label_tool_click_screen">Chạm màn hình LLM fallback (click_screen)</string>
     <string name="label_tool_scroll_screen">Cuộn màn hình (scroll_screen)</string>
     <string name="label_tool_drag_screen">Kéo thả màn hình (drag_screen)</string>
     <string name="label_tool_system_control">Điều khiển hệ thống (system_control)</string>
@@ -54,9 +57,9 @@
     <string name="btn_cancel">Hủy</string>
     <string name="btn_reset_confirm">Khôi phục</string>
     <string name="dialog_reset_defaults_title">Khôi phục mặc định?</string>
-    <string name="dialog_reset_defaults_message">Đặt lại tất cả thông số về mặc định theo .env.example? Gemini và Tavily API Key sẽ được giữ lại; cấu hình VLM API sẽ đặt lại về mặc định.</string>
+    <string name="dialog_reset_defaults_message">Đặt lại tất cả thông số về mặc định theo .env.example? Gemini và Tavily API Key sẽ được giữ lại; cấu hình LLM API tọa độ sẽ đặt lại về mặc định.</string>
     <string name="msg_settings_saved">Đã lưu cài đặt thành công.</string>
-    <string name="msg_defaults_restored">Đã khôi phục mặc định (giữ nguyên Gemini/Tavily API Key; cấu hình VLM API đã đặt lại).</string>
+    <string name="msg_defaults_restored">Đã khôi phục mặc định (giữ nguyên Gemini/Tavily API Key; cấu hình LLM API tọa độ đã đặt lại).</string>
     <string name="err_invalid_max_tool_calls">Giới hạn tool mỗi lượt phải là số nguyên từ %1$d đến %2$d.</string>
 
     <string name="section_session">Điều khiển phiên trợ lý</string>
