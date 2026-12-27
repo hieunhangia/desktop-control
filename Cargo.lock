@@ -112,6 +112,7 @@ version = "0.1.0"
 dependencies = [
  "agent-tools",
  "anyhow",
+ "base64",
  "bytes",
  "futures-util",
  "gemini-live",
@@ -120,6 +121,7 @@ dependencies = [
  "live-session",
  "ndk-context",
  "platform-ports",
+ "reqwest",
  "rustls",
  "serde_json",
  "session-runtime",
@@ -130,7 +132,6 @@ dependencies = [
  "tracing-android",
  "tracing-subscriber",
  "uniffi",
- "vlm-client",
 ]
 
 [[package]]
@@ -147,7 +148,6 @@ dependencies = [
  "thiserror 2.0.21",
  "uniffi",
  "variant-gehihi-voice-control",
- "vlm-client",
 ]
 
 [[package]]
@@ -164,7 +164,6 @@ dependencies = [
  "thiserror 2.0.21",
  "uniffi",
  "variant-gewibu-voice-control",
- "vlm-client",
 ]
 
 [[package]]

@@ -3,8 +3,7 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use agent_tools::{
-    CommonToolsConfig, DragScreenTool, ScreenGrounder, ScrollScreenTool, VlmScreenGrounder,
-    register_common_tools,
+    CommonToolsConfig, DragScreenTool, ScreenGrounder, ScrollScreenTool, register_common_tools,
 };
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
@@ -16,11 +15,11 @@ use session_runtime::{
 };
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
-use vlm_client::VlmClient;
 
 use crate::android_click_screen::AndroidClickScreenTool;
 use crate::device_control::DeviceControlTool;
 use crate::host::{AndroidHostBridge, CoreBridgeEvent, CoreUiStatus};
+use crate::llm_grounding::{MobileGroundingConfig, MobileLlmGrounder};
 use crate::ports::{AndroidPorts, build_platform_ports};
 use crate::ui_tree_first::{PostActionUiTreeTool, UiTreeFirstGrounder, UiTreeFreshness};
 
@@ -54,6 +53,7 @@ pub struct AndroidRuntimeCore {
 fn build_android_tool_registry(
     tools_cfg: &CommonToolsConfig,
     device_control_enabled: bool,
+    grounding_cfg: Option<&MobileGroundingConfig>,
     android_ports: &AndroidPorts,
 ) -> Result<ToolRegistry> {
     let mut registry = ToolRegistry::new();
@@ -104,15 +104,15 @@ fn build_android_tool_registry(
 
     let vlm_grounder: Option<Arc<dyn ScreenGrounder>> =
         if tools_cfg.enabled_tools.click_screen || tools_cfg.enabled_tools.drag_screen {
-            match &tools_cfg.vlm {
-                Some(vlm_cfg) => {
-                    let client =
-                        VlmClient::new(vlm_cfg).context("failed to initialize VLM API client")?;
-                    Some(Arc::new(VlmScreenGrounder::new(client)) as Arc<dyn ScreenGrounder>)
+            match grounding_cfg {
+                Some(cfg) => {
+                    let grounder = MobileLlmGrounder::new(cfg)
+                        .context("failed to initialize mobile LLM grounder")?;
+                    Some(Arc::new(grounder) as Arc<dyn ScreenGrounder>)
                 }
                 None => {
                     tracing::info!(
-                        "Skipping VLM pointer tools (click_screen/drag_screen) because VLM API is not configured"
+                        "Skipping visual pointer tools (click_screen/drag_screen) because mobile grounding is not configured"
                     );
                     None
                 }
@@ -199,6 +199,7 @@ impl AndroidRuntimeCore {
         &self,
         core_cfg: CoreSessionConfig,
         device_control_enabled: bool,
+        grounding: Option<MobileGroundingConfig>,
     ) -> Result<()> {
         let gemini_cfg = core_cfg.to_gemini_config()?;
         let tools_cfg = core_cfg.to_common_tools_config()?;
@@ -217,6 +218,7 @@ impl AndroidRuntimeCore {
         let tools = Arc::new(build_android_tool_registry(
             &tools_cfg,
             device_control_enabled,
+            grounding.as_ref(),
             &android_ports,
         )?);
 
@@ -425,10 +427,10 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
     use tokio_tungstenite::tungstenite::Message;
-    use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
     use super::*;
     use crate::host::CoreSnapshotData;
+    use crate::llm_grounding::{DEFAULT_GROUNDING_TIMEOUT, GroundingProvider};
 
     const TEST_PERSONA: PromptPersona = PromptPersona {
         initial_greeting_trigger: "Test session started.",
@@ -663,7 +665,7 @@ mod tests {
         };
         let mut ready_rx = host.ready_tx.subscribe();
         let mut stopped_rx = host.stopped_tx.subscribe();
-        rt.start_session(cfg, true).unwrap();
+        rt.start_session(cfg, true, None).unwrap();
         tokio::time::timeout(Duration::from_secs(5), ready_rx.wait_for(|v| *v))
             .await
             .unwrap()
@@ -728,24 +730,27 @@ mod tests {
     #[test]
     fn android_tool_registry_orders_ui_tree_first_and_gates_vlm_schemas() {
         let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidHostBridge>;
+        let grounding_cfg = MobileGroundingConfig {
+            provider: GroundingProvider::OpenAiCompatible,
+            base_url: Some("http://127.0.0.1:8080/v1".to_string()),
+            model: "test-grounder".to_string(),
+            api_key: None,
+            timeout: DEFAULT_GROUNDING_TIMEOUT,
+        };
 
-        // With VLM API configured
+        // With mobile grounding configured
         let cfg_vlm = CoreSessionConfig {
             gemini_api_key: "test-key".to_string(),
             voice: Some("test-voice".to_string()),
-            vlm: Some(VlmClientConfig {
-                profile: GroundingProfile::Lfm3Vl,
-                base_url: "http://127.0.0.1:8080/v1".to_string(),
-                model: None,
-                api_key: None,
-                timeout: DEFAULT_VLM_TIMEOUT,
-            }),
+            vlm: None,
             include_desktop_paste_hints: false,
             ..CoreSessionConfig::default()
         };
         let tools_cfg = cfg_vlm.to_common_tools_config().unwrap();
         let ports_vlm = build_platform_ports(Arc::clone(&host));
-        let reg_vlm = build_android_tool_registry(&tools_cfg, true, &ports_vlm).unwrap();
+        let reg_vlm =
+            build_android_tool_registry(&tools_cfg, true, Some(&grounding_cfg), &ports_vlm)
+                .unwrap();
         let names = reg_vlm.names();
         assert_eq!(names.first().copied(), Some("device_control"));
         assert!(names.contains(&"click_screen"));
@@ -781,7 +786,7 @@ mod tests {
         assert!(click_props.contains_key("double_tap"));
         assert!(!click_props.contains_key("button"));
 
-        // With VLM API not configured
+        // With mobile grounding not configured
         let cfg_no_vlm = CoreSessionConfig {
             gemini_api_key: "test-key".to_string(),
             voice: Some("test-voice".to_string()),
@@ -792,13 +797,13 @@ mod tests {
         let tools_cfg_no_vlm = cfg_no_vlm.to_common_tools_config().unwrap();
         let ports_no_vlm = build_platform_ports(Arc::clone(&host));
         let reg_no_vlm =
-            build_android_tool_registry(&tools_cfg_no_vlm, true, &ports_no_vlm).unwrap();
+            build_android_tool_registry(&tools_cfg_no_vlm, true, None, &ports_no_vlm).unwrap();
         assert_eq!(reg_no_vlm.names().first().copied(), Some("device_control"));
         assert!(!reg_no_vlm.contains("click_screen"));
         assert!(!reg_no_vlm.contains("drag_screen"));
         assert!(reg_no_vlm.contains("scroll_screen"));
 
-        // With VLM configured but pointer tools disabled
+        // With grounding configured but pointer tools disabled
         let cfg_disabled_ptr = CoreSessionConfig {
             enabled_tools: CommonToolEnableConfig {
                 click_screen: false,
@@ -809,9 +814,13 @@ mod tests {
         };
         let tools_cfg_disabled_ptr = cfg_disabled_ptr.to_common_tools_config().unwrap();
         let ports_disabled_ptr = build_platform_ports(host);
-        let reg_disabled_ptr =
-            build_android_tool_registry(&tools_cfg_disabled_ptr, true, &ports_disabled_ptr)
-                .unwrap();
+        let reg_disabled_ptr = build_android_tool_registry(
+            &tools_cfg_disabled_ptr,
+            true,
+            Some(&grounding_cfg),
+            &ports_disabled_ptr,
+        )
+        .unwrap();
         assert!(!reg_disabled_ptr.contains("click_screen"));
         assert!(!reg_disabled_ptr.contains("drag_screen"));
         assert!(reg_disabled_ptr.contains("scroll_screen"));

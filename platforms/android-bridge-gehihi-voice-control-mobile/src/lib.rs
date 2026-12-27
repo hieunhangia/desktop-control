@@ -1,6 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use android_bridge_core::llm_grounding::MobileGroundingConfig;
 use android_bridge_core::runtime::AndroidRuntimeCore;
 use live_session::PlatformPromptProfile;
 use session_runtime::CoreSessionConfig;
@@ -26,7 +27,7 @@ pub struct AndroidSessionConfig {
     pub enable_audio: bool,
     pub tavily_api_key: Option<String>,
     pub tavily_api_url: Option<String>,
-    pub vlm: Option<AndroidVlmConfig>,
+    pub grounding: Option<AndroidGroundingConfig>,
 }
 
 impl fmt::Debug for AndroidSessionConfig {
@@ -48,7 +49,7 @@ impl fmt::Debug for AndroidSessionConfig {
                 &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
             )
             .field("tavily_api_url", &self.tavily_api_url)
-            .field("vlm", &self.vlm)
+            .field("grounding", &self.grounding)
             .finish()
     }
 }
@@ -69,19 +70,22 @@ impl Default for AndroidSessionConfig {
             enable_audio: true,
             tavily_api_key: None,
             tavily_api_url: Some(session_runtime::DEFAULT_TAVILY_API_URL.to_string()),
-            vlm: None,
+            grounding: None,
         }
     }
 }
 
 impl AndroidSessionConfig {
+    /// Convert the optional mobile grounding configuration into [`MobileGroundingConfig`].
+    pub fn to_grounding_config(&self) -> anyhow::Result<Option<MobileGroundingConfig>> {
+        self.grounding
+            .as_ref()
+            .map(AndroidGroundingConfig::to_mobile_grounding_config)
+            .transpose()
+    }
+
     /// Convert this typed UniFFI config into the canonical [`CoreSessionConfig`].
     pub fn to_core_config(&self) -> anyhow::Result<CoreSessionConfig> {
-        let vlm = self
-            .vlm
-            .as_ref()
-            .map(AndroidVlmConfig::to_vlm_client_config)
-            .transpose()?;
         let voice = self
             .voice
             .as_deref()
@@ -113,7 +117,7 @@ impl AndroidSessionConfig {
             enable_audio: self.enable_audio,
             tavily_api_key: self.tavily_api_key.clone(),
             tavily_api_url: self.tavily_api_url.clone(),
-            vlm,
+            vlm: None,
             include_desktop_paste_hints: false,
             ..CoreSessionConfig::default()
         })
@@ -142,8 +146,9 @@ impl AndroidRuntime {
     #[allow(clippy::needless_pass_by_value)]
     pub fn start_session(&self, config: AndroidSessionConfig) -> Result<(), BridgeError> {
         let core_cfg = config.to_core_config().map_err(BridgeError::from)?;
+        let grounding = config.to_grounding_config().map_err(BridgeError::from)?;
         self.core
-            .start_session(core_cfg, config.enabled_tools.device_control)
+            .start_session(core_cfg, config.enabled_tools.device_control, grounding)
             .map_err(BridgeError::from)
     }
 
@@ -227,9 +232,10 @@ mod tests {
     }
 
     #[test]
-    fn session_config_vlm_none_converts_cleanly() {
+    fn session_config_grounding_none_converts_cleanly() {
         let cfg = AndroidSessionConfig::default();
-        assert!(cfg.vlm.is_none());
+        assert!(cfg.grounding.is_none());
+        assert!(cfg.to_grounding_config().unwrap().is_none());
         let core = cfg.to_core_config().unwrap();
         assert!(core.vlm.is_none());
         assert!(!core.include_desktop_paste_hints);
@@ -240,13 +246,22 @@ mod tests {
         let with_keys = AndroidSessionConfig {
             gemini_api_key: "super-secret-android-gemini-key".to_string(),
             tavily_api_key: Some("super-secret-android-tavily-key".to_string()),
+            grounding: Some(AndroidGroundingConfig {
+                provider: "google-ai-studio".to_string(),
+                base_url: None,
+                model: "gemini-2.5-flash".to_string(),
+                api_key: Some("super-secret-android-grounding-key".to_string()),
+                timeout_ms: None,
+            }),
             ..AndroidSessionConfig::default()
         };
         let dbg = format!("{with_keys:?}");
         assert!(!dbg.contains("super-secret-android-gemini-key"));
         assert!(!dbg.contains("super-secret-android-tavily-key"));
+        assert!(!dbg.contains("super-secret-android-grounding-key"));
         assert!(dbg.contains("gemini_api_key: \"[REDACTED]\""));
         assert!(dbg.contains("tavily_api_key: Some(\"[REDACTED]\")"));
+        assert!(dbg.contains("api_key: Some(\"[REDACTED]\")"));
 
         let without_tavily = AndroidSessionConfig {
             tavily_api_key: None,

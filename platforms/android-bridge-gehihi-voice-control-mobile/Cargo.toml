@@ -16,7 +16,6 @@ session-runtime.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true
 variant-gehihi-voice-control.workspace = true
-vlm-client.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true

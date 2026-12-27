@@ -8,11 +8,13 @@ use std::time::Duration;
 use android_bridge_core::host::{
     AndroidHostBridge, CoreBridgeEvent, CoreSnapshotData, CoreUiStatus,
 };
+use android_bridge_core::llm_grounding::{
+    DEFAULT_GROUNDING_TIMEOUT, GroundingProvider, MobileGroundingConfig,
+};
 use platform_ports::{
     BatteryInfo, BrightnessInfo, ClickNodeResult, ConnectivityInfo, InstalledAppInfo,
     LaunchedAppInfo, SystemStatus, UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
 };
-use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum BridgeError {
@@ -64,18 +66,18 @@ impl Default for AndroidToolsEnableConfig {
 }
 
 #[derive(Clone, PartialEq, Eq, uniffi::Record)]
-pub struct AndroidVlmConfig {
-    pub profile: String,
-    pub base_url: String,
-    pub model: Option<String>,
+pub struct AndroidGroundingConfig {
+    pub provider: String,
+    pub base_url: Option<String>,
+    pub model: String,
     pub api_key: Option<String>,
     pub timeout_ms: Option<u64>,
 }
 
-impl fmt::Debug for AndroidVlmConfig {
+impl fmt::Debug for AndroidGroundingConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AndroidVlmConfig")
-            .field("profile", &self.profile)
+        f.debug_struct("AndroidGroundingConfig")
+            .field("provider", &self.provider)
             .field("base_url", &self.base_url)
             .field("model", &self.model)
             .field("api_key", &self.api_key.as_deref().map(|_| "[REDACTED]"))
@@ -84,28 +86,27 @@ impl fmt::Debug for AndroidVlmConfig {
     }
 }
 
-impl AndroidVlmConfig {
-    /// Convert and eagerly validate this UniFFI VLM config into [`VlmClientConfig`].
-    pub fn to_vlm_client_config(&self) -> anyhow::Result<VlmClientConfig> {
-        let profile_raw = self.profile.trim();
-        if profile_raw.is_empty() {
-            anyhow::bail!("VLM profile must not be empty");
+impl AndroidGroundingConfig {
+    /// Convert and eagerly validate this UniFFI grounding config into [`MobileGroundingConfig`].
+    pub fn to_mobile_grounding_config(&self) -> anyhow::Result<MobileGroundingConfig> {
+        let provider_raw = self.provider.trim();
+        if provider_raw.is_empty() {
+            anyhow::bail!("grounding provider must not be empty");
         }
-        let profile = GroundingProfile::parse(profile_raw).ok_or_else(|| {
-            anyhow::anyhow!("invalid VLM profile '{profile_raw}': expected lfm3-vl or holo3.1")
+        let provider = GroundingProvider::parse(provider_raw).ok_or_else(|| {
+            anyhow::anyhow!(
+                "invalid grounding provider '{provider_raw}': expected openai-compatible or google-ai-studio"
+            )
         })?;
 
-        let base_url = self.base_url.trim();
-        if base_url.is_empty() {
-            anyhow::bail!("VLM base_url must not be empty");
-        }
-
-        let model = self
-            .model
+        let base_url = self
+            .base_url
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+
+        let model = self.model.trim().to_string();
 
         let api_key = self
             .api_key
@@ -115,14 +116,14 @@ impl AndroidVlmConfig {
             .map(str::to_string);
 
         let timeout = match self.timeout_ms {
-            Some(0) => anyhow::bail!("VLM timeout_ms must be greater than zero"),
+            Some(0) => anyhow::bail!("grounding timeout_ms must be greater than zero"),
             Some(ms) => Duration::from_millis(ms),
-            None => DEFAULT_VLM_TIMEOUT,
+            None => DEFAULT_GROUNDING_TIMEOUT,
         };
 
-        let cfg = VlmClientConfig {
-            profile,
-            base_url: base_url.to_string(),
+        let cfg = MobileGroundingConfig {
+            provider,
+            base_url,
             model,
             api_key,
             timeout,
@@ -649,107 +650,101 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vlm_config_defaults_and_whitespace_normalization() {
-        let cfg = AndroidVlmConfig {
-            profile: "  lfm3-vl  ".to_string(),
-            base_url: "  http://127.0.0.1:8080/v1  ".to_string(),
-            model: Some("   ".to_string()),
+    fn grounding_config_openai_defaults_and_whitespace_normalization() {
+        let cfg = AndroidGroundingConfig {
+            provider: "  openai-compatible  ".to_string(),
+            base_url: Some("  http://127.0.0.1:8080/v1  ".to_string()),
+            model: "  gpt-4o-mini  ".to_string(),
             api_key: Some("\t\n".to_string()),
             timeout_ms: None,
         };
-        let converted = cfg.to_vlm_client_config().unwrap();
-        assert_eq!(converted.profile, GroundingProfile::Lfm3Vl);
-        assert_eq!(converted.base_url, "http://127.0.0.1:8080/v1");
-        assert_eq!(converted.model, None);
+        let converted = cfg.to_mobile_grounding_config().unwrap();
+        assert_eq!(converted.provider, GroundingProvider::OpenAiCompatible);
+        assert_eq!(
+            converted.base_url.as_deref(),
+            Some("http://127.0.0.1:8080/v1")
+        );
+        assert_eq!(converted.model, "gpt-4o-mini");
         assert_eq!(converted.api_key, None);
-        assert_eq!(converted.timeout, DEFAULT_VLM_TIMEOUT);
+        assert_eq!(converted.timeout, DEFAULT_GROUNDING_TIMEOUT);
     }
 
     #[test]
-    fn vlm_config_holo3_1_custom_fields() {
-        let cfg = AndroidVlmConfig {
-            profile: "holo3.1".to_string(),
-            base_url: "https://vlm.example.com/v1".to_string(),
-            model: Some("  custom-holo  ".to_string()),
+    fn grounding_config_google_ai_studio_custom_fields() {
+        let cfg = AndroidGroundingConfig {
+            provider: "google-ai-studio".to_string(),
+            base_url: Some("   ".to_string()),
+            model: "  gemini-2.5-flash  ".to_string(),
             api_key: Some("  secret-key  ".to_string()),
             timeout_ms: Some(2500),
         };
-        let converted = cfg.to_vlm_client_config().unwrap();
-        assert_eq!(converted.profile, GroundingProfile::Holo3_1);
-        assert_eq!(converted.base_url, "https://vlm.example.com/v1");
-        assert_eq!(converted.model.as_deref(), Some("custom-holo"));
+        let converted = cfg.to_mobile_grounding_config().unwrap();
+        assert_eq!(converted.provider, GroundingProvider::GoogleAiStudio);
+        assert_eq!(converted.base_url, None);
+        assert_eq!(converted.model, "gemini-2.5-flash");
         assert_eq!(converted.api_key.as_deref(), Some("secret-key"));
         assert_eq!(converted.timeout, Duration::from_millis(2500));
     }
 
     #[test]
-    fn vlm_config_rejects_invalid_inputs() {
-        let empty_profile = AndroidVlmConfig {
-            profile: "   ".to_string(),
-            base_url: "http://127.0.0.1:8080/v1".to_string(),
-            model: None,
+    fn grounding_config_rejects_invalid_inputs() {
+        let empty_provider = AndroidGroundingConfig {
+            provider: "   ".to_string(),
+            base_url: Some("http://127.0.0.1:8080/v1".to_string()),
+            model: "m".to_string(),
             api_key: None,
             timeout_ms: None,
         };
         assert!(
-            empty_profile
-                .to_vlm_client_config()
+            empty_provider
+                .to_mobile_grounding_config()
                 .unwrap_err()
                 .to_string()
-                .contains("VLM profile")
+                .contains("grounding provider")
         );
 
-        let bad_profile = AndroidVlmConfig {
-            profile: "qwen".to_string(),
-            base_url: "http://127.0.0.1:8080/v1".to_string(),
-            model: None,
+        let bad_provider = AndroidGroundingConfig {
+            provider: "lfm3-vl".to_string(),
+            base_url: Some("http://127.0.0.1:8080/v1".to_string()),
+            model: "m".to_string(),
             api_key: None,
             timeout_ms: None,
         };
-        let bad_profile_msg = bad_profile.to_vlm_client_config().unwrap_err().to_string();
-        assert!(bad_profile_msg.contains("lfm3-vl"));
-        assert!(bad_profile_msg.contains("holo3.1"));
+        let msg = bad_provider
+            .to_mobile_grounding_config()
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("openai-compatible"));
+        assert!(msg.contains("google-ai-studio"));
 
-        let empty_url = AndroidVlmConfig {
-            profile: "lfm3-vl".to_string(),
-            base_url: "  ".to_string(),
-            model: None,
+        let missing_openai_url = AndroidGroundingConfig {
+            provider: "openai-compatible".to_string(),
+            base_url: None,
+            model: "m".to_string(),
             api_key: None,
             timeout_ms: None,
         };
-        assert!(
-            empty_url
-                .to_vlm_client_config()
-                .unwrap_err()
-                .to_string()
-                .contains("VLM base_url")
-        );
+        assert!(missing_openai_url.to_mobile_grounding_config().is_err());
 
-        let bad_url = AndroidVlmConfig {
-            profile: "lfm3-vl".to_string(),
-            base_url: "ftp://example.com/v1".to_string(),
-            model: None,
+        let missing_google_key = AndroidGroundingConfig {
+            provider: "google-ai-studio".to_string(),
+            base_url: None,
+            model: "gemini-2.5-flash".to_string(),
             api_key: None,
             timeout_ms: None,
         };
-        assert!(
-            bad_url
-                .to_vlm_client_config()
-                .unwrap_err()
-                .to_string()
-                .contains("base_url")
-        );
+        assert!(missing_google_key.to_mobile_grounding_config().is_err());
 
-        let zero_timeout = AndroidVlmConfig {
-            profile: "holo3.1".to_string(),
-            base_url: "http://127.0.0.1:8080/v1".to_string(),
-            model: None,
+        let zero_timeout = AndroidGroundingConfig {
+            provider: "openai-compatible".to_string(),
+            base_url: Some("http://127.0.0.1:8080/v1".to_string()),
+            model: "m".to_string(),
             api_key: None,
             timeout_ms: Some(0),
         };
         assert!(
             zero_timeout
-                .to_vlm_client_config()
+                .to_mobile_grounding_config()
                 .unwrap_err()
                 .to_string()
                 .contains("must be greater than zero")
@@ -757,19 +752,19 @@ mod tests {
     }
 
     #[test]
-    fn vlm_config_debug_redacts_api_key() {
-        let with_key = AndroidVlmConfig {
-            profile: "holo3.1".to_string(),
-            base_url: "http://127.0.0.1:8080/v1".to_string(),
-            model: None,
-            api_key: Some("super-secret-android-vlm-key".to_string()),
+    fn grounding_config_debug_redacts_api_key() {
+        let with_key = AndroidGroundingConfig {
+            provider: "google-ai-studio".to_string(),
+            base_url: None,
+            model: "gemini-2.5-flash".to_string(),
+            api_key: Some("super-secret-android-grounding-key".to_string()),
             timeout_ms: None,
         };
         let dbg = format!("{with_key:?}");
-        assert!(!dbg.contains("super-secret-android-vlm-key"));
+        assert!(!dbg.contains("super-secret-android-grounding-key"));
         assert!(dbg.contains("Some(\"[REDACTED]\")"));
 
-        let without_key = AndroidVlmConfig {
+        let without_key = AndroidGroundingConfig {
             api_key: None,
             ..with_key
         };
