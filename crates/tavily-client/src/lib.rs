@@ -73,15 +73,7 @@ impl TavilyClient {
             bail!("Tavily API URL must not be empty");
         }
 
-        // Ensure a rustls CryptoProvider is installed once before reqwest builds TLS state.
-        if rustls::crypto::CryptoProvider::get_default().is_none() {
-            #[allow(deprecated)]
-            let _ = rustls::crypto::ring::default_provider().install_default();
-        }
-
-        let http = reqwest::Client::builder()
-            .timeout(REQUEST_TIMEOUT)
-            .build()
+        let http = http_client::build_client(REQUEST_TIMEOUT)
             .context("failed to build Tavily HTTP client")?;
 
         Ok(Self {

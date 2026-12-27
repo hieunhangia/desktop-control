@@ -11,6 +11,7 @@ Dự án dùng một nhánh **`main`** duy nhất dưới dạng **Virtual Works
 - `crates/avatar-core`: *(Chỉ `gewibu-voice-control-desktop`)* Engine nhân vật 3D thuần CPU độc lập GPU hỗ trợ **VRM 0.0 / 1.0**, **PMX 2.0 / 2.1**, hoạt ảnh **VRMA 1.0**, vật lý Verlet **SpringBone**, lip-sync và `AssetSource` đa nền tảng.
 - `crates/avatar-wgpu`: *(Chỉ `gewibu-voice-control-desktop`)* Pipeline render 3D `wgpu` tái sử dụng (MToon shader, Toon LUT, Sphere/Matcap maps, viền outline, blit) kèm helper `select_transparent_alpha_mode` / `select_surface_format`.
 - `crates/gemini-live`: WebSocket client kết nối Gemini Live & giao thức `BidiGenerateContent` (dùng `clientContent` với `turnComplete: true` cho tin nhắn văn bản; không bật `proactivity`).
+- `crates/http-client`: Khởi tạo thống nhất `rustls` (`ring`) crypto provider và factory `reqwest::Client` dùng `webpki-root-certs` (`tls_certs_only`) dùng chung cho Desktop và Android.
 - `crates/tavily-client`: Async HTTP client gọi Tavily Search API.
 - `crates/vlm-client`: *(Chỉ Desktop)* OpenAI-compatible HTTP client cho VLM grounding (`lfm3-vl` / `holo3.1`).
 - `crates/voice-audio`: Thu/phát âm thanh native `cpal`, DSP WebRTC `sonora` (AEC3/NS/AGC2) và `EchoGuard`.

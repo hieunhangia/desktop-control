@@ -110,9 +110,7 @@ impl VlmClient {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
 
-        let http = reqwest::Client::builder()
-            .timeout(config.timeout)
-            .build()
+        let http = http_client::build_client(config.timeout)
             .context("failed to build VLM HTTP client")?;
 
         Ok(Self {

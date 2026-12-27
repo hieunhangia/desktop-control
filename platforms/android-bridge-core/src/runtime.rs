@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_tools::{
@@ -24,17 +24,6 @@ use crate::ports::{AndroidPorts, build_platform_ports};
 use crate::ui_tree_first::{PostActionUiTreeTool, UiTreeFirstGrounder, UiTreeFreshness};
 
 const STOP_TIMEOUT: Duration = Duration::from_millis(1500);
-
-static RUSTLS_INIT: Once = Once::new();
-
-fn install_rustls_provider() {
-    RUSTLS_INIT.call_once(|| {
-        if rustls::crypto::CryptoProvider::get_default().is_none() {
-            #[allow(deprecated)]
-            let _ = rustls::crypto::ring::default_provider().install_default();
-        }
-    });
-}
 
 struct ActiveSession {
     session_gen: u64,
@@ -178,7 +167,7 @@ impl AndroidRuntimeCore {
         host: Arc<dyn AndroidHostBridge>,
         prompt_profile: PlatformPromptProfile,
     ) -> Result<Self> {
-        install_rustls_provider();
+        http_client::ensure_rustls_crypto_provider();
         let rt = Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("android-bridge")

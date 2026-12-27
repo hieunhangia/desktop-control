@@ -36,10 +36,7 @@ pub fn init_android_context(
                 ndk_context::initialize_android_context(vm.get_java_vm_pointer().cast(), ctx_ptr);
             }
 
-            if rustls::crypto::CryptoProvider::get_default().is_none() {
-                #[allow(deprecated)]
-                let _ = rustls::crypto::ring::default_provider().install_default();
-            }
+            http_client::ensure_rustls_crypto_provider();
 
             if let Ok(layer) = tracing_android::layer(log_tag) {
                 use tracing_subscriber::layer::SubscriberExt;

@@ -180,10 +180,7 @@ impl GeminiReceiver {
 
 /// Connect to Gemini Live, send the `setup` payload, and wait for `setupComplete`.
 pub async fn connect_session(cfg: &GeminiSessionConfig) -> Result<(GeminiSender, GeminiReceiver)> {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
+    http_client::ensure_rustls_crypto_provider();
 
     let mut request = cfg
         .ws_url
