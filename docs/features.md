@@ -1,10 +1,10 @@
 # Tính năng chính
 
 Repository cung cấp **2 biến thể sản phẩm cô lập** trên cùng một nhánh `main`:
-- **`gewibu voice desktop control`** (`gewibu-voice-desktop-control`): Trợ lý anime hoạt bát (`em` / `senpai`, giọng mặc định `ja-jp-assistant-7`) kèm nhân vật 3D VRM/PMX + `.vrma`, Voice FX, theo dõi con trỏ chuột và `set_avatar_state`.
-- **`gehihi voice desktop control`** (`gehihi-voice-desktop-control`): Trợ lý công việc trung lập (`tôi` / `bạn`, giọng mặc định `Aoede`) với thanh công cụ gọn nhẹ, không kèm module/dependency 3D avatar hay Voice FX.
+- **`gewibu voice control desktop`** (`gewibu-voice-control-desktop`): Trợ lý anime hoạt bát (`em` / `senpai`, giọng mặc định `ja-jp-assistant-7`) kèm nhân vật 3D VRM/PMX + `.vrma`, Voice FX, theo dõi con trỏ chuột và `set_avatar_state`.
+- **`gehihi voice control desktop`** (`gehihi-voice-control-desktop`): Trợ lý công việc trung lập (`tôi` / `bạn`, giọng mặc định `Aoede`) với thanh công cụ gọn nhẹ, không kèm module/dependency 3D avatar hay Voice FX.
 
-## Tính năng dùng chung (`gewibu-voice-desktop-control` & `gehihi-voice-desktop-control`)
+## Tính năng dùng chung (`gewibu-voice-control-desktop` & `gehihi-voice-control-desktop`)
 
 - **Giao tiếp giọng nói 2 chiều thời gian thực (Gemini 4 Live):**
   - Thu âm micro và phát âm thanh phản hồi độ trễ thấp, hỗ trợ ngắt lời tự nhiên (barge-in).
@@ -27,16 +27,16 @@ Repository cung cấp **2 biến thể sản phẩm cô lập** trên cùng mộ
   - Xác minh trực quan sau thao tác (`agent-tools::verification`): đợi `450 ms` sau hành động, so sánh ảnh trước/sau bằng ngưỡng diff toàn cục `0.5%` / vùng ROI cục bộ `1.5%`, trả về `verified` (`true` / `false` / `null`), gắn `verification.frame_sent` khi gửi khung hình post-action, và đặt `ok: false` (kèm `action_dispatched: true`) khi `unchanged`.
   - Bảo vệ bằng blacklist từ chối cứng **`DesktopToolPolicy`** và nút dừng khẩn **`CancelActiveTools`** hiển thị ngay trên status pill khi có tool đang chạy.
   - Tích hợp sẵn các công cụ dùng chung: `web_search` (Tavily API khi có `TAVILY_API_KEY`), `type_text`, `press_hotkey`, `clipboard`, `click_screen` / `drag_screen` (khi cấu hình VLM), `scroll_screen`, `system_control`, và `wait`.
-- **Ứng dụng Android đa flavor (`gewibuVoiceMobileControl` & `gehihiVoiceMobileControl`, API 30+ / Android 11+):**
+- **Ứng dụng Android đa flavor (`gewibuVoiceControlMobile` & `gehihiVoiceControlMobile`, API 30+ / Android 11+):**
   - Giao tiếp giọng nói 2 chiều với Gemini Live, chia sẻ màn hình liên tục **1 FPS** khi phiên đang chạy và chia sẻ màn hình đang bật (tạm nhường lúc `tool_running` hoặc `reconnecting`), hiển thị trạng thái qua **floating pill overlay** luôn nổi.
   - Điều khiển thiết bị qua **`AccessibilityService`** theo kiến trúc **UI-Tree-First → VLM Fallback** (`device_control`: `open_app`, `list_apps`, `navigate`, `open_settings`, `inspect_ui`, `click_node`; `click_screen` kiểm tra UI tree trước và chỉ fallback VLM khi thực sự cần).
   - Hỗ trợ **VLM API tương thích OpenAI (`crates/vlm-client`)** giống Desktop (`Profile`: `off` / `lfm3-vl` / `holo3.1`, `Base URL`, tùy chọn `Model`, `API Key`, `Timeout ms`) — không tải model cục bộ và không suy luận trên thiết bị.
-  - Kết nối lõi Rust qua **UniFFI 0.32** tách riêng (`platforms/android-bridge-{core,gewibu-voice-mobile-control,gehihi-voice-mobile-control}` + `:uniffi-bindings-{gewibu-voice-mobile-control,gehihi-voice-mobile-control}`), truyền thẳng byte ảnh thô (`Vec<u8>`) và đạt chuẩn căn chỉnh trang nhớ **16KB** cho Android 15+.
+  - Kết nối lõi Rust qua **UniFFI 0.32** tách riêng (`platforms/android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile}`), truyền thẳng byte ảnh thô (`Vec<u8>`) và đạt chuẩn căn chỉnh trang nhớ **16KB** cho Android 15+.
 
-## Tính năng chỉ dành cho `gewibu-voice-desktop-control`
+## Tính năng chỉ dành cho `gewibu-voice-control-desktop`
 
-- **Biến đổi giọng nói Anime thời gian thực (`Voice FX`, feature `voice-fx`):** Có mặt trên cả Desktop (`gewibu-voice-desktop-control`) và Android (`android-bridge-gewibu-voice-mobile-control` / flavor `gewibuVoiceMobileControl`) ngay trên luồng phát 24 kHz, tương thích AEC3 và lip-sync.
-- **Hệ thống nhân vật 3D VRM 0.0 / 1.0, PMX 2.0 / 2.1 & `.vrma` (chỉ Desktop `gewibu-voice-desktop-control`, feature `avatar` + `playback-reference` + `cursor-tracking`):**
+- **Biến đổi giọng nói Anime thời gian thực (`Voice FX`, feature `voice-fx`):** Có mặt trên cả Desktop (`gewibu-voice-control-desktop`) và Android (`android-bridge-gewibu-voice-control-mobile` / flavor `gewibuVoiceControlMobile`) ngay trên luồng phát 24 kHz, tương thích AEC3 và lip-sync.
+- **Hệ thống nhân vật 3D VRM 0.0 / 1.0, PMX 2.0 / 2.1 & `.vrma` (chỉ Desktop `gewibu-voice-control-desktop`, feature `avatar` + `playback-reference` + `cursor-tracking`):**
   - Kích thước cơ sở `260×320` với các mức phóng nhanh (`0.5x`, `1x`, `1.3x`, `1.6x`, `2x`), bảng điều khiển HUD phong cách *Warm Porcelain*.
   - Retarget chuẩn hóa **55 xương**, bắt buộc có `idle.vrma`, hỗ trợ tùy chọn vòng lặp trạng thái và tự động nhận diện clip hành động `.vrma` qua tool **`set_avatar_state`** (`NON_BLOCKING` + `scheduling: SILENT` ở chế độ nhanh).
   - Tầng phản xạ thời gian thực (ánh mắt & đầu/cổ dõi theo con trỏ chuột, chớp mắt, lip-sync 5 nguyên âm + `Jaw`, **10 cảm xúc khuôn mặt**, cử chỉ đầu) và vật lý **SpringBone có va chạm** (Sphere & Capsule colliders).

@@ -2,7 +2,7 @@
 
 - **Cấp quyền chia sẻ màn hình & điều khiển 1 lần trên Wayland (`restore_token`):**
   - Khi bấm **"Bắt đầu"** lần đầu trên Wayland, hệ thống mở hộp thoại `xdg-desktop-portal` để bạn chọn màn hình/cửa sổ. Cửa sổ/thanh công cụ trợ lý đặt ở `Layer::Top` để hộp thoại cấp quyền luôn hiển thị rõ ràng phía trên.
-  - Các token khôi phục được lưu tự động (quyền `0600`) trong thư mục riêng của từng biến thể — `$XDG_STATE_HOME/gewibu-voice-desktop-control/` hoặc `$XDG_STATE_HOME/gehihi-voice-desktop-control/` (mặc định `~/.local/state/{gewibu-voice-desktop-control|gehihi-voice-desktop-control}/` nếu chưa đặt `XDG_STATE_HOME`):
+  - Các token khôi phục được lưu tự động (quyền `0600`) trong thư mục riêng của từng biến thể — `$XDG_STATE_HOME/gewibu-voice-control-desktop/` hoặc `$XDG_STATE_HOME/gehihi-voice-control-desktop/` (mặc định `~/.local/state/{gewibu-voice-control-desktop|gehihi-voice-control-desktop}/` nếu chưa đặt `XDG_STATE_HOME`):
     - `wayland_restore_token` — quyền chia sẻ màn hình chính (`ScreenCast`).
     - `wayland_control_restore_token` — quyền điều khiển `RemoteDesktop` / EIS (`Portal`).
     - `wayland_wlr_screencast_restore_token` — quyền chụp ảnh xác minh fallback trên wlroots.
@@ -10,20 +10,20 @@
 - **Chế độ cửa sổ trên các môi trường desktop:**
   - Trên **KDE Plasma, Hyprland, Sway, COSMIC, River, LabWC...** hỗ trợ `zwlr_layer_shell_v1`, ứng dụng chạy dạng lớp phủ/thanh công cụ nổi kèm nút đổi góc màn hình, nút đổi tỷ lệ và **`×`**.
   - Trên **GNOME Wayland hoặc Windows**, ứng dụng tự động dùng cửa sổ `winit` chuẩn luôn nổi (`AlwaysOnTop`).
-- **Tối ưu GPU / hiệu năng hiển thị 3D VRM *(chỉ `gewibu-voice-desktop-control`)*:**
+- **Tối ưu GPU / hiệu năng hiển thị 3D VRM *(chỉ `gewibu-voice-control-desktop`)*:**
   - Trên máy có GPU yếu hoặc laptop dùng iGPU muốn giảm tải render, đặt `GEHIHI_VRM_SSAA=1` trong `.env` (hoặc chọn `GEHIHI_GPU_MODE=discrete` / `integrated` để ép loại GPU sử dụng).
-- **Lỗi thiếu `idle.vrma` hoặc nạp hoạt ảnh `.vrma` *(chỉ `gewibu-voice-desktop-control`)*:**
-  - Nếu mở `gewibu-voice-desktop-control` với model `.vrm` hoặc model PMX (thư mục hoặc gói `.zip`) và nhận thông báo lỗi thiếu `idle.vrma`, hãy đặt tối thiểu 1 file `idle.vrma` chuẩn VRM Animation 1.0 vào `<avatar_dir>/animations/` (mặc định `avatars/animations/`) rồi mở lại ứng dụng.
+- **Lỗi thiếu `idle.vrma` hoặc nạp hoạt ảnh `.vrma` *(chỉ `gewibu-voice-control-desktop`)*:**
+  - Nếu mở `gewibu-voice-control-desktop` với model `.vrm` hoặc model PMX (thư mục hoặc gói `.zip`) và nhận thông báo lỗi thiếu `idle.vrma`, hãy đặt tối thiểu 1 file `idle.vrma` chuẩn VRM Animation 1.0 vào `<avatar_dir>/animations/` (mặc định `avatars/animations/`) rồi mở lại ứng dụng.
   - Nếu tay nhân vật bị chạm nhẹ vào váy xòe hoặc tay áo rộng khi phát clip `.vrma`, hãy tăng dần `GEHIHI_VRM_ARM_CLEARANCE` (ví dụ `5` .. `12` độ) trong `.env`.
   - Khi mới thêm hoặc đổi tên file `.vrma` trong `avatars/animations/`, cần khởi động lại ứng dụng để cả bộ render và tool `set_avatar_state` của AI nhận danh sách clip mới.
 - **Focus bàn phím và dừng khẩn tool:**
   - Bấm các nút trên HUD/thanh công cụ (Mic, `CancelActiveTools`, đổi tỷ lệ, đổi góc) mặc định không chiếm focus từ ứng dụng khác. Nếu cần gõ văn bản/IME, hãy mở khung nhập văn bản (composer) để ứng dụng tạm cấp focus bàn phím (`KeyboardInteractivity::OnDemand` trên Wayland / gỡ `WS_EX_NOACTIVATE` và gọi `focus_window()` trên Windows).
   - Khi cần hủy gấp tool đang chạy, bấm biểu tượng dừng (`CancelActiveTools`) ngay trên thanh trạng thái.
-- **Lỗi rò rỉ dependency hoặc tính năng chéo giữa `gewibu-voice-desktop-control` và `gehihi-voice-desktop-control`:**
+- **Lỗi rò rỉ dependency hoặc tính năng chéo giữa `gewibu-voice-control-desktop` và `gehihi-voice-control-desktop`:**
   - Tránh chạy chung nhiều app trong một lệnh `cargo build` (gây Cargo feature unification); luôn dùng `bash scripts/build-desktop.sh`, `bash scripts/build-android-apk.sh`, hoặc truyền `-p <crate>` riêng rẽ.
   - Chạy `bash scripts/verify-artifact-isolation.sh` (hoặc `--release`) để phát hiện sớm rò rỉ dependency/chuỗi/resource.
 - **Lưu ý riêng cho ứng dụng Android:**
   - **Không bật được `AccessibilityService` trên Android 13+ (APK sideload):** Mở *Thông tin ứng dụng* → menu góc trên → chọn **Cho phép cài đặt bị hạn chế (Allow restricted settings)** trước khi quay lại bật Dịch vụ trợ năng.
-  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge_gewibu_voice_mobile_control.so` hoặc `libandroid_bridge_gehihi_voice_mobile_control.so`, và `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
+  - **Kiểm tra tương thích Android 15+ (16KB page-size):** Script `scripts/build-android-apk.sh` tự động dùng `llvm-readelf` xác nhận mọi file `.so` bên trong APK (`libandroid_bridge_gewibu_voice_control_mobile.so` hoặc `libandroid_bridge_gehihi_voice_control_mobile.so`, và `libjnidispatch.so`) đều đạt căn chỉnh `>= 0x4000`.
   - **Lỗi VLM API fallback (`click_screen` / `drag_screen`):** Khi dùng fallback trực quan, Android gọi cùng luồng HTTP VLM API tương thích OpenAI như Desktop (`crates/vlm-client`). Hãy kiểm tra `Profile` (`lfm3-vl` hoặc `holo3.1`), `Base URL` hợp lệ (`http://` hoặc `https://`), tùy chọn `Model`, `API Key` và `Timeout ms` (> 0) trong Cài đặt Android, hoặc chọn `off` nếu chỉ muốn dùng UI tree của `AccessibilityService`.
-  - **Ký số APK Release:** Hiện tại `assemble{GewibuVoiceMobileControl,GehihiVoiceMobileControl}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký `app-{gewibuVoiceMobileControl,gehihiVoiceMobileControl}-release.apk` bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`. Trước khi phân phối công khai lên store, hãy cấu hình release keystore riêng trong `signingConfigs` của Gradle.
+  - **Ký số APK Release:** Hiện tại `assemble{GewibuVoiceControlMobile,GehihiVoiceControlMobile}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký `app-{gewibuVoiceControlMobile,gehihiVoiceControlMobile}-release.apk` bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`. Trước khi phân phối công khai lên store, hãy cấu hình release keystore riêng trong `signingConfigs` của Gradle.

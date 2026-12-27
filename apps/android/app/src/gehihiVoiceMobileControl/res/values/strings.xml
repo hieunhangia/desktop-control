@@ -1,6 +1,0 @@
-<resources>
-    <string name="app_name">gehihi voice mobile control</string>
-    <string name="config_summary_secondary">Độ phân giải: %1$s · VLM API: %2$s</string>
-    <string name="hint_voice">Giọng nói (mặc định: Aoede)</string>
-    <string name="notification_channel_name">Phiên trợ lý gehihi voice mobile control</string>
-</resources>

@@ -9,10 +9,10 @@ SKIP_CHECKS=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <gewibu-voice-mobile-control|gehihi-voice-mobile-control|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-control-mobile|gehihi-voice-control-mobile|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: gewibu-voice-mobile-control, gehihi-voice-mobile-control, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-control-mobile, gehihi-voice-control-mobile, or all (default: all)
   --release         Build release APK (default: debug)
   --all-abis        Include arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-rust       Skip invoking build-android-rust.sh
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (gewibu-voice-mobile-control|gehihi-voice-mobile-control|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-control-mobile|gehihi-voice-control-mobile|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -61,11 +61,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${VARIANT}" in
-    gewibu-voice-mobile-control) VARIANTS=(gewibu-voice-mobile-control) ;;
-    gehihi-voice-mobile-control) VARIANTS=(gehihi-voice-mobile-control) ;;
-    all) VARIANTS=(gewibu-voice-mobile-control gehihi-voice-mobile-control) ;;
+    gewibu-voice-control-mobile) VARIANTS=(gewibu-voice-control-mobile) ;;
+    gehihi-voice-control-mobile) VARIANTS=(gehihi-voice-control-mobile) ;;
+    all) VARIANTS=(gewibu-voice-control-mobile gehihi-voice-control-mobile) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-mobile-control, gehihi-voice-mobile-control, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-control-mobile, gehihi-voice-control-mobile, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -140,8 +140,8 @@ fi
 
 for v in "${VARIANTS[@]}"; do
     case "${v}" in
-        gewibu-voice-mobile-control) flavor_dir="gewibuVoiceMobileControl"; lib_slug="gewibu_voice_mobile_control" ;;
-        gehihi-voice-mobile-control) flavor_dir="gehihiVoiceMobileControl"; lib_slug="gehihi_voice_mobile_control" ;;
+        gewibu-voice-control-mobile) flavor_dir="gewibuVoiceControlMobile"; lib_slug="gewibu_voice_control_mobile" ;;
+        gehihi-voice-control-mobile) flavor_dir="gehihiVoiceControlMobile"; lib_slug="gehihi_voice_control_mobile" ;;
     esac
     jni_dir="${REPO_ROOT}/apps/android/app/src/${flavor_dir}/jniLibs"
     expected_so="libandroid_bridge_${lib_slug}.so"
@@ -190,17 +190,17 @@ BUILT_APKS=()
 
 for v in "${VARIANTS[@]}"; do
     case "${v}" in
-        gewibu-voice-mobile-control)
-            flavor_dir="gewibuVoiceMobileControl"
-            lib_slug="gewibu_voice_mobile_control"
-            V_CAP="GewibuVoiceMobileControl"
-            OTHER_SO="libandroid_bridge_gehihi_voice_mobile_control.so"
+        gewibu-voice-control-mobile)
+            flavor_dir="gewibuVoiceControlMobile"
+            lib_slug="gewibu_voice_control_mobile"
+            V_CAP="GewibuVoiceControlMobile"
+            OTHER_SO="libandroid_bridge_gehihi_voice_control_mobile.so"
             ;;
-        gehihi-voice-mobile-control)
-            flavor_dir="gehihiVoiceMobileControl"
-            lib_slug="gehihi_voice_mobile_control"
-            V_CAP="GehihiVoiceMobileControl"
-            OTHER_SO="libandroid_bridge_gewibu_voice_mobile_control.so"
+        gehihi-voice-control-mobile)
+            flavor_dir="gehihiVoiceControlMobile"
+            lib_slug="gehihi_voice_control_mobile"
+            V_CAP="GehihiVoiceControlMobile"
+            OTHER_SO="libandroid_bridge_gewibu_voice_control_mobile.so"
             ;;
     esac
     expected_so="libandroid_bridge_${lib_slug}.so"

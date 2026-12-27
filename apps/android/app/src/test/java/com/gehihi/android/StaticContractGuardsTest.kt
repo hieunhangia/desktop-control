@@ -22,22 +22,22 @@ class StaticContractGuardsTest {
     private fun resolveRepoRoot(appDir: File): File {
         var dir: File? = appDir
         while (dir != null) {
-            if (File(dir, "platforms/android-bridge-gewibu-voice-mobile-control/src/lib.rs").isFile &&
-                File(dir, "platforms/android-bridge-gehihi-voice-mobile-control/src/lib.rs").isFile
+            if (File(dir, "platforms/android-bridge-gewibu-voice-control-mobile/src/lib.rs").isFile &&
+                File(dir, "platforms/android-bridge-gehihi-voice-control-mobile/src/lib.rs").isFile
             ) {
                 return dir
             }
             dir = dir.parentFile
         }
         throw AssertionError(
-            "Unable to locate repo root containing platforms/android-bridge-{gewibu-voice-mobile-control,gehihi-voice-mobile-control}/src/lib.rs (appDir=$appDir)"
+            "Unable to locate repo root containing platforms/android-bridge-{gewibu-voice-control-mobile,gehihi-voice-control-mobile}/src/lib.rs (appDir=$appDir)"
         )
     }
 
     @Test
     fun allMainKotlinRegexLiterals_areAndroidIcuCompatible() {
         val appDir = resolveAppDir()
-        val sourceDirs = listOf("src/main/java", "src/gewibuVoiceMobileControl/java", "src/gehihiVoiceMobileControl/java")
+        val sourceDirs = listOf("src/main/java", "src/gewibuVoiceControlMobile/java", "src/gehihiVoiceControlMobile/java")
             .map { File(appDir, it) }
             .filter { it.isDirectory }
         assertTrue("Expected Kotlin source dirs under $appDir", sourceDirs.isNotEmpty())
@@ -91,7 +91,7 @@ class StaticContractGuardsTest {
             .toSortedSet()
         assertTrue("Expected at least one external JNI function in NativeBridge.kt", kotlinFns.isNotEmpty())
 
-        for (crate in listOf("android-bridge-gewibu-voice-mobile-control", "android-bridge-gehihi-voice-mobile-control")) {
+        for (crate in listOf("android-bridge-gewibu-voice-control-mobile", "android-bridge-gehihi-voice-control-mobile")) {
             val libFile = File(repoRoot, "platforms/$crate/src/lib.rs")
             assertTrue("Missing $crate lib.rs: $libFile", libFile.isFile)
             val rustFns = rsRegex.findAll(libFile.readText())
@@ -114,14 +114,14 @@ class StaticContractGuardsTest {
         assertTrue(proguard.contains("-keep class com.gehihi.android.uniffi.**"))
         assertTrue(
             "proguard-rules.pro must stay variant-neutral",
-            !proguard.contains("gewibuvoicemobilecontrol") && !proguard.contains("gehihivoicemobilecontrol")
+            !proguard.contains("gewibuvoicecontrolmobile") && !proguard.contains("gehihivoicecontrolmobile")
         )
 
         val manifest = File(appDir, "src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("""android:theme="@style/Theme.Gehihi""""))
         assertTrue(
             "AndroidManifest.xml must stay variant-neutral",
-            !manifest.contains("GewibuVoiceMobileControl") && !manifest.contains("GehihiVoiceMobileControl")
+            !manifest.contains("GewibuVoiceControlMobile") && !manifest.contains("GehihiVoiceControlMobile")
         )
     }
 
