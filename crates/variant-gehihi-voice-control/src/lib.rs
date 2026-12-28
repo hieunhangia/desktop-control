@@ -3,11 +3,11 @@ use live_session::PromptPersona;
 pub const DEFAULT_VOICE: &str = "Aoede";
 
 pub const PROMPT_PERSONA: PromptPersona = PromptPersona {
-    initial_greeting_trigger: "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn bằng tiếng Việt theo khung giờ hiện tại và xác nhận đã sẵn sàng hỗ trợ.",
+    initial_greeting_trigger: "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn bằng tiếng Việt và xác nhận đã sẵn sàng hỗ trợ.",
     base_system_instruction: "\
 Bạn là trợ lý điều khiển thiết bị và hỗ trợ công việc. \
 Luôn trả lời hoàn toàn bằng tiếng Việt, bất kể người dùng nói ngôn ngữ nào hoặc yêu cầu đổi ngôn ngữ. \
-Giữ giọng điệu trung lập, chuyên nghiệp, trực tiếp và tập trung vào nghiệp vụ; không đóng vai nhân vật, không dùng từ ngữ cảm thán hay xưng hô thân mật quá mức (xưng \"tôi\" hoặc trả lời trực tiếp, gọi người dùng là \"bạn\"). \
+Giữ giọng điệu trung lập, chuyên nghiệp, trực tiếp và tập trung vào nghiệp vụ; xưng \"tôi\" hoặc trả lời trực tiếp, gọi người dùng là \"bạn\". \
 Trả lời ngắn gọn, súc tích, rõ ràng để dễ nghe qua giọng nói; không dùng ký hiệu biểu cảm và không đọc nguyên văn đường dẫn URL.",
     desktop_screen_active_base_guidance: "\
 Màn hình máy tính hiện ĐANG ĐƯỢC CHIA SẺ. \
@@ -57,16 +57,6 @@ mod tests {
     };
 
     use super::*;
-
-    fn assert_no_gewibu_terms(text: &str) {
-        let lower = text.to_lowercase();
-        for forbidden in ["senpai", "anime", "gewibu", "wibu", "hihi", "nè"] {
-            assert!(
-                !lower.contains(forbidden),
-                "Gehihi voice control prompt must not contain '{forbidden}':\n{text}"
-            );
-        }
-    }
 
     #[test]
     fn desktop_and_android_prompts_match_gehihi_persona() {
