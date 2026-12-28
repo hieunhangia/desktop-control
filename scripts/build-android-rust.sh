@@ -8,10 +8,10 @@ SKIP_BINDGEN=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <gewibu-voice-control-mobile|gehihi-voice-control-mobile|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-control-mobile|gehihi-voice-control-mobile|prompt-control-mobile|all>] [--release] [--all-abis] [--skip-bindgen] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: gewibu-voice-control-mobile, gehihi-voice-control-mobile, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-control-mobile, gehihi-voice-control-mobile, prompt-control-mobile, or all (default: all)
   --release         Build in release mode (default: debug)
   --all-abis        Build both arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-bindgen    Skip regenerating Kotlin UniFFI bindings
@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (gewibu-voice-control-mobile|gehihi-voice-control-mobile|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-control-mobile|gehihi-voice-control-mobile|prompt-control-mobile|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -57,9 +57,10 @@ done
 case "${VARIANT}" in
     gewibu-voice-control-mobile) VARIANTS=(gewibu-voice-control-mobile) ;;
     gehihi-voice-control-mobile) VARIANTS=(gehihi-voice-control-mobile) ;;
-    all) VARIANTS=(gewibu-voice-control-mobile gehihi-voice-control-mobile) ;;
+    prompt-control-mobile) VARIANTS=(prompt-control-mobile) ;;
+    all) VARIANTS=(gewibu-voice-control-mobile gehihi-voice-control-mobile prompt-control-mobile) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-control-mobile, gehihi-voice-control-mobile, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-control-mobile, gehihi-voice-control-mobile, prompt-control-mobile, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -219,6 +220,10 @@ for v in "${VARIANTS[@]}"; do
         gehihi-voice-control-mobile)
             flavor_dir="gehihiVoiceControlMobile"
             lib_slug="gehihi_voice_control_mobile"
+            ;;
+        prompt-control-mobile)
+            flavor_dir="promptControlMobile"
+            lib_slug="prompt_control_mobile"
             ;;
     esac
     pkg="android-bridge-${v}"

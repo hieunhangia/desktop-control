@@ -7,10 +7,10 @@ RELEASE=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <gewibu-voice-control-desktop|gehihi-voice-control-desktop|all>] [--target <linux|windows|all>] [--release] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-control-desktop|gehihi-voice-control-desktop|prompt-control-desktop|all>] [--target <linux|windows|all>] [--release] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: gewibu-voice-control-desktop, gehihi-voice-control-desktop, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-control-desktop, gehihi-voice-control-desktop, prompt-control-desktop, or all (default: all)
   --target <name>   Target OS to build: linux, windows, or all (default: linux)
   --release         Build in release mode (default: debug)
   -h, --help        Show this help message and exit
@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (gewibu-voice-control-desktop|gehihi-voice-control-desktop|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-control-desktop|gehihi-voice-control-desktop|prompt-control-desktop|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -56,9 +56,10 @@ done
 case "${VARIANT}" in
     gewibu-voice-control-desktop) VARIANTS=(gewibu-voice-control-desktop) ;;
     gehihi-voice-control-desktop) VARIANTS=(gehihi-voice-control-desktop) ;;
-    all) VARIANTS=(gewibu-voice-control-desktop gehihi-voice-control-desktop) ;;
+    prompt-control-desktop) VARIANTS=(prompt-control-desktop) ;;
+    all) VARIANTS=(gewibu-voice-control-desktop gehihi-voice-control-desktop prompt-control-desktop) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-control-desktop, gehihi-voice-control-desktop, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-control-desktop, gehihi-voice-control-desktop, prompt-control-desktop, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -95,6 +96,7 @@ for tgt in "${TARGETS[@]}"; do
                 case "${v}" in
                     gewibu-voice-control-desktop) pkg="gewibu-voice-control-desktop" ;;
                     gehihi-voice-control-desktop) pkg="gehihi-voice-control-desktop" ;;
+                    prompt-control-desktop) pkg="prompt-control-desktop" ;;
                 esac
                 echo "==> Building ${pkg} (linux, ${PROFILE})"
                 cargo build --locked -p "${pkg}" "${CARGO_PROFILE_ARGS[@]}"
@@ -123,6 +125,7 @@ for tgt in "${TARGETS[@]}"; do
                 case "${v}" in
                     gewibu-voice-control-desktop) pkg="gewibu-voice-control-desktop" ;;
                     gehihi-voice-control-desktop) pkg="gehihi-voice-control-desktop" ;;
+                    prompt-control-desktop) pkg="prompt-control-desktop" ;;
                 esac
                 echo "==> Building ${pkg} (windows x86_64-pc-windows-msvc, ${PROFILE})"
                 RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }-C target-feature=+crt-static" \

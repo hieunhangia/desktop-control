@@ -41,9 +41,12 @@ cargo run -p gewibu-voice-control-desktop
 
 # Chạy biến thể gehihi voice control desktop (thanh công cụ gọn nhẹ, không cần avatars/)
 cargo run -p gehihi-voice-control-desktop
+
+# Chạy biến thể prompt control desktop (văn bản HTTP request-response, không cần mic/audio)
+cargo run -p prompt-control-desktop
 ```
 
-Chạy kiểm tra đầy đủ trên toàn bộ **20 crates** của Cargo workspace 3 tầng (`crates/`, `platforms/`, `apps/`):
+Chạy kiểm tra đầy đủ trên toàn bộ **30 crates** của Cargo workspace 3 tầng (`crates/`, `platforms/`, `apps/`):
 
 ```bash
 # Full check suite: isolation (--tree-only), feature-off, per-variant clippy/test,
@@ -75,21 +78,22 @@ bash scripts/verify-artifact-isolation.sh --release --include-windows
 
 ## 3. Build Desktop qua `scripts/build-desktop.sh`
 
-`Cargo.toml` đã cấu hình sẵn `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`). Script `scripts/build-desktop.sh` luôn gọi `cargo build --locked -p {gewibu-voice-control-desktop|gehihi-voice-control-desktop}` riêng rẽ để ngăn Cargo feature unification.
+`Cargo.toml` đã cấu hình sẵn `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`). Script `scripts/build-desktop.sh` luôn gọi `cargo build --locked -p {gewibu-voice-control-desktop|gehihi-voice-control-desktop|prompt-control-desktop}` riêng rẽ để ngăn Cargo feature unification.
 
 ### Cho Linux
 
 ```bash
-# Debug cả hai biến thể
+# Debug cả ba biến thể
 bash scripts/build-desktop.sh --variant all --target linux
 
-# Release cả hai biến thể (hoặc chọn --variant gewibu-voice-control-desktop / --variant gehihi-voice-control-desktop)
+# Release cả ba biến thể (hoặc chọn riêng từng biến thể với --variant)
 bash scripts/build-desktop.sh --variant all --target linux --release
 ```
 
 - File đầu ra:
   - `target/{debug,release}/gewibu-voice-control-desktop`
   - `target/{debug,release}/gehihi-voice-control-desktop`
+  - `target/{debug,release}/prompt-control-desktop`
 - **Cách chạy:** `dotenvy::dotenv()` tìm tệp `.env` từ thư mục làm việc hiện tại và các thư mục cha (không tự động tìm theo thư mục chứa tệp thực thi), nên hãy chạy từ thư mục chứa `.env`.
 - **Lưu ý:** Bản binary Linux vẫn liên kết động với các thư viện hệ thống chuẩn có sẵn trên desktop Linux như `pipewire`, `alsa`, `wayland`, `glibc`.
 
@@ -111,23 +115,25 @@ Tạo file `.exe` liên kết tĩnh CRT (`-C target-feature=+crt-static`, không
 3. **File đầu ra:**
    - `target/x86_64-pc-windows-msvc/release/gewibu-voice-control-desktop.exe`
    - `target/x86_64-pc-windows-msvc/release/gehihi-voice-control-desktop.exe`
+   - `target/x86_64-pc-windows-msvc/release/prompt-control-desktop.exe`
 
 ---
 
-## 4. Build Android APK (`gewibuVoiceControlMobile` & `gehihiVoiceControlMobile`)
+## 4. Build Android APK (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile` & `promptControlMobile`)
 
 Yêu cầu môi trường: **JDK 17**, **Android SDK 37**, **Android NDK `30.0.16248370`**, **`cargo-ndk`** (`cargo install cargo-ndk`) và Rust target `aarch64-linux-android` (thêm `x86_64-linux-android` nếu build cho emulator).
 
 ```bash
-# Build APK Debug cả hai flavor (mặc định ABI arm64-v8a)
+# Build APK Debug cả ba flavor (mặc định ABI arm64-v8a)
 bash scripts/build-android-apk.sh --variant all
 
-# Build APK Release cả hai flavor
+# Build APK Release cả ba flavor
 bash scripts/build-android-apk.sh --variant all --release
 
 # Build riêng từng flavor
 bash scripts/build-android-apk.sh --variant gewibu-voice-control-mobile --release
 bash scripts/build-android-apk.sh --variant gehihi-voice-control-mobile --release
+bash scripts/build-android-apk.sh --variant prompt-control-mobile --release
 
 # Build kèm ABI x86_64 cho máy ảo emulator
 bash scripts/build-android-apk.sh --variant all --all-abis
@@ -142,4 +148,5 @@ bash scripts/build-android-apk.sh --variant all --skip-checks
 - **File đầu ra:**
   - `apps/android/app/build/outputs/apk/gewibuVoiceControlMobile/{debug,release}/app-gewibuVoiceControlMobile-{debug,release}.apk`
   - `apps/android/app/build/outputs/apk/gehihiVoiceControlMobile/{debug,release}/app-gehihiVoiceControlMobile-{debug,release}.apk`
-- Xem hướng dẫn chi tiết về kiến trúc multi-flavor, **UniFFI 0.32**, `android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile}`, kiểm tra căn chỉnh 16KB và 5 quyền Android tại [docs/android.md](android.md).
+  - `apps/android/app/build/outputs/apk/promptControlMobile/{debug,release}/app-promptControlMobile-{debug,release}.apk`
+- Xem hướng dẫn chi tiết về kiến trúc multi-flavor, `src/voiceControl/`, **UniFFI 0.32**, `android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}`, kiểm tra căn chỉnh 16KB và quyền Android tại [docs/android.md](android.md).

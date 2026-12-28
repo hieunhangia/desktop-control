@@ -1067,7 +1067,7 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_cancel_active_tools() and 0xFFFF) != 18178) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_cancel_active_tools() and 0xFFFF) != 56075) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_clear_avatar() and 0xFFFF) != 51154) {
@@ -1085,88 +1085,88 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_list_avatar_models() and 0xFFFF) != 8723) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_send_text() and 0xFFFF) != 18522) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_send_text() and 0xFFFF) != 24437) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_send_video_frame() and 0xFFFF) != 53687) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_send_video_frame() and 0xFFFF) != 61827) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_set_mic_muted() and 0xFFFF) != 15821) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_set_mic_muted() and 0xFFFF) != 23804) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_set_screen_active() and 0xFFFF) != 50183) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_set_screen_active() and 0xFFFF) != 60565) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_start_session() and 0xFFFF) != 18991) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_start_session() and 0xFFFF) != 9449) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_stop_session() and 0xFFFF) != 28363) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_constructor_androidruntime_new() and 0xFFFF) != 15893) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_constructor_androidruntime_new() and 0xFFFF) != 35576) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_tap() and 0xFFFF) != 21861) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_tap() and 0xFFFF) != 33617) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_scroll() and 0xFFFF) != 4991) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_scroll() and 0xFFFF) != 59326) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_drag() and 0xFFFF) != 2656) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_drag() and 0xFFFF) != 25244) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_capture_snapshot() and 0xFFFF) != 23097) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_capture_snapshot() and 0xFFFF) != 23765) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_type_text() and 0xFFFF) != 57975) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_type_text() and 0xFFFF) != 59281) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_clipboard_get() and 0xFFFF) != 28778) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_clipboard_get() and 0xFFFF) != 45171) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_clipboard_set() and 0xFFFF) != 40393) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_clipboard_set() and 0xFFFF) != 2986) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_clipboard_clear() and 0xFFFF) != 48303) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_clipboard_clear() and 0xFFFF) != 35227) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_get_brightness() and 0xFFFF) != 60336) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_get_brightness() and 0xFFFF) != 431) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_set_brightness() and 0xFFFF) != 22446) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_set_brightness() and 0xFFFF) != 21808) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_get_volume() and 0xFFFF) != 60286) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_get_volume() and 0xFFFF) != 21506) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_set_volume() and 0xFFFF) != 26900) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_set_volume() and 0xFFFF) != 46606) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_set_mute() and 0xFFFF) != 44658) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_set_mute() and 0xFFFF) != 52465) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_media_action() and 0xFFFF) != 3890) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_media_action() and 0xFFFF) != 44731) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_get_system_status() and 0xFFFF) != 27292) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_get_system_status() and 0xFFFF) != 41655) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_navigate() and 0xFFFF) != 13014) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_navigate() and 0xFFFF) != 34147) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_open_app() and 0xFFFF) != 15470) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_open_app() and 0xFFFF) != 1144) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_list_apps() and 0xFFFF) != 40562) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_list_apps() and 0xFFFF) != 20701) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_open_settings() and 0xFFFF) != 59806) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_open_settings() and 0xFFFF) != 34507) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_inspect_ui() and 0xFFFF) != 1500) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_inspect_ui() and 0xFFFF) != 23584) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_click_node() and 0xFFFF) != 24991) {
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_device_click_node() and 0xFFFF) != 31420) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidhostcallback_on_event() and 0xFFFF) != 3759) {
@@ -2462,6 +2462,59 @@ public object FfiConverterTypeAndroidLaunchedAppInfo: FfiConverterRustBuffer<And
     override fun write(value: AndroidLaunchedAppInfo, buf: ByteBuffer) {
             FfiConverterString.write(value.`packageName`, buf)
             FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
+data class AndroidLlmConfig (
+    var `provider`: kotlin.String
+    , 
+    var `baseUrl`: kotlin.String?
+    , 
+    var `model`: kotlin.String
+    , 
+    var `apiKey`: kotlin.String?
+    , 
+    var `timeoutMs`: kotlin.ULong?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAndroidLlmConfig: FfiConverterRustBuffer<AndroidLlmConfig> {
+    override fun read(buf: ByteBuffer): AndroidLlmConfig {
+        return AndroidLlmConfig(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AndroidLlmConfig) = (
+            FfiConverterString.allocationSize(value.`provider`) +
+            FfiConverterOptionalString.allocationSize(value.`baseUrl`) +
+            FfiConverterString.allocationSize(value.`model`) +
+            FfiConverterOptionalString.allocationSize(value.`apiKey`) +
+            FfiConverterOptionalULong.allocationSize(value.`timeoutMs`)
+    )
+
+    override fun write(value: AndroidLlmConfig, buf: ByteBuffer) {
+            FfiConverterString.write(value.`provider`, buf)
+            FfiConverterOptionalString.write(value.`baseUrl`, buf)
+            FfiConverterString.write(value.`model`, buf)
+            FfiConverterOptionalString.write(value.`apiKey`, buf)
+            FfiConverterOptionalULong.write(value.`timeoutMs`, buf)
     }
 }
 

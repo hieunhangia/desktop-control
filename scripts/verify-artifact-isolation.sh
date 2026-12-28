@@ -21,7 +21,7 @@ Options:
   --tree-only        Run ONLY Cargo dependency tree + source isolation checks
   --skip-desktop     Skip Desktop binary byte-level scan
   --skip-android     Skip Android APK and .so deep scan
-  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/{gewibu-voice-control-desktop,gehihi-voice-control-desktop}.exe
+  --include-windows  Also scan target/x86_64-pc-windows-msvc/{debug,release}/{gewibu-voice-control-desktop,gehihi-voice-control-desktop,prompt-control-desktop}.exe
   --all-abis         Require both arm64-v8a and x86_64 .so entries in APKs (default: arm64-v8a)
   -h, --help         Show this help message and exit
 EOF
@@ -270,11 +270,13 @@ if [[ "${SKIP_DESKTOP}" -eq 0 ]]; then
     DESKTOP_TARGETS=(
         "gehihi-voice-control-desktop:${REPO_ROOT}/target/${PROFILE}/gehihi-voice-control-desktop:linux"
         "gewibu-voice-control-desktop:${REPO_ROOT}/target/${PROFILE}/gewibu-voice-control-desktop:linux"
+        "prompt-control-desktop:${REPO_ROOT}/target/${PROFILE}/prompt-control-desktop:linux"
     )
     if [[ "${INCLUDE_WINDOWS}" -eq 1 ]]; then
         DESKTOP_TARGETS+=(
             "gehihi-voice-control-desktop:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gehihi-voice-control-desktop.exe:windows"
             "gewibu-voice-control-desktop:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/gewibu-voice-control-desktop.exe:windows"
+            "prompt-control-desktop:${REPO_ROOT}/target/x86_64-pc-windows-msvc/${PROFILE}/prompt-control-desktop.exe:windows"
         )
     fi
 
@@ -344,6 +346,9 @@ RULES = {
             "chào senpai",
             "mtoon.wgsl",
             "SpringBone",
+            "prompt-control-desktop",
+            "prompt_control_desktop",
+            "Prompt Control Desktop",
         ],
     },
     "gewibu-voice-control-desktop": {
@@ -364,6 +369,42 @@ RULES = {
             "com.gehihivoicecontrolmobile.android",
             "giọng điệu trung lập",
             "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn",
+            "prompt-control-desktop",
+            "prompt_control_desktop",
+            "Prompt Control Desktop",
+        ],
+    },
+    "prompt-control-desktop": {
+        "required": [
+            "Prompt Control Desktop",
+            "prompt-control-desktop",
+        ],
+        "forbidden": [
+            "gehihi-voice-control-desktop",
+            "gehihi_voice_control_desktop",
+            "gehihi voice control desktop",
+            "gewibu-voice-control-desktop",
+            "gewibu_voice_control_desktop",
+            "gewibu voice control desktop",
+            "variant-gehihi-voice-control",
+            "variant_gehihi_voice_control",
+            "variant-gewibu-voice-control",
+            "variant_gewibu_voice_control",
+            "com.gehihivoicecontrolmobile.android",
+            "com.gewibuvoicecontrolmobile.android",
+            "gemini_live",
+            "voice_audio",
+            "VoiceFxProcessor",
+            "VoiceFxSettings",
+            "avatar_core",
+            "avatar_wgpu",
+            "set_avatar_state",
+            "ja-jp-assistant-7",
+            "cô gái anime",
+            "chào senpai",
+            "giọng điệu trung lập",
+            "mtoon.wgsl",
+            "SpringBone",
         ],
     },
 }
@@ -451,6 +492,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
 
     GEHIHI_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/gehihiVoiceControlMobile/${PROFILE}/app-gehihiVoiceControlMobile-${PROFILE}.apk"
     GEWIBU_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/gewibuVoiceControlMobile/${PROFILE}/app-gewibuVoiceControlMobile-${PROFILE}.apk"
+    PROMPT_APK="${REPO_ROOT}/apps/android/app/build/outputs/apk/promptControlMobile/${PROFILE}/app-promptControlMobile-${PROFILE}.apk"
 
     RELEASE_HINT=""
     if [[ "${RELEASE}" -eq 1 ]]; then
@@ -470,6 +512,11 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     if [[ ! -f "${GEHIHI_APK}" ]]; then
         echo "Error: missing Android APK: ${GEHIHI_APK}" >&2
         echo "Hint: build it with: bash scripts/build-android-apk.sh --variant gehihi-voice-control-mobile${RELEASE_HINT}${ABIS_HINT}" >&2
+        MISSING_APK=1
+    fi
+    if [[ ! -f "${PROMPT_APK}" ]]; then
+        echo "Error: missing Android APK: ${PROMPT_APK}" >&2
+        echo "Hint: build it with: bash scripts/build-android-apk.sh --variant prompt-control-mobile${RELEASE_HINT}${ABIS_HINT}" >&2
         MISSING_APK=1
     fi
     if [[ "${MISSING_APK}" -ne 0 ]]; then
@@ -492,7 +539,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
         REQUESTED_ABIS=(arm64-v8a x86_64)
     fi
 
-    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${GEWIBU_APK}" "${GEHIHI_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
+    python3 - "${REPO_ROOT}" "${PROFILE}" "${AAPT2_BIN}" "${GEWIBU_APK}" "${GEHIHI_APK}" "${PROMPT_APK}" "${REQUESTED_ABIS[@]}" <<'PY'
 import re
 import subprocess
 import sys
@@ -503,13 +550,18 @@ profile = sys.argv[2]
 aapt2_bin = sys.argv[3]
 gewibu_apk = sys.argv[4]
 gehihi_apk = sys.argv[5]
-abis = sys.argv[6:]
+prompt_apk = sys.argv[6]
+abis = sys.argv[7:]
 
 APK_RULES = {
     "gehihi-voice-control-mobile": {
         "path": gehihi_apk,
         "expected_so": "libandroid_bridge_gehihi_voice_control_mobile.so",
-        "forbidden_sos": ["libandroid_bridge_gewibu_voice_control_mobile.so", "libandroid_bridge.so"],
+        "forbidden_sos": [
+            "libandroid_bridge_gewibu_voice_control_mobile.so",
+            "libandroid_bridge_prompt_control_mobile.so",
+            "libandroid_bridge.so",
+        ],
         "package": "com.gehihivoicecontrolmobile.android",
         "label": "gehihi voice control mobile",
         "required_so": [
@@ -537,6 +589,11 @@ APK_RULES = {
             "gewibu voice control desktop",
             "variant-gewibu-voice-control",
             "variant_gewibu_voice_control",
+            "prompt-control-mobile",
+            "prompt_control_mobile",
+            "com.promptcontrolmobile.android",
+            "android_bridge_prompt_control_mobile",
+            "PromptForegroundService",
             "AndroidVoiceFxConfig",
             "VoiceFxProcessor",
             "VoiceFxSettings",
@@ -564,7 +621,11 @@ APK_RULES = {
     "gewibu-voice-control-mobile": {
         "path": gewibu_apk,
         "expected_so": "libandroid_bridge_gewibu_voice_control_mobile.so",
-        "forbidden_sos": ["libandroid_bridge_gehihi_voice_control_mobile.so", "libandroid_bridge.so"],
+        "forbidden_sos": [
+            "libandroid_bridge_gehihi_voice_control_mobile.so",
+            "libandroid_bridge_prompt_control_mobile.so",
+            "libandroid_bridge.so",
+        ],
         "package": "com.gewibuvoicecontrolmobile.android",
         "label": "gewibu voice control mobile",
         "required_so": [
@@ -597,8 +658,68 @@ APK_RULES = {
             "gehihi voice control desktop",
             "variant-gehihi-voice-control",
             "variant_gehihi_voice_control",
+            "prompt-control-mobile",
+            "prompt_control_mobile",
+            "com.promptcontrolmobile.android",
+            "android_bridge_prompt_control_mobile",
+            "PromptForegroundService",
             "giọng điệu trung lập",
             "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn",
+        ],
+    },
+    "prompt-control-mobile": {
+        "path": prompt_apk,
+        "expected_so": "libandroid_bridge_prompt_control_mobile.so",
+        "forbidden_sos": [
+            "libandroid_bridge_gewibu_voice_control_mobile.so",
+            "libandroid_bridge_gehihi_voice_control_mobile.so",
+            "libandroid_bridge.so",
+        ],
+        "package": "com.promptcontrolmobile.android",
+        "label": "prompt control mobile",
+        "required_so": [
+            "android_bridge_prompt_control_mobile",
+            "prompt-control-mobile",
+        ],
+        "required_dex_arsc": [
+            "prompt_control_mobile_config",
+            "prompt_control_mobile_agent",
+            "com.promptcontrolmobile.android",
+            "android_bridge_prompt_control_mobile",
+            "prompt-control-mobile",
+            "prompt control mobile",
+        ],
+        "forbidden": [
+            "gehihi-voice-control-mobile",
+            "gehihi_voice_control_mobile",
+            "gehihi voice control mobile",
+            "gewibu-voice-control-mobile",
+            "gewibu_voice_control_mobile",
+            "gewibu voice control mobile",
+            "com.gehihivoicecontrolmobile.android",
+            "com.gewibuvoicecontrolmobile.android",
+            "android_bridge_gehihi_voice_control_mobile",
+            "android_bridge_gewibu_voice_control_mobile",
+            "variant-gehihi-voice-control",
+            "variant-gewibu-voice-control",
+            "RECORD_AUDIO",
+            "FOREGROUND_SERVICE_MICROPHONE",
+            "AgentForegroundService",
+            "AndroidVoiceFxConfig",
+            "VoiceFxProcessor",
+            "VoiceFxSettings",
+            "anime_cute",
+            "anime_soft",
+            "anime_bright",
+            "avatar_core",
+            "avatar_wgpu",
+            "set_avatar_state",
+            "AvatarNativeBridge",
+            "FloatingAvatarOverlay",
+            "ja-jp-assistant-7",
+            "cô gái anime",
+            "chào senpai",
+            "giọng điệu trung lập",
         ],
     },
 }

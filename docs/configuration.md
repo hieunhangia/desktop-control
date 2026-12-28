@@ -1,4 +1,4 @@
-# Cấu hình `.env` & Voice FX
+# Cấu hình `.env`, Voice FX & Prompt Control
 
 Sao chép `.env.example` thành `.env` và điền thông tin phù hợp:
 
@@ -6,7 +6,7 @@ Sao chép `.env.example` thành `.env` và điền thông tin phù hợp:
 cp .env.example .env
 ```
 
-## 1. Biến môi trường dùng chung (`gewibu-voice-control-desktop` & `gehihi-voice-control-desktop`)
+## 1. Biến môi trường dùng chung cho nhánh thoại (`gewibu-voice-control-desktop` & `gehihi-voice-control-desktop`)
 
 Áp dụng cho cả `apps/gewibu-voice-control-desktop/src/config.rs` và `apps/gehihi-voice-control-desktop/src/config.rs` (cùng `ui/shell/`, `ui/hud/`, `ui/gpu.rs`, `main.rs`):
 
@@ -38,7 +38,7 @@ cp .env.example .env
 | `GEHIHI_GPU_MODE` | Không | `auto` | Ưu tiên chọn adapter GPU trên `wgpu`: `auto` (ưu tiên GPU rời hoạt động tốt, fallback iGPU), `discrete` (`high`/`dedicated`), hoặc `integrated` (`low`/`igpu`). |
 | `RUST_LOG` | Không | Release: `info`; Debug: `info` + `debug` cho các crate tương ứng của biến thể (`gewibu_voice_control_desktop` kèm `avatar_core`/`avatar_wgpu`; `gehihi_voice_control_desktop` không có avatar) | Bộ lọc mức log cho `tracing-subscriber` (`DEFAULT_LOG_FILTER` trong `apps/{gewibu-voice-control-desktop|gehihi-voice-control-desktop}/src/main.rs`). |
 
-> **Lưu ý Android:** Các biến `VLM_PROFILE` (`lfm3-vl` / `holo3.1`) và `VLM_*` ở trên chỉ áp dụng cho **Desktop**. Ứng dụng Android cấu hình LLM coordinate grounding trực tiếp trong **Cài đặt** (`off` / `openai-compatible` / `google-ai-studio`, mặc định `Timeout ms` là `20000`) — xem chi tiết tại [docs/android.md](android.md).
+> **Lưu ý Android:** Các biến `VLM_PROFILE` (`lfm3-vl` / `holo3.1`) và `VLM_*` ở trên chỉ áp dụng cho **Desktop**. Ứng dụng Android cấu hình LLM coordinate grounding trực tiếp trong **Cài đặt** (`off` / `openai-compatible` / `google-ai-studio` / `gemini-platform-express`, mặc định `Timeout ms` là `20000`) — xem chi tiết tại [docs/android.md](android.md).
 
 ## 2. Biến môi trường chỉ dành cho `gewibu-voice-control-desktop`
 
@@ -65,3 +65,31 @@ Khi bật Cargo feature `voice-fx` (trong `gewibu-voice-control-desktop` và `an
   - `GEHIHI_VOICE_FX_PRESET=anime_cute`: Ngọt ngào, dễ thương (`+2.8` semitones, brightness `0.45`, chest cut `-5.0 dB`).
   - `GEHIHI_VOICE_FX_PRESET=anime_bright`: Sáng, năng động (`+3.6` semitones, brightness `0.65`, chest cut `-6.5 dB`).
 - **Tùy chỉnh chi tiết:** Dùng `GEHIHI_VOICE_FX_PRESET=custom` (hoặc đặt trực tiếp bất kỳ biến `GEHIHI_VOICE_PITCH_SEMITONES`, `GEHIHI_VOICE_FORMANT_BRIGHTNESS`, `GEHIHI_VOICE_CHEST_CUT_DB` nào). Đặt `GEHIHI_VOICE_FX_PRESET=off` để tắt hoàn toàn.
+
+## 4. Biến môi trường chỉ dành cho `prompt-control-desktop` (HTTP request-response)
+
+`apps/prompt-control-desktop/src/config.rs` **không** dùng `GEMINI_API_KEY` hay bất kỳ biến âm thanh / Gemini Live / Voice FX / Avatar nào. Cấu hình theo 3 nhóm LLM thông qua `crates/llm-client` (`openai-compatible`, `google-ai-studio`, `gemini-platform-express`). Hai provider Google luôn dùng endpoint cố định (`https://generativelanguage.googleapis.com` và `https://aiplatform.googleapis.com`).
+
+| Biến | Bắt buộc | Mặc định | Mô tả |
+| :--- | :---: | :--- | :--- |
+| `PROMPT_LLM_PROVIDER` | Có | — | Nhà cung cấp Worker LLM: `openai-compatible`, `google-ai-studio`, hoặc `gemini-platform-express`. |
+| `PROMPT_LLM_MODEL` | Có | — | Tên model Worker LLM (ví dụ `gpt-4.1-mini`, `gemini-2.5-pro`). |
+| `PROMPT_LLM_BASE_URL` | Theo provider | *(trống)* | Bắt buộc khi `openai-compatible`; các provider Google dùng endpoint cố định. |
+| `PROMPT_LLM_API_KEY` | Tùy chọn* | *(trống)* | API key cho Worker LLM (*bắt buộc với các provider Google*). |
+| `PROMPT_LLM_TIMEOUT_MS` | Không | `60000` | Timeout gọi Worker LLM tính bằng mili-giây (số nguyên dương). |
+| `REFLECTION_LLM_PROVIDER` | Tùy chọn* | *(dùng chung Worker)* | Nhà cung cấp Reflection LLM tùy chọn (đặt bất kỳ biến `REFLECTION_LLM_*` nào thì phải khai báo đủ `PROVIDER` + `MODEL`). |
+| `REFLECTION_LLM_MODEL` | Tùy chọn* | *(dùng chung Worker)* | Tên model Reflection LLM. |
+| `REFLECTION_LLM_BASE_URL` | Theo provider | *(trống)* | Bắt buộc khi Reflection là `openai-compatible`. |
+| `REFLECTION_LLM_API_KEY` | Tùy chọn* | *(trống)* | API key riêng cho Reflection LLM. |
+| `REFLECTION_LLM_TIMEOUT_MS` | Không | `60000` | Timeout gọi Reflection LLM tính bằng mili-giây. |
+| `GROUNDING_LLM_PROVIDER` | Tùy chọn* | *(trống)* | Nhà cung cấp LLM grounding cho `click_screen` / `drag_screen`. **Loại trừ lẫn nhau** với nhóm `VLM_*`. |
+| `GROUNDING_LLM_MODEL` | Tùy chọn* | *(trống)* | Tên model grounding (ví dụ `gemini-2.5-flash`). |
+| `GROUNDING_LLM_BASE_URL` | Theo provider | *(trống)* | Bắt buộc khi `openai-compatible`; các provider Google dùng endpoint cố định. |
+| `GROUNDING_LLM_API_KEY` | Tùy chọn* | *(trống)* | API key cho grounding LLM. |
+| `GROUNDING_LLM_TIMEOUT_MS` | Không | `20000` | Timeout gọi grounding LLM tính bằng mili-giây. |
+| `PROMPT_MAX_STEPS` | Không | `20` | Số bước tối đa mỗi tác vụ (`1..=200`). |
+| `PROMPT_MAX_TRAJECTORY_IMAGES` | Không | `8` | Số ảnh lịch sử gần nhất giữ lại trong cửa sổ ngữ cảnh (`1..=32`). |
+| `PROMPT_ENABLE_REFLECTION` | Không | `true` | Bật/tắt bước tự suy ngẫm & kiểm tra sau mỗi hành động. |
+| `PROMPT_TOOL_TIMEOUT_MS` | Không | `45000` | Timeout thực thi tối đa cho mỗi lượt gọi tool (mili-giây, số nguyên dương). |
+
+`prompt-control-desktop` vẫn dùng chung các biến `TAVILY_API_KEY`, `AGENT_MAX_TOOL_CALLS_PER_TURN` (`50`), `TOOL_*_ENABLED` (`web_search` mặc định bật khi có `TAVILY_API_KEY`; các tool còn lại mặc định `true`).

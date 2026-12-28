@@ -1,13 +1,15 @@
 # device-control
 
-Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằng **Rust (edition 2024, resolver 3)** + **Android Gradle multi-flavor**, kết nối trực tiếp với **Gemini 4 Live** (`BidiGenerateContent`) qua giọng nói hai chiều, chia sẻ màn hình ~1 FPS và khử tiếng vọng thuần Rust.
+Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằng **Rust (edition 2024, resolver 3)** + **Android Gradle multi-flavor**, hỗ trợ cả **Gemini 4 Live** (thoại hai chiều, chia sẻ màn hình ~1 FPS, khử tiếng vọng thuần Rust) lẫn biến thể **Prompt Control** (HTTP request-response thuần văn bản, không micro/âm thanh).
 
 ## Điểm nổi bật dùng chung
 
-- **Thoại 2 chiều & chia sẻ màn hình:** Giao tiếp giọng nói độ trễ thấp với Gemini 4 Live (barge-in, chào mở đầu theo khung giờ) cùng chia sẻ màn hình ~1 FPS trên native Wayland, Windows và Android.
-- **Âm thanh thuần Rust:** Khử tiếng vọng WebRTC AEC3 / NS / AGC2 (`sonora`) + `cpal` + `EchoGuard`.
-- **Kiến trúc 3 tầng & cô lập biến thể:** `crates/` → `platforms/` → `apps/`, tách rõ persona qua `crates/variant-gewibu-voice-control` / `crates/variant-gehihi-voice-control` và tính năng tùy chọn bằng Cargo features (`avatar`, `voice-fx`, `playback-reference`, `cursor-tracking`).
-- **Ứng dụng Android (API 30+ / Android 11+):** Floating pill overlay, điều khiển thiết bị qua `AccessibilityService` (`device_control` UI-tree-first + fallback LLM grounding độc lập qua `llm_grounding`: `openai-compatible` / `google-ai-studio`), cầu nối **UniFFI 0.32** tách riêng (`android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile}`), căn chỉnh trang nhớ 16KB cho Android 15+.
+- **Thoại 2 chiều & chia sẻ màn hình (`gewibu-voice-control-*`, `gehihi-voice-control-*`):** Giao tiếp giọng nói độ trễ thấp với Gemini 4 Live (barge-in, chào mở đầu theo khung giờ) cùng chia sẻ màn hình ~1 FPS trên native Wayland, Windows và Android.
+- **Điều khiển bằng câu lệnh văn bản (`prompt-control-desktop`, `prompt-control-mobile`):** Vòng lặp HTTP request-response kiểu **Agent-S3** (Worker LLM + Reflection LLM tùy chọn + cửa sổ ảnh lịch sử *Trajectory Image Windowing* + bộ nhớ làm việc `save_note` / `finish_task` / `fail_task`), không mở luồng thoại realtime và không dùng micro.
+- **Độ tin cậy dùng chung (`voice-control` & `prompt-control`):** Retry/backoff HTTP lỗi tạm thời (`http-client`), xác minh sau thao tác 2 giai đoạn (`agent-tools`: `450 ms` + `550 ms`), giới hạn timeout thực thi từng tool (`agent-core` / `live-session` / `prompt-agent`), và **`llm-client` thống nhất 3 nhà cung cấp** (`openai-compatible`, `google-ai-studio`, `gemini-platform-express`; hai provider Google dùng endpoint cố định).
+- **Âm thanh thuần Rust (chỉ nhánh `voice-control`):** Khử tiếng vọng WebRTC AEC3 / NS / AGC2 (`sonora`) + `cpal` + `EchoGuard`.
+- **Kiến trúc 3 tầng & cô lập biến thể:** `crates/` → `platforms/` → `apps/`, tách rõ persona qua `crates/variant-gewibu-voice-control` / `crates/variant-gehihi-voice-control`, tách lõi không thoại (`agent-core`, `llm-client`, `prompt-agent`, `desktop-platform`, `android-device-core`) và tính năng tùy chọn bằng Cargo features (`avatar`, `voice-fx`, `playback-reference`, `cursor-tracking`).
+- **Ứng dụng Android (API 30+ / Android 11+):** 3 flavor độc lập (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile`, `promptControlMobile`), code thoại tách riêng tại `src/voiceControl/`, điều khiển thiết bị qua `AccessibilityService` (`android-device-core` UI-tree-first + fallback `llm-client` grounding), cầu nối **UniFFI 0.32** tách riêng (`android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}`), căn chỉnh trang nhớ 16KB cho Android 15+.
 
 ## Khởi động nhanh
 
@@ -21,6 +23,7 @@ Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằ
    ```bash
    cargo run -p gewibu-voice-control-desktop
    cargo run -p gehihi-voice-control-desktop
+   cargo run -p prompt-control-desktop
    ```
 5. Build Desktop / Android / kiểm tra chất lượng & cô lập artifact:
    ```bash
@@ -34,10 +37,10 @@ Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằ
 
 | Chủ đề | Nội dung | Tài liệu |
 | :--- | :--- | :--- |
-| **Tính năng** | Thoại 2 chiều, chia sẻ màn hình, lớp phủ UI, plugin tools, điểm khác biệt `gewibu-voice-control-desktop` vs `gehihi-voice-control-desktop` | [docs/features.md](docs/features.md) |
-| **Kiến trúc & Plugin** | Workspace 3 tầng (20 crates), cô lập feature/variant, UniFFI multi-flavor & hướng dẫn thêm Tool | [docs/architecture.md](docs/architecture.md) |
+| **Tính năng** | Thoại 2 chiều, điều khiển bằng câu lệnh văn bản (`prompt-control`), lớp phủ UI, plugin tools, so sánh 3 biến thể | [docs/features.md](docs/features.md) |
+| **Kiến trúc & Plugin** | Workspace 3 tầng (30 crates), cô lập feature/variant, `prompt-agent`, UniFFI multi-flavor & hướng dẫn thêm Tool | [docs/architecture.md](docs/architecture.md) |
 | **Cài đặt & Build** | Yêu cầu hệ thống, `build-desktop.sh`, cross-compile `.exe`, `check-all.sh` & `verify-artifact-isolation.sh` | [docs/setup-and-build.md](docs/setup-and-build.md) |
-| **Android & Build APK** | Multi-flavor `gewibuVoiceControlMobile`/`gehihiVoiceControlMobile`, `android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile}`, UniFFI 0.32, 16KB alignment & 5 quyền | [docs/android.md](docs/android.md) |
-| **Cấu hình `.env`** | Biến môi trường dùng chung vs riêng `gewibu-voice-control-desktop` (`Voice FX`, Avatar/VRM) | [docs/configuration.md](docs/configuration.md) |
+| **Android & Build APK** | Multi-flavor `gewibuVoiceControlMobile`/`gehihiVoiceControlMobile`/`promptControlMobile`, `src/voiceControl/`, UniFFI 0.32, 16KB alignment & quyền | [docs/android.md](docs/android.md) |
+| **Cấu hình `.env`** | Biến môi trường dùng chung, riêng `gewibu-voice-control-desktop` (`Voice FX`, Avatar/VRM), và riêng `prompt-control-desktop` (`PROMPT_LLM_*`, `REFLECTION_LLM_*`, `GROUNDING_LLM_*`) | [docs/configuration.md](docs/configuration.md) |
 | **Nhân vật 3D & VRMA** | *(Chỉ `gewibu-voice-control-desktop`)* Định dạng VRM/PMX, `idle.vrma`, kiến trúc 2 tầng & tối ưu | [docs/avatar-and-animation.md](docs/avatar-and-animation.md) |
 | **Vận hành & Sự cố** | Wayland `restore_token`, chế độ cửa sổ, GPU/SSAA, signing & lỗi thường gặp | [docs/troubleshooting.md](docs/troubleshooting.md) |

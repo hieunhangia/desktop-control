@@ -1,11 +1,12 @@
-# Hướng dẫn Build & Sử dụng Android (`gewibuVoiceControlMobile` & `gehihiVoiceControlMobile`)
+# Hướng dẫn Build & Sử dụng Android (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile` & `promptControlMobile`)
 
-Ứng dụng Android (`apps/android`) dùng một dự án Gradle đa flavor (**`gewibuVoiceControlMobile`** và **`gehihiVoiceControlMobile`**) trên nhánh `main` duy nhất, kết nối với lõi Rust qua **UniFFI 0.32** bằng các crate cầu nối tách biệt (`platforms/android-bridge-core`, `platforms/android-bridge-gewibu-voice-control-mobile`, `platforms/android-bridge-gehihi-voice-control-mobile`) và 2 Gradle binding module riêng (`:uniffi-bindings-gewibu-voice-control-mobile`, `:uniffi-bindings-gehihi-voice-control-mobile`).
+Ứng dụng Android (`apps/android`) dùng một dự án Gradle đa flavor (**`gewibuVoiceControlMobile`**, **`gehihiVoiceControlMobile`**, và **`promptControlMobile`**) trên nhánh `main` duy nhất, kết nối với lõi Rust qua **UniFFI 0.32** bằng các crate cầu nối tách biệt (`platforms/android-device-core`, `platforms/android-bridge-core`, `platforms/android-bridge-gewibu-voice-control-mobile`, `platforms/android-bridge-gehihi-voice-control-mobile`, `platforms/android-bridge-prompt-control-mobile`) và 3 Gradle binding module riêng (`:uniffi-bindings-gewibu-voice-control-mobile`, `:uniffi-bindings-gehihi-voice-control-mobile`, `:uniffi-bindings-prompt-control-mobile`).
 
-| Flavor | `applicationId` | Nhãn ứng dụng | Native library | Binding module | Tính năng riêng |
+| Flavor | `applicationId` | Nhãn ứng dụng | Native library | Binding module | Quyền & Tính năng riêng |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`gewibuVoiceControlMobile`** | `com.gewibuvoicecontrolmobile.android` | `gewibu voice control mobile` | `libandroid_bridge_gewibu_voice_control_mobile.so` | `:uniffi-bindings-gewibu-voice-control-mobile` | Persona anime (`ja-jp-assistant-7`), **Voice FX** (`session-runtime/voice-fx`), **Nhân vật 3D** (`avatar-core`, `avatar-wgpu`, `playback-reference`, `set_avatar_state`) |
-| **`gehihiVoiceControlMobile`** | `com.gehihivoicecontrolmobile.android` | `gehihi voice control mobile` | `libandroid_bridge_gehihi_voice_control_mobile.so` | `:uniffi-bindings-gehihi-voice-control-mobile` | Persona trung lập (`Aoede`), chỉ hiển thị dạng pill, không có Voice FX / không có dependency `avatar-*` |
+| **`gewibuVoiceControlMobile`** | `com.gewibuvoicecontrolmobile.android` | `gewibu voice control mobile` | `libandroid_bridge_gewibu_voice_control_mobile.so` | `:uniffi-bindings-gewibu-voice-control-mobile` | 5 quyền (có `RECORD_AUDIO`), `src/voiceControl/`, persona anime (`ja-jp-assistant-7`), **Voice FX**, **Nhân vật 3D** (`avatar-core`, `avatar-wgpu`, `playback-reference`, `set_avatar_state`) |
+| **`gehihiVoiceControlMobile`** | `com.gehihivoicecontrolmobile.android` | `gehihi voice control mobile` | `libandroid_bridge_gehihi_voice_control_mobile.so` | `:uniffi-bindings-gehihi-voice-control-mobile` | 5 quyền (có `RECORD_AUDIO`), `src/voiceControl/`, persona trung lập (`Aoede`), chỉ hiển thị dạng pill, không Voice FX / không `avatar-*` |
+| **`promptControlMobile`** | `com.promptcontrolmobile.android` | `prompt control mobile` | `libandroid_bridge_prompt_control_mobile.so` | `:uniffi-bindings-prompt-control-mobile` | **4 quyền** (không `RECORD_AUDIO`, không `FOREGROUND_SERVICE_MICROPHONE`), `PromptForegroundService` (`dataSync`), điều khiển bằng câu lệnh văn bản HTTP request-response (`prompt-agent` + `llm-client`), không âm thanh / không Voice FX / không `avatar-*` |
 
 ## Yêu cầu hệ thống
 
@@ -27,14 +28,15 @@
 Chạy script từ thư mục gốc repository:
 
 ```bash
-# Build debug cả hai flavor (mặc định: --variant all, ABI arm64-v8a)
+# Build debug cả ba flavor (mặc định: --variant all, ABI arm64-v8a)
 bash scripts/build-android-apk.sh
 
 # Build riêng từng flavor
 bash scripts/build-android-apk.sh --variant gewibu-voice-control-mobile
 bash scripts/build-android-apk.sh --variant gehihi-voice-control-mobile
+bash scripts/build-android-apk.sh --variant prompt-control-mobile
 
-# Build release cả hai flavor (R8 minify + shrink resources)
+# Build release cả ba flavor (R8 minify + shrink resources)
 bash scripts/build-android-apk.sh --variant all --release
 
 # Build kèm ABI x86_64 cho máy ảo emulator
@@ -61,14 +63,17 @@ bash scripts/build-android-rust.sh --variant gehihi-voice-control-mobile --relea
 - **gehihi voice control mobile Debug / Release:**
   - `apps/android/app/build/outputs/apk/gehihiVoiceControlMobile/debug/app-gehihiVoiceControlMobile-debug.apk`
   - `apps/android/app/build/outputs/apk/gehihiVoiceControlMobile/release/app-gehihiVoiceControlMobile-release.apk`
+- **prompt control mobile Debug / Release:**
+  - `apps/android/app/build/outputs/apk/promptControlMobile/debug/app-promptControlMobile-debug.apk`
+  - `apps/android/app/build/outputs/apk/promptControlMobile/release/app-promptControlMobile-release.apk`
 
-> **Lưu ý ký số:** Hiện tại `assemble{GewibuVoiceControlMobile,GehihiVoiceControlMobile}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`; bắt buộc cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
+> **Lưu ý ký số:** Hiện tại `assemble{GewibuVoiceControlMobile,GehihiVoiceControlMobile,PromptControlMobile}Release` / `bash scripts/build-android-apk.sh --release` mặc định ký bằng debug keystore cục bộ (và xác minh bằng `apksigner`) để cài sideload nhanh qua `adb install`; bắt buộc cấu hình release keystore riêng trong `signingConfigs` trước khi phát hành công khai lên store.
 
 Script `build-android-apk.sh` tự động:
-1. Gọi `scripts/build-android-rust.sh` để build riêng từng crate `android-bridge-gewibu-voice-control-mobile` / `android-bridge-gehihi-voice-control-mobile` bằng lệnh `cargo-ndk` độc lập (tránh feature unification), kiểm tra căn chỉnh 16KB bằng `llvm-readelf`, và sinh code Kotlin type-safe bằng `cargo run --locked -p android-bridge-core --features bindgen-cli --bin uniffi-bindgen` vào `apps/android/uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile}/src/main/java/`.
-2. Chặn mọi file `.so` legacy dưới `apps/android/app/src/main/jniLibs/` hoặc `.so` chéo flavor dưới `src/{gewibuVoiceControlMobile,gehihiVoiceControlMobile}/jniLibs/`.
-3. Chạy Gradle `test{GewibuVoiceControlMobile,GehihiVoiceControlMobile}DebugUnitTest`, `lint{GewibuVoiceControlMobile,GehihiVoiceControlMobile}{Debug,Release}` và `assemble{GewibuVoiceControlMobile,GehihiVoiceControlMobile}{Debug,Release}` với `-PandroidAbis=...`.
-4. Xác minh mỗi APK chỉ chứa đúng `lib/<abi>/libandroid_bridge_{gewibu_voice_control_mobile|gehihi_voice_control_mobile}.so` tương ứng và **mọi file `.so` bên trong APK** (kể cả `libjnidispatch.so` từ JNA `5.17.0@aar`) đạt alignment `>= 0x4000` (16KB page-size cho Android 15+ / Google Play).
+1. Gọi `scripts/build-android-rust.sh` để build riêng từng crate `android-bridge-{gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}` bằng lệnh `cargo-ndk` độc lập (tránh feature unification), kiểm tra căn chỉnh 16KB bằng `llvm-readelf`, và sinh code Kotlin type-safe bằng `cargo run --locked -p android-bridge-core --features bindgen-cli --bin uniffi-bindgen` vào `apps/android/uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}/src/main/java/`.
+2. Chặn mọi file `.so` legacy dưới `apps/android/app/src/main/jniLibs/` hoặc `.so` chéo flavor dưới `src/{gewibuVoiceControlMobile,gehihiVoiceControlMobile,promptControlMobile}/jniLibs/`.
+3. Chạy Gradle `test{GewibuVoiceControlMobile,GehihiVoiceControlMobile,PromptControlMobile}DebugUnitTest`, `lint{GewibuVoiceControlMobile,GehihiVoiceControlMobile,PromptControlMobile}{Debug,Release}` và `assemble{GewibuVoiceControlMobile,GehihiVoiceControlMobile,PromptControlMobile}{Debug,Release}` với `-PandroidAbis=...`.
+4. Xác minh mỗi APK chỉ chứa đúng `lib/<abi>/libandroid_bridge_{gewibu_voice_control_mobile|gehihi_voice_control_mobile|prompt_control_mobile}.so` tương ứng (từ chối mọi `libandroid_bridge*.so` khác hoặc legacy) và **mọi file `.so` bên trong APK** (kể cả `libjnidispatch.so` từ JNA `5.17.0@aar`) đạt alignment `>= 0x4000` (16KB page-size cho Android 15+ / Google Play).
 5. Kiểm tra chữ ký APK bằng `apksigner` (nếu có trong `ANDROID_HOME/build-tools`).
 
 ## Kiểm chứng cô lập APK & `.so`
@@ -83,14 +88,17 @@ bash scripts/verify-artifact-isolation.sh --release --skip-desktop
 
 ## Kiến trúc cầu nối UniFFI & Gradle multi-flavor
 
-- **`platforms/android-bridge-core`**: Lõi dùng chung không chứa `uniffi` hay nhận diện biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs` dùng `session-runtime::LiveVoiceSession` + `PlatformPromptProfile::android()`, `jni_init.rs` giữ đúng 1 hàm JNI mỏng `nativeInitAndroidContext` cho `ndk_context`/`tracing-android`, cùng `llm_grounding.rs`, `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs` và bin `uniffi-bindgen` sau feature `bindgen-cli`).
+- **`platforms/android-device-core`**: Lõi điều khiển thiết bị Android không thoại dùng chung cho cả 3 flavor (`device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs`, `tools.rs` kết hợp `crates/llm-client` + `agent_tools::LlmScreenGrounder`), không phụ thuộc `uniffi`, `ndk-context`, `gemini-live`, hay `voice-audio`.
+- **`platforms/android-bridge-core`**: Lõi cầu nối dùng chung cho nhánh thoại (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile`), không chứa `uniffi` hay nhận diện biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs` dùng `session-runtime::LiveVoiceSession` + `PlatformPromptProfile::android()`, `jni_init.rs` giữ đúng 1 hàm JNI mỏng `nativeInitAndroidContext` cho `ndk_context`/`tracing-android`, và bin `uniffi-bindgen` sau feature `bindgen-cli`).
 - **`platforms/android-bridge-gewibu-voice-control-mobile`**: Gắn `variant-gewibu-voice-control`, bật `session-runtime/voice-fx`, `avatar-core`, `avatar-wgpu`, `playback-reference` và `agent-tools/avatar` (`set_avatar_state`), export UniFFI `libandroid_bridge_gewibu_voice_control_mobile.so` (kèm `AndroidVoiceFxConfig`) và cầu nối native `AvatarNativeBridge`.
 - **`platforms/android-bridge-gehihi-voice-control-mobile`**: Gắn `variant-gehihi-voice-control`, **không** bật `voice-fx` hay bất kỳ `avatar-*` nào, export UniFFI `libandroid_bridge_gehihi_voice_control_mobile.so` (chỉ dạng pill).
-- **`apps/android/uniffi-bindings-gewibu-voice-control-mobile`** & **`apps/android/uniffi-bindings-gehihi-voice-control-mobile`**: Hai Gradle library module độc lập chứa Kotlin binding sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
+- **`platforms/android-bridge-prompt-control-mobile`**: Lõi cầu nối không thoại dùng `prompt-agent` + `llm-client` + `android-device-core` (không kéo `android-bridge-core`, `gemini-live`, `voice-audio`, `avatar-*`, hay `ndk-context`), export UniFFI `libandroid_bridge_prompt_control_mobile.so`.
+- **`apps/android/uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}`**: Ba Gradle library module độc lập chứa Kotlin binding sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
 - **`apps/android/app`**:
   - `namespace = "com.gehihi.android"` dùng chung cho mã nguồn Kotlin/resources nền tảng dưới `src/main/`.
-  - `productFlavors` đặt `applicationId` riêng cho từng biến thể (`com.gewibuvoicecontrolmobile.android` vs `com.gehihivoicecontrolmobile.android`) và nối dependency cô lập (`"gewibuVoiceControlMobileImplementation"(project(":uniffi-bindings-gewibu-voice-control-mobile"))`, `"gehihiVoiceControlMobileImplementation"(project(":uniffi-bindings-gehihi-voice-control-mobile"))`).
-  - Mã nguồn, layout và strings riêng đặt tại `src/gewibuVoiceControlMobile/` và `src/gehihiVoiceControlMobile/` (bao gồm `gewibu_voice_control_mobile_{config|agent}`, `gehihi_voice_control_mobile_{config|agent}`, và các trường Voice FX / `FloatingAvatarOverlay` / `AvatarStorageManager` chỉ tồn tại ở `src/gewibuVoiceControlMobile/`).
+  - Mã nguồn chỉ dành cho thoại (`AgentForegroundService`, `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE`, UI phiên thoại) được cô lập tại **`src/voiceControl/`** (test tại `src/testVoiceControl/`) và chỉ nạp cho `gewibuVoiceControlMobile` và `gehihiVoiceControlMobile`.
+  - `productFlavors` đặt `applicationId` riêng cho từng biến thể (`com.gewibuvoicecontrolmobile.android`, `com.gehihivoicecontrolmobile.android`, `com.promptcontrolmobile.android`) và nối dependency cô lập tới `:uniffi-bindings-*` tương ứng.
+  - Mã nguồn, layout và strings riêng đặt tại `src/gewibuVoiceControlMobile/`, `src/gehihiVoiceControlMobile/`, và `src/promptControlMobile/` (`PromptForegroundService` chạy loại `dataSync`, prefs `prompt_control_mobile_config`, kênh `prompt_control_mobile_agent`).
   - Giữ nguyên kiểm tra nghiêm ngặt `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
 
 ## Cài đặt sideload qua `adb`
@@ -98,11 +106,14 @@ bash scripts/verify-artifact-isolation.sh --release --skip-desktop
 ```bash
 adb install -r apps/android/app/build/outputs/apk/gewibuVoiceControlMobile/debug/app-gewibuVoiceControlMobile-debug.apk
 adb install -r apps/android/app/build/outputs/apk/gehihiVoiceControlMobile/debug/app-gehihiVoiceControlMobile-debug.apk
+adb install -r apps/android/app/build/outputs/apk/promptControlMobile/debug/app-promptControlMobile-debug.apk
 ```
 
-## Cấu hình & 5 quyền cần cấp
+## Cấu hình & Quyền cần cấp
 
-Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Tavily Search, **LLM Grounding** cho định vị tọa độ màn hình (`platforms/android-bridge-core/src/llm_grounding.rs`, `AndroidGroundingConfig`), tùy chọn chung **`allowAiToSeeOverlay`** (mặc định tắt: ẩn overlay nổi khi tool chụp màn hình) và các nhóm công cụ. Riêng flavor **`gewibuVoiceControlMobile`** có thêm mục **Hiệu ứng giọng nói (Voice FX)** và **Nhân vật 3D (Avatar)**.
+Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`).
+- Với nhánh thoại (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile`): cấu hình Gemini Live, Tavily Search, **LLM Grounding**, **`allowAiToSeeOverlay`** và các nhóm công cụ. Riêng `gewibuVoiceControlMobile` có thêm mục **Hiệu ứng giọng nói (Voice FX)** và **Nhân vật 3D (Avatar)**.
+- Với **`promptControlMobile`**: cấu hình **Worker LLM**, **Reflection LLM** (tùy chọn, mặc định dùng chung Worker), **LLM Grounding**, `max_steps` (`1..=200`), `max_trajectory_images` (`1..=32`), `enable_reflection`, `tool_timeout_ms`, và Tavily Search — không có mục Gemini Live, micro, Voice FX hay Avatar.
 
 ### Nhân vật 3D nổi (chỉ `gewibuVoiceControlMobile`)
 
@@ -118,13 +129,22 @@ Tùy chọn nhà cung cấp **LLM Grounding** (dropdown):
   - Tùy chọn: **`API Key`**, **`Timeout ms`** (mặc định `20000`).
 - **`google-ai-studio`**:
   - Bắt buộc: **`Model`** (ví dụ `gemini-2.5-flash`) và **`Google AI Studio API Key`** riêng biệt (tách khỏi API key của Gemini Live).
-  - Tùy chọn: **`Base URL`** (mặc định `https://generativelanguage.googleapis.com`), **`Timeout ms`** (mặc định `20000`).
+  - Endpoint cố định: `https://generativelanguage.googleapis.com`; tùy chọn **`Timeout ms`** (mặc định `20000`).
+- **`gemini-platform-express`**:
+  - Bắt buộc: **`Model`** và **`API Key`**.
+  - Endpoint cố định: `https://aiplatform.googleapis.com`; tùy chọn **`Timeout ms`** (mặc định `20000`).
 
-Cả hai provider đều dùng chung **universal JSON coordinate prompt chuẩn hóa `0..=1000`**. Điều khiển giao diện vẫn theo nguyên tắc **UI-tree-first** (`inspect_ui` / `click_node` là chính) và chỉ gọi LLM Grounding làm fallback trực quan qua `click_screen` / `drag_screen` khi cần — không tải model cục bộ hay suy luận trên thiết bị.
+Các provider đều dùng chung **universal JSON coordinate prompt chuẩn hóa `0..=1000`** qua `crates/llm-client`. Điều khiển giao diện vẫn theo nguyên tắc **UI-tree-first** (`inspect_ui` / `click_node` là chính) và chỉ gọi LLM Grounding làm fallback trực quan qua `click_screen` / `drag_screen` khi cần — không tải model cục bộ hay suy luận trên thiết bị.
 
-Cấp đủ 5 quyền:
-1. **Microphone (`RECORD_AUDIO`)**
-2. **Thông báo (`POST_NOTIFICATIONS`, Android 13+)**
-3. **Hiển thị trên ứng dụng khác (`SYSTEM_ALERT_WINDOW`)**
-4. **Sửa đổi cài đặt hệ thống (`WRITE_SETTINGS`)**
-5. **Dịch vụ trợ năng (`AccessibilityService`)** — trên Android 13+ với APK sideload, cần bật **"Cho phép cài đặt bị hạn chế" (Allow restricted settings)** trong Thông tin ứng dụng trước.
+**Quyền cần cấp:**
+- `gewibuVoiceControlMobile` / `gehihiVoiceControlMobile` (**5 quyền**):
+  1. **Microphone (`RECORD_AUDIO`)**
+  2. **Thông báo (`POST_NOTIFICATIONS`, Android 13+)**
+  3. **Hiển thị trên ứng dụng khác (`SYSTEM_ALERT_WINDOW`)**
+  4. **Sửa đổi cài đặt hệ thống (`WRITE_SETTINGS`)**
+  5. **Dịch vụ trợ năng (`AccessibilityService`)** — trên Android 13+ với APK sideload, cần bật **"Cho phép cài đặt bị hạn chế" (Allow restricted settings)** trong Thông tin ứng dụng trước.
+- `promptControlMobile` (**4 quyền** — **không** yêu cầu `RECORD_AUDIO` hay `FOREGROUND_SERVICE_MICROPHONE`):
+  1. **Thông báo (`POST_NOTIFICATIONS`, Android 13+)**
+  2. **Hiển thị trên ứng dụng khác (`SYSTEM_ALERT_WINDOW`)**
+  3. **Sửa đổi cài đặt hệ thống (`WRITE_SETTINGS`)**
+  4. **Dịch vụ trợ năng (`AccessibilityService`)**

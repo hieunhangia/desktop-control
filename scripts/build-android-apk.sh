@@ -9,10 +9,10 @@ SKIP_CHECKS=0
 
 usage() {
     cat <<EOF
-Usage: $0 [--variant <gewibu-voice-control-mobile|gehihi-voice-control-mobile|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
+Usage: $0 [--variant <gewibu-voice-control-mobile|gehihi-voice-control-mobile|prompt-control-mobile|all>] [--release] [--all-abis] [--skip-rust] [--skip-checks] [-h|--help]
 
 Options:
-  --variant <name>  Variant to build: gewibu-voice-control-mobile, gehihi-voice-control-mobile, or all (default: all)
+  --variant <name>  Variant to build: gewibu-voice-control-mobile, gehihi-voice-control-mobile, prompt-control-mobile, or all (default: all)
   --release         Build release APK (default: debug)
   --all-abis        Include arm64-v8a and x86_64 (default: arm64-v8a only)
   --skip-rust       Skip invoking build-android-rust.sh
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --variant requires a value (gewibu-voice-control-mobile|gehihi-voice-control-mobile|all)" >&2
+                echo "Error: --variant requires a value (gewibu-voice-control-mobile|gehihi-voice-control-mobile|prompt-control-mobile|all)" >&2
                 usage >&2
                 exit 1
             fi
@@ -63,9 +63,10 @@ done
 case "${VARIANT}" in
     gewibu-voice-control-mobile) VARIANTS=(gewibu-voice-control-mobile) ;;
     gehihi-voice-control-mobile) VARIANTS=(gehihi-voice-control-mobile) ;;
-    all) VARIANTS=(gewibu-voice-control-mobile gehihi-voice-control-mobile) ;;
+    prompt-control-mobile) VARIANTS=(prompt-control-mobile) ;;
+    all) VARIANTS=(gewibu-voice-control-mobile gehihi-voice-control-mobile prompt-control-mobile) ;;
     *)
-        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-control-mobile, gehihi-voice-control-mobile, or all)" >&2
+        echo "Error: invalid --variant '${VARIANT}' (expected gewibu-voice-control-mobile, gehihi-voice-control-mobile, prompt-control-mobile, or all)" >&2
         usage >&2
         exit 1
         ;;
@@ -142,6 +143,7 @@ for v in "${VARIANTS[@]}"; do
     case "${v}" in
         gewibu-voice-control-mobile) flavor_dir="gewibuVoiceControlMobile"; lib_slug="gewibu_voice_control_mobile" ;;
         gehihi-voice-control-mobile) flavor_dir="gehihiVoiceControlMobile"; lib_slug="gehihi_voice_control_mobile" ;;
+        prompt-control-mobile) flavor_dir="promptControlMobile"; lib_slug="prompt_control_mobile" ;;
     esac
     jni_dir="${REPO_ROOT}/apps/android/app/src/${flavor_dir}/jniLibs"
     expected_so="libandroid_bridge_${lib_slug}.so"
@@ -194,13 +196,16 @@ for v in "${VARIANTS[@]}"; do
             flavor_dir="gewibuVoiceControlMobile"
             lib_slug="gewibu_voice_control_mobile"
             V_CAP="GewibuVoiceControlMobile"
-            OTHER_SO="libandroid_bridge_gehihi_voice_control_mobile.so"
             ;;
         gehihi-voice-control-mobile)
             flavor_dir="gehihiVoiceControlMobile"
             lib_slug="gehihi_voice_control_mobile"
             V_CAP="GehihiVoiceControlMobile"
-            OTHER_SO="libandroid_bridge_gewibu_voice_control_mobile.so"
+            ;;
+        prompt-control-mobile)
+            flavor_dir="promptControlMobile"
+            lib_slug="prompt_control_mobile"
+            V_CAP="PromptControlMobile"
             ;;
     esac
     expected_so="libandroid_bridge_${lib_slug}.so"
@@ -227,11 +232,11 @@ for v in "${VARIANTS[@]}"; do
         exit 1
     fi
 
-    # Verify APK contains expected variant .so for each requested ABI and excludes the other variant's .so.
+    # Verify APK contains expected variant .so for each requested ABI and rejects any other libandroid_bridge*.so.
     python3 -c '
-import sys, zipfile
-apk, expected_so, other_so = sys.argv[1], sys.argv[2], sys.argv[3]
-abis = sys.argv[4:]
+import fnmatch, sys, zipfile
+apk, expected_so = sys.argv[1], sys.argv[2]
+abis = sys.argv[3:]
 with zipfile.ZipFile(apk) as z:
     names = z.namelist()
 for abi in abis:
@@ -239,11 +244,16 @@ for abi in abis:
     if req not in names:
         sys.stderr.write(f"Error: {apk} missing expected library {req}\n")
         sys.exit(1)
-foreign = [n for n in names if n.startswith("lib/") and n.endswith(f"/{other_so}")]
+foreign = [
+    n for n in names
+    if n.startswith("lib/") and n.endswith(".so")
+    and fnmatch.fnmatch(n.rsplit("/", 1)[-1], "libandroid_bridge*.so")
+    and n.rsplit("/", 1)[-1] != expected_so
+]
 if foreign:
-    sys.stderr.write(f"Error: {apk} contains foreign variant libraries: {foreign}\n")
+    sys.stderr.write(f"Error: {apk} contains foreign or legacy bridge libraries: {foreign}\n")
     sys.exit(1)
-' "${apk_path}" "${expected_so}" "${OTHER_SO}" "${REQUESTED_ABIS[@]}"
+' "${apk_path}" "${expected_so}" "${REQUESTED_ABIS[@]}"
 
     # Verify 16KB ELF LOAD alignment on every .so inside the APK.
     if [[ -n "${READELF_BIN}" ]]; then

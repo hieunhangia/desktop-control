@@ -22,6 +22,7 @@ import com.gehihi.android.config.AgentConfigStore
 import com.gehihi.android.databinding.ActivityMainBinding
 import com.gehihi.android.permissions.PermissionChecker
 import com.gehihi.android.permissions.PermissionStatus
+import com.gehihi.android.permissions.VoicePermissionChecker
 import com.gehihi.android.service.AgentForegroundService
 import com.gehihi.android.service.AgentRuntimeHub
 import com.gehihi.android.service.AgentSessionUiState
@@ -191,7 +192,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshState() {
-        lastPermissionStatus = PermissionChecker.checkAll(this)
+        lastPermissionStatus = VoicePermissionChecker.checkAll(this)
         updatePermissionRow(
             binding.statusMicrophone,
             binding.btnGrantMicrophone,

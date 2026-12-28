@@ -1,10 +1,18 @@
 # Tính năng chính
 
-Repository cung cấp **2 biến thể sản phẩm cô lập** trên cùng một nhánh `main`:
-- **`gewibu voice control desktop`** (`gewibu-voice-control-desktop`): Trợ lý anime hoạt bát (`em` / `senpai`, giọng mặc định `ja-jp-assistant-7`) kèm nhân vật 3D VRM/PMX + `.vrma`, Voice FX, theo dõi con trỏ chuột và `set_avatar_state`.
-- **`gehihi voice control desktop`** (`gehihi-voice-control-desktop`): Trợ lý công việc trung lập (`tôi` / `bạn`, giọng mặc định `Aoede`) với thanh công cụ gọn nhẹ, không kèm module/dependency 3D avatar hay Voice FX.
+Repository cung cấp **3 biến thể sản phẩm cô lập** trên cùng một nhánh `main`:
+- **`gewibu voice control desktop` / `mobile`** (`gewibu-voice-control-desktop`, `gewibuVoiceControlMobile`): Trợ lý anime hoạt bát (`em` / `senpai`, giọng mặc định `ja-jp-assistant-7`) kèm nhân vật 3D VRM/PMX + `.vrma`, Voice FX, theo dõi con trỏ chuột (Desktop) và `set_avatar_state`.
+- **`gehihi voice control desktop` / `mobile`** (`gehihi-voice-control-desktop`, `gehihiVoiceControlMobile`): Trợ lý công việc trung lập (`tôi` / `bạn`, giọng mặc định `Aoede`) với thanh công cụ / pill gọn nhẹ, không kèm module/dependency 3D avatar hay Voice FX.
+- **`Prompt Control Desktop` / `prompt control mobile`** (`prompt-control-desktop`, `promptControlMobile`): Trợ lý điều khiển màn hình bằng **câu lệnh văn bản qua HTTP request-response** (kiểu **Agent-S3**), **không** dùng Gemini Live realtime, **không** dùng micro/âm thanh, **không** kèm Voice FX hay Avatar 3D.
 
-## Tính năng dùng chung (`gewibu-voice-control-desktop` & `gehihi-voice-control-desktop`)
+## Nâng cấp độ tin cậy dùng chung (`voice-control` & `prompt-control`)
+
+- **Retry/backoff HTTP lỗi tạm thời (`crates/http-client`):** `send_with_retry` tự động thử lại tối đa 2 lần với backoff lũy thừa (`300 ms..2000 ms`) cho lỗi kết nối/timeout/body và mã `408`, `429`, `5xx` (tôn trọng header `Retry-After`).
+- **Xác minh sau thao tác 2 giai đoạn (`crates/agent-tools::verification`):** Chờ lần 1 (`450 ms`), nếu màn hình chưa đổi sẽ chờ bổ sung lần 2 (`550 ms`) trước khi kết luận `unchanged`, giảm báo động giả ở ứng dụng phản hồi chậm.
+- **Giới hạn timeout thực thi từng tool:** `ToolRegistry::execute_with_timeout` (`agent-core`), áp dụng đồng bộ trên cả `live-session` và `prompt-agent` (`PROMPT_TOOL_TIMEOUT_MS`, mặc định `45000 ms`).
+- **Client LLM thống nhất 3 nhà cung cấp (`crates/llm-client`):** `openai-compatible`, `google-ai-studio` (endpoint cố định `https://generativelanguage.googleapis.com`), và `gemini-platform-express` (endpoint cố định `https://aiplatform.googleapis.com`).
+
+## Tính năng chỉ dành cho nhánh thoại (`gewibu-voice-control-*` & `gehihi-voice-control-*`)
 
 - **Giao tiếp giọng nói 2 chiều thời gian thực (Gemini 4 Live):**
   - Thu âm micro và phát âm thanh phản hồi độ trễ thấp, hỗ trợ ngắt lời tự nhiên (barge-in).
@@ -24,16 +32,25 @@ Repository cung cấp **2 biến thể sản phẩm cô lập** trên cùng mộ
   - **Linux GNOME Wayland:** Tự động fallback về cửa sổ `winit` chuẩn luôn nổi mà không báo lỗi.
 - **Kiến trúc Plugin Tool mở rộng & an toàn thực thi:**
   - Chuẩn hóa qua `Tool` trait và `ToolRegistry`, tuần tự hóa thao tác giao diện qua mutex dùng chung: ở chế độ nhanh (`GEMINI_THINKING_LEVEL` để trống/`minimal`), tool hành động dùng `BLOCKING` (không gửi `scheduling`); ở chế độ suy nghĩ nền (`low`/`medium`/`high`), mọi tool được ép `NON_BLOCKING`.
-  - Xác minh trực quan sau thao tác (`agent-tools::verification`): đợi `450 ms` sau hành động, so sánh ảnh trước/sau bằng ngưỡng diff toàn cục `0.5%` / vùng ROI cục bộ `1.5%`, trả về `verified` (`true` / `false` / `null`), gắn `verification.frame_sent` khi gửi khung hình post-action, và đặt `ok: false` (kèm `action_dispatched: true`) khi `unchanged`.
+  - Xác minh trực quan sau thao tác (`agent-tools::verification`): đợi `450 ms` sau hành động (tối đa thêm `550 ms` settle giai đoạn 2), so sánh ảnh trước/sau bằng ngưỡng diff toàn cục `0.5%` / vùng ROI cục bộ `1.5%`, trả về `verified` (`true` / `false` / `null`), gắn `verification.frame_sent` khi gửi khung hình post-action, và đặt `ok: false` (kèm `action_dispatched: true`) khi `unchanged`.
   - Bảo vệ bằng blacklist từ chối cứng **`DesktopToolPolicy`** và nút dừng khẩn **`CancelActiveTools`** hiển thị ngay trên status pill khi có tool đang chạy.
   - Tích hợp sẵn các công cụ dùng chung: `web_search` (Tavily API khi có `TAVILY_API_KEY`), `type_text`, `press_hotkey`, `clipboard`, `click_screen` / `drag_screen` (khi cấu hình VLM), `scroll_screen`, `system_control`, và `wait`.
-- **Ứng dụng Android đa flavor (`gewibuVoiceControlMobile` & `gehihiVoiceControlMobile`, API 30+ / Android 11+):**
-  - Giao tiếp giọng nói 2 chiều với Gemini Live, chia sẻ màn hình liên tục **1 FPS** khi phiên đang chạy và chia sẻ màn hình đang bật (tạm nhường lúc `tool_running` hoặc `reconnecting`), hiển thị trạng thái qua **floating pill overlay** luôn nổi.
-  - Điều khiển thiết bị qua **`AccessibilityService`** theo kiến trúc **UI-Tree-First → LLM Grounding Fallback** (`device_control`: `open_app`, `list_apps`, `navigate`, `open_settings`, `inspect_ui`, `click_node`; `click_screen` / `drag_screen` ưu tiên UI tree trước và chỉ fallback LLM grounding khi thực sự cần).
-  - Hỗ trợ **LLM Grounding độc lập (`platforms/android-bridge-core/src/llm_grounding.rs`, `AndroidGroundingConfig`)** với các tùy chọn `off` / `openai-compatible` / `google-ai-studio` (API key Google AI Studio tách riêng khỏi Gemini Live, dùng chung JSON coordinate prompt chuẩn hóa `0..=1000`, `Timeout ms` mặc định `20000`) — không tải model cục bộ và không suy luận trên thiết bị.
-  - Kết nối lõi Rust qua **UniFFI 0.32** tách riêng (`platforms/android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile}`), truyền thẳng byte ảnh thô (`Vec<u8>`) và đạt chuẩn căn chỉnh trang nhớ **16KB** cho Android 15+.
+- **Ứng dụng Android đa flavor (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile`, `promptControlMobile`, API 30+ / Android 11+):**
+  - Nhánh thoại (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile`): giao tiếp giọng nói 2 chiều với Gemini Live, chia sẻ màn hình liên tục **1 FPS** khi phiên đang chạy và chia sẻ màn hình đang bật (tạm nhường lúc `tool_running` hoặc `reconnecting`), hiển thị trạng thái qua **floating pill overlay** luôn nổi.
+  - Điều khiển thiết bị qua **`AccessibilityService`** theo kiến trúc **UI-Tree-First → LLM Grounding Fallback** (`platforms/android-device-core`: `open_app`, `list_apps`, `navigate`, `open_settings`, `inspect_ui`, `click_node`; `click_screen` / `drag_screen` ưu tiên UI tree trước và chỉ fallback LLM grounding khi thực sự cần).
+  - Hỗ trợ **LLM Grounding độc lập (`crates/llm-client` + `agent_tools::LlmScreenGrounder` / `platforms/android-device-core/src/tools.rs`)** với các tùy chọn `off` / `openai-compatible` / `google-ai-studio` / `gemini-platform-express` (API key Google tách riêng khỏi Gemini Live, hai provider Google dùng endpoint cố định, JSON coordinate prompt chuẩn hóa `0..=1000`, `Timeout ms` mặc định `20000`) — không tải model cục bộ và không suy luận trên thiết bị.
+  - Kết nối lõi Rust qua **UniFFI 0.32** tách riêng (`platforms/android-device-core`, `platforms/android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}`), truyền thẳng byte ảnh thô (`Vec<u8>`) và đạt chuẩn căn chỉnh trang nhớ **16KB** cho Android 15+.
 
-## Tính năng chỉ dành cho `gewibu-voice-control-desktop`
+## Tính năng chỉ dành cho nhánh `prompt-control` (`prompt-control-desktop` & `promptControlMobile`)
+
+- **Kiến trúc Agent-S3 thuần văn bản (HTTP request-response):** Chạy qua `crates/prompt-agent` và `crates/llm-client`, **không** mở WebSocket thoại realtime, **không** dùng micro/âm thanh.
+- **Worker LLM + Reflection LLM tùy chọn:** Worker chọn hành động ở mỗi bước; Reflection tự kiểm tra tiến độ/sai lệch sau hành động (mặc định dùng chung cấu hình Worker nếu không ghi đè).
+- **Trajectory Image Windowing:** Chỉ giữ lại tối đa `N` ảnh chụp màn hình gần nhất trong context (`PROMPT_MAX_TRAJECTORY_IMAGES`, mặc định `8`) để kiểm soát chi phí token và bộ nhớ.
+- **Working Memory & meta-tools:** Tích hợp sẵn **`save_note`**, **`finish_task`**, **`fail_task`** giúp lưu ghi chú giữa các bước và kết thúc tác vụ minh bạch.
+- **Desktop (`apps/prompt-control-desktop`):** Hỗ trợ Linux Wayland + Windows; hỗ trợ chọn một trong hai backend grounding (`GROUNDING_LLM_*` hoặc `VLM_*`, loại trừ lẫn nhau).
+- **Android (`promptControlMobile`):** Chỉ yêu cầu **4 quyền** (không `RECORD_AUDIO`, không `FOREGROUND_SERVICE_MICROPHONE`), chạy nền qua `PromptForegroundService` (`dataSync`).
+
+## Tính năng chỉ dành cho `gewibu-voice-control-desktop` & `gewibuVoiceControlMobile`
 
 - **Biến đổi giọng nói Anime thời gian thực (`Voice FX`, feature `voice-fx`):** Có mặt trên cả Desktop (`gewibu-voice-control-desktop`) và Android (`android-bridge-gewibu-voice-control-mobile` / flavor `gewibuVoiceControlMobile`) ngay trên luồng phát 24 kHz, tương thích AEC3 và lip-sync.
 - **Hệ thống nhân vật 3D VRM 0.0 / 1.0, PMX 2.0 / 2.1 & `.vrma` (chỉ Desktop `gewibu-voice-control-desktop`, feature `avatar` + `playback-reference` + `cursor-tracking`):**

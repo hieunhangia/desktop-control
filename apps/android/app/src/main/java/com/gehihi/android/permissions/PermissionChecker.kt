@@ -27,12 +27,7 @@ object PermissionChecker {
     const val ACCESSIBILITY_SERVICE_CLASS =
         "com.gehihi.android.accessibility.AgentAccessibilityService"
 
-    fun checkAll(context: Context): PermissionStatus {
-        val micGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-
+    fun checkCore(context: Context, microphoneGranted: Boolean = false): PermissionStatus {
         val notificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
@@ -56,7 +51,7 @@ object PermissionChecker {
         )
 
         return PermissionStatus(
-            microphone = micGranted,
+            microphone = microphoneGranted,
             notifications = notificationsGranted,
             overlay = overlayGranted,
             writeSettings = writeSettingsGranted,

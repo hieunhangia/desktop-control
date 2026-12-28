@@ -33,21 +33,27 @@ echo "==> [1/6] Static Artifact & Source Isolation (--tree-only)"
 bash "${SCRIPT_DIR}/verify-artifact-isolation.sh" --tree-only
 
 echo "==> [2/6] Isolated Feature-OFF Checks (--no-default-features)"
-cargo clippy -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-ui -p platform-desktop-common -p platform-wayland --no-default-features --all-targets -- -D warnings
-cargo test -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-ui -p platform-desktop-common -p platform-wayland --no-default-features
+cargo clippy -p agent-core -p http-client -p vlm-client -p llm-client -p prompt-agent -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-platform -p desktop-ui -p platform-desktop-common -p platform-wayland -p android-device-core --no-default-features --all-targets -- -D warnings
+cargo test -p agent-core -p http-client -p vlm-client -p llm-client -p prompt-agent -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-platform -p desktop-ui -p platform-desktop-common -p platform-wayland -p android-device-core --no-default-features
 
 echo "==> [3/6] Isolated Per-Variant Clippy & Tests"
 cargo clippy -p gehihi-voice-control-desktop --all-targets -- -D warnings
 cargo clippy -p gewibu-voice-control-desktop --all-targets -- -D warnings
+cargo clippy -p prompt-control-desktop --all-targets -- -D warnings
+cargo clippy -p android-device-core --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --all-targets -- -D warnings
 cargo clippy -p android-bridge-core --features bindgen-cli --all-targets -- -D warnings
 cargo clippy -p android-bridge-gehihi-voice-control-mobile --all-targets -- -D warnings
 cargo clippy -p android-bridge-gewibu-voice-control-mobile --all-targets -- -D warnings
+cargo clippy -p android-bridge-prompt-control-mobile --all-targets -- -D warnings
 cargo test -p gehihi-voice-control-desktop
 cargo test -p gewibu-voice-control-desktop
+cargo test -p prompt-control-desktop
+cargo test -p android-device-core
 cargo test -p android-bridge-core
 cargo test -p android-bridge-gehihi-voice-control-mobile
 cargo test -p android-bridge-gewibu-voice-control-mobile
+cargo test -p android-bridge-prompt-control-mobile
 
 echo "==> [4/6] Full Workspace Clippy & Tests"
 cargo clippy --workspace --all-targets -- -D warnings
@@ -60,6 +66,7 @@ if [[ "${SKIP_WINDOWS}" -eq 0 ]]; then
     if cargo xwin --version >/dev/null 2>&1; then
         cargo xwin check --target x86_64-pc-windows-msvc -p gehihi-voice-control-desktop
         cargo xwin check --target x86_64-pc-windows-msvc -p gewibu-voice-control-desktop
+        cargo xwin check --target x86_64-pc-windows-msvc -p prompt-control-desktop
     fi
 else
     echo "==> [5/6] Skipping Windows cross-check (--skip-windows)"
@@ -71,7 +78,7 @@ if [[ "${SKIP_ANDROID}" -eq 0 ]]; then
     if [[ -d "${ANDROID_HOME}" ]]; then
         ANDROID_HOME="${ANDROID_HOME}" "${REPO_ROOT}/apps/android/gradlew" \
             -p "${REPO_ROOT}/apps/android" \
-            testGewibuVoiceControlMobileDebugUnitTest testGehihiVoiceControlMobileDebugUnitTest lintGewibuVoiceControlMobileDebug lintGehihiVoiceControlMobileDebug --no-daemon
+            testGewibuVoiceControlMobileDebugUnitTest testGehihiVoiceControlMobileDebugUnitTest testPromptControlMobileDebugUnitTest lintGewibuVoiceControlMobileDebug lintGehihiVoiceControlMobileDebug lintPromptControlMobileDebug --no-daemon
     else
         echo "Warning: ANDROID_HOME not found at ${ANDROID_HOME}; skipping Gradle checks."
     fi

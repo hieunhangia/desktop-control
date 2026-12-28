@@ -181,7 +181,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshState() {
-        lastPermissionStatus = PermissionChecker.checkAll(this)
+        lastPermissionStatus = PermissionChecker.checkCore(this)
         updatePermissionRow(
             binding.statusNotifications,
             binding.btnGrantNotifications,
