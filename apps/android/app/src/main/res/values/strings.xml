@@ -35,8 +35,10 @@
     <string name="hint_grounding_base_url_openai">Địa chỉ máy chủ (vd: https://api.openai.com/v1)</string>
     <string name="hint_grounding_model_openai">Tên mô hình (vd: gpt-4o-mini)</string>
     <string name="hint_grounding_model_google">Tên mô hình (vd: gemini-2.5-flash)</string>
+    <string name="hint_grounding_model_gemini_platform_express">Tên mô hình (vd: gemini-2.5-flash)</string>
     <string name="hint_grounding_api_key_openai">Khóa truy cập (tùy chọn)</string>
     <string name="hint_grounding_api_key_google">Khóa Google AI Studio (bắt buộc)</string>
+    <string name="hint_grounding_api_key_gemini_platform_express">Khóa Gemini Platform Express (bắt buộc)</string>
     <string name="hint_grounding_timeout_ms">Thời gian chờ tối đa (mili giây, mặc định 20000)</string>
     <string name="hint_max_tool_calls_per_turn">Số bước tối đa mỗi lượt trả lời (1–500)</string>
 
@@ -53,6 +55,7 @@
     <string name="option_grounding_off">Tắt (chỉ đọc giao diện có sẵn)</string>
     <string name="option_grounding_openai">Máy chủ chuẩn OpenAI</string>
     <string name="option_grounding_google">Google AI Studio</string>
+    <string name="option_grounding_gemini_platform_express">Gemini Platform (Express Mode)</string>
 
     <string name="label_tool_web_search">Tìm kiếm thông tin trên mạng</string>
     <string name="label_tool_type_text">Tự động nhập chữ</string>

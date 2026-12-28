@@ -107,6 +107,22 @@ class SettingsStateAndLabelsTest {
     }
 
     @Test
+    fun computeSettingsActionState_savedExpressWithStaleBaseUrl_disablesSaveEnablesReset() {
+        val saved = AgentConfig.defaults().copy(
+            geminiApiKey = "gem",
+            groundingProvider = CoreAgentConfig.GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS,
+            groundingModel = "gemini-2.5-flash",
+            groundingApiKey = "express-key"
+        ).normalized()
+        val candidate = saved.copy(
+            groundingBaseUrl = "https://stale.example/v1"
+        )
+        val state = computeSettingsActionState(saved, candidate)
+        assertFalse(state.canSave)
+        assertTrue(state.canResetToDefaults)
+    }
+
+    @Test
     fun computeSettingsActionState_nullCandidate_enablesBoth() {
         val saved = AgentConfig.defaults().normalized()
         val state = computeSettingsActionState(saved, null)

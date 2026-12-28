@@ -177,6 +177,30 @@ class CoreAgentConfigTest {
         assertFalse(googleCustomUrl.isGroundingConfigured())
         assertTrue(googleCustomUrl.validate().any { it.contains("Google AI Studio") })
         assertNull(googleCustomUrl.toGroundingBridgeConfig()?.baseUrl)
+
+        for (expressModel in listOf(
+            "gemini-2.5-flash",
+            "models/gemini-2.5-flash",
+            "publishers/google/models/gemini-2.5-flash"
+        )) {
+            val express = AgentConfig(
+                geminiApiKey = "k",
+                enabledTools = noWeb,
+                groundingProvider = "  Gemini-Platform-Express  ",
+                groundingBaseUrl = "   ",
+                groundingModel = "  $expressModel  ",
+                groundingApiKey = "  express-key  ",
+                groundingTimeoutMs = "3500"
+            )
+            assertTrue("Expected valid for '$expressModel'", express.isGroundingConfigured())
+            assertTrue("Expected no errors for '$expressModel'", express.validate().isEmpty())
+            val expressBridge = express.toGroundingBridgeConfig()!!
+            assertEquals("gemini-platform-express", expressBridge.provider)
+            assertNull(expressBridge.baseUrl)
+            assertEquals(expressModel, expressBridge.model)
+            assertEquals("express-key", expressBridge.apiKey)
+            assertEquals(3500uL, expressBridge.timeoutMs)
+        }
     }
 
     @Test
@@ -192,7 +216,11 @@ class CoreAgentConfigTest {
             assertFalse(cfg.isGroundingConfigured())
             assertTrue(
                 "Expected provider error for '$legacyProvider'",
-                cfg.validate().any { it.contains("openai-compatible") && it.contains("google-ai-studio") }
+                cfg.validate().any {
+                    it.contains("openai-compatible") &&
+                        it.contains("google-ai-studio") &&
+                        it.contains("gemini-platform-express")
+                }
             )
         }
 
@@ -254,6 +282,47 @@ class CoreAgentConfigTest {
         )
         assertFalse(badGoogleUrl.isGroundingConfigured())
         assertTrue(badGoogleUrl.validate().any { it.contains("Google AI Studio dùng địa chỉ máy chủ mặc định") })
+
+        for (badExpressModel in listOf(
+            "publishers/google/models/",
+            "models/",
+            "a/b",
+            "m?x",
+            "m#f",
+            "m n"
+        )) {
+            val cfg = AgentConfig(
+                geminiApiKey = "k",
+                groundingProvider = "gemini-platform-express",
+                groundingModel = badExpressModel,
+                groundingApiKey = "express-key"
+            )
+            assertFalse(cfg.isGroundingConfigured())
+            assertTrue(
+                "Expected express model error for '$badExpressModel'",
+                cfg.validate().any { it.contains("Model Gemini Platform (Express Mode)") }
+            )
+        }
+
+        val missingExpressKey = AgentConfig(
+            geminiApiKey = "main-gemini-key-must-not-be-reused",
+            groundingProvider = "gemini-platform-express",
+            groundingModel = "gemini-2.5-flash",
+            groundingApiKey = "   "
+        )
+        assertFalse(missingExpressKey.isGroundingConfigured())
+        assertTrue(missingExpressKey.validate().any { it.contains("Khóa Gemini Platform (Express Mode)") })
+
+        val badExpressUrl = AgentConfig(
+            geminiApiKey = "k",
+            groundingProvider = "gemini-platform-express",
+            groundingBaseUrl = "https://custom.example.com",
+            groundingModel = "gemini-2.5-flash",
+            groundingApiKey = "express-key"
+        )
+        assertFalse(badExpressUrl.isGroundingConfigured())
+        assertTrue(badExpressUrl.validate().any { it.contains("Gemini Platform (Express Mode) dùng địa chỉ máy chủ mặc định") })
+        assertNull(badExpressUrl.toGroundingBridgeConfig()?.baseUrl)
 
         for (badTimeout in listOf("0", "-1", "abc")) {
             val cfg = AgentConfig(
@@ -396,6 +465,20 @@ class CoreAgentConfigTest {
         assertEquals("gemini-2.5-flash", google.groundingModel)
         assertEquals("gk", google.groundingApiKey)
         assertEquals("5000", google.groundingTimeoutMs)
+
+        val express = AgentConfig(
+            geminiApiKey = "gem",
+            groundingProvider = "  Gemini-Platform-Express  ",
+            groundingBaseUrl = "  https://proxy.example.com  ",
+            groundingModel = "  gemini-2.5-flash  ",
+            groundingApiKey = "  ek  ",
+            groundingTimeoutMs = "  4000  "
+        ).normalizedCoreData()
+        assertEquals("gemini-platform-express", express.groundingProvider)
+        assertEquals("", express.groundingBaseUrl)
+        assertEquals("gemini-2.5-flash", express.groundingModel)
+        assertEquals("ek", express.groundingApiKey)
+        assertEquals("4000", express.groundingTimeoutMs)
 
         val openai = AgentConfig(
             geminiApiKey = "gem",

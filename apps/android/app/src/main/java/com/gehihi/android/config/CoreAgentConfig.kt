@@ -39,7 +39,7 @@ interface CoreAgentConfig {
         val provider = normalizeGroundingProvider(groundingProvider)
         return AndroidGroundingConfig(
             provider = provider,
-            baseUrl = if (provider == GROUNDING_PROVIDER_GOOGLE) {
+            baseUrl = if (usesHardcodedGroundingBaseUrl(provider)) {
                 null
             } else {
                 groundingBaseUrl.trim().takeIf { it.isNotEmpty() }
@@ -128,6 +128,26 @@ interface CoreAgentConfig {
                     errors.add("Google AI Studio dùng địa chỉ máy chủ mặc định, không hỗ trợ nhập địa chỉ tùy chỉnh.")
                 }
             }
+            GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS -> {
+                if (model.isNotEmpty()) {
+                    val normalizedModel = if (model.startsWith("publishers/google/models/")) {
+                        model.removePrefix("publishers/google/models/")
+                    } else {
+                        model.removePrefix("models/")
+                    }
+                    if (normalizedModel.isEmpty() ||
+                        normalizedModel.any { it.isWhitespace() || it == '?' || it == '#' || it == '/' }
+                    ) {
+                        errors.add("Model Gemini Platform (Express Mode) không hợp lệ (không được chứa khoảng trắng, ?, #, /).")
+                    }
+                }
+                if (groundingApiKey.trim().isEmpty()) {
+                    errors.add("Khóa Gemini Platform (Express Mode) không được để trống.")
+                }
+                if (trimmedBaseUrl.isNotEmpty()) {
+                    errors.add("Gemini Platform (Express Mode) dùng địa chỉ máy chủ mặc định, không hỗ trợ nhập địa chỉ tùy chỉnh.")
+                }
+            }
         }
         val trimmedTimeout = groundingTimeoutMs.trim()
         if (trimmedTimeout.isNotEmpty()) {
@@ -165,8 +185,16 @@ interface CoreAgentConfig {
         const val GROUNDING_PROVIDER_OFF = "off"
         const val GROUNDING_PROVIDER_OPENAI = "openai-compatible"
         const val GROUNDING_PROVIDER_GOOGLE = "google-ai-studio"
-        val GROUNDING_PROVIDERS = listOf(GROUNDING_PROVIDER_OPENAI, GROUNDING_PROVIDER_GOOGLE)
+        const val GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS = "gemini-platform-express"
+        val GROUNDING_PROVIDERS = listOf(
+            GROUNDING_PROVIDER_OPENAI,
+            GROUNDING_PROVIDER_GOOGLE,
+            GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS
+        )
         val GROUNDING_PROVIDER_OPTIONS = listOf(GROUNDING_PROVIDER_OFF) + GROUNDING_PROVIDERS
+
+        internal fun usesHardcodedGroundingBaseUrl(provider: String): Boolean =
+            provider == GROUNDING_PROVIDER_GOOGLE || provider == GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS
 
         internal fun normalizeGroundingProvider(raw: String): String {
             val normalized = raw.trim().lowercase()

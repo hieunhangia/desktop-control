@@ -154,6 +154,12 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
                 binding.layoutGroundingModel.hint = getString(R.string.hint_grounding_model_google)
                 binding.layoutGroundingApiKey.hint = getString(R.string.hint_grounding_api_key_google)
             }
+            CoreAgentConfig.GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS -> {
+                binding.containerGroundingApiFields.visibility = View.VISIBLE
+                binding.layoutGroundingBaseUrl.visibility = View.GONE
+                binding.layoutGroundingModel.hint = getString(R.string.hint_grounding_model_gemini_platform_express)
+                binding.layoutGroundingApiKey.hint = getString(R.string.hint_grounding_api_key_gemini_platform_express)
+            }
             else -> {
                 binding.containerGroundingApiFields.visibility = View.VISIBLE
                 binding.layoutGroundingBaseUrl.visibility = View.VISIBLE
@@ -234,7 +240,7 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
             rawGroundingProvider.isNotEmpty() && rawGroundingProvider != CoreAgentConfig.GROUNDING_PROVIDER_OFF
         val groundingProvider = if (groundingEnabled) rawGroundingProvider else ""
         val groundingBaseUrl =
-            if (groundingEnabled && groundingProvider != CoreAgentConfig.GROUNDING_PROVIDER_GOOGLE) {
+            if (groundingEnabled && groundingProvider == CoreAgentConfig.GROUNDING_PROVIDER_OPENAI) {
                 binding.inputGroundingBaseUrl.text?.toString().orEmpty().trim()
             } else {
                 ""

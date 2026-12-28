@@ -31,6 +31,10 @@ object SettingsDisplayLabels {
         LabeledOption(
             CoreAgentConfig.GROUNDING_PROVIDER_GOOGLE,
             context.getString(R.string.option_grounding_google)
+        ),
+        LabeledOption(
+            CoreAgentConfig.GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS,
+            context.getString(R.string.option_grounding_gemini_platform_express)
         )
     )
 

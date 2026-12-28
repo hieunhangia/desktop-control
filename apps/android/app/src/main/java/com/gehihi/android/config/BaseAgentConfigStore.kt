@@ -62,7 +62,7 @@ abstract class BaseAgentConfigStore(context: Context) {
 
         val rawGroundingBaseUrl = prefs.getString(KEY_GROUNDING_BASE_URL, "") ?: ""
         val groundingBaseUrl =
-            if (groundingProvider == CoreAgentConfig.GROUNDING_PROVIDER_GOOGLE || groundingProvider.isEmpty()) {
+            if (groundingProvider != CoreAgentConfig.GROUNDING_PROVIDER_OPENAI) {
                 ""
             } else {
                 rawGroundingBaseUrl
@@ -105,7 +105,7 @@ abstract class BaseAgentConfigStore(context: Context) {
     private fun saveCore(editor: SharedPreferences.Editor, config: CoreAgentConfig) {
         val groundingProvider = CoreAgentConfig.normalizeGroundingProvider(config.groundingProvider)
         val groundingBaseUrl =
-            if (groundingProvider == CoreAgentConfig.GROUNDING_PROVIDER_GOOGLE || groundingProvider.isEmpty()) {
+            if (groundingProvider != CoreAgentConfig.GROUNDING_PROVIDER_OPENAI) {
                 ""
             } else {
                 config.groundingBaseUrl.trim()
