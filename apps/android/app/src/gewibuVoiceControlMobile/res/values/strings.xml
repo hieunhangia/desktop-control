@@ -38,6 +38,7 @@
     <string name="msg_avatar_delete_missing">Không tìm thấy mô hình để xóa.</string>
     <string name="dialog_delete_avatar_title">Xóa mô hình 3D</string>
     <string name="dialog_delete_avatar_message">Bạn có chắc muốn xóa mô hình \"%1$s\" khỏi thiết bị?</string>
+    <string name="dialog_delete_avatar_pack_message">Mô hình \"%1$s\" nằm trong gói/thư mục \"%2$s\". Xóa sẽ gỡ bỏ toàn bộ gói này cùng các biến thể khác bên trong. Bạn có chắc muốn xóa?</string>
     <string name="btn_delete_confirm">Xóa</string>
     <string name="cd_avatar_scale">Đổi kích thước hiển thị avatar</string>
     <string name="notification_channel_name">Phiên trợ lý gewibu voice control mobile</string>

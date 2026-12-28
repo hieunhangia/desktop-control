@@ -94,7 +94,7 @@ internal class AvatarRenderController(
     }
 
     override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-        if (destroyed || !surfaceAttached) return
+        if (destroyed) return
         val safeDensity = if (density.isFinite() && density > 0f) density else 1f
         submitGpu {
             val handle = rendererHandle
@@ -220,27 +220,20 @@ internal class AvatarRenderController(
         stopScheduling()
         surfaceAttached = false
 
-        val latch = CountDownLatch(1)
-        val submitted = submitGpu {
-            try {
-                val handle = rendererHandle
-                rendererHandle = 0L
-                if (handle != 0L) {
-                    AvatarNativeBridge.nativeDetachSurface(handle)
-                    AvatarNativeBridge.nativeDestroyRenderer(handle)
-                }
-            } finally {
-                latch.countDown()
+        submitGpu {
+            val handle = rendererHandle
+            rendererHandle = 0L
+            if (handle != 0L) {
+                AvatarNativeBridge.nativeDetachSurface(handle)
+                AvatarNativeBridge.nativeDestroyRenderer(handle)
             }
         }
-        if (submitted) {
-            try {
-                latch.await(DETACH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
+        gpuExecutor.shutdown()
+        try {
+            gpuExecutor.awaitTermination(DETACH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
-        gpuExecutor.shutdownNow()
     }
 
     private fun startScheduling() {

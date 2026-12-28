@@ -146,7 +146,7 @@ CHECKS = [
             "apps/android/app/src/main",
             "apps/android/app/proguard-rules.pro",
         ],
-        r"gewibu-voice-control-(?:desktop|mobile)|gewibu_voice_control_(?:desktop|mobile)|gewibu voice control (?:desktop|mobile)|gehihi-voice-control-(?:desktop|mobile)|gehihi_voice_control_(?:desktop|mobile)|gehihi voice control (?:desktop|mobile)|com\.gewibuvoicecontrolmobile|com\.gehihivoicecontrolmobile|android_bridge_gewibu_voice_control_mobile|android_bridge_gehihi_voice_control_mobile|variant[-_]gewibu[-_]voice[-_]control|variant[-_]gehihi[-_]voice[-_]control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập",
+        r"gewibu-voice-control-(?:desktop|mobile)|gewibu_voice_control_(?:desktop|mobile)|gewibu voice control (?:desktop|mobile)|gehihi-voice-control-(?:desktop|mobile)|gehihi_voice_control_(?:desktop|mobile)|gehihi voice control (?:desktop|mobile)|com\.gewibuvoicecontrolmobile|com\.gehihivoicecontrolmobile|android_bridge_gewibu_voice_control_mobile|android_bridge_gehihi_voice_control_mobile|variant[-_]gewibu[-_]voice[-_]control|variant[-_]gehihi[-_]voice[-_]control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập|FloatingAvatarOverlay|AvatarNativeBridge|AvatarStorageManager|AvatarScalePreset|section_settings_avatar|view_floating_avatar",
     ),
     (
         "android gehihiVoiceControlMobile flavor & bindings",

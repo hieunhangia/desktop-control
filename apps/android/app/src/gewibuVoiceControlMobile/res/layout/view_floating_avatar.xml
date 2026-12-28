@@ -39,20 +39,6 @@
                 android:layout_height="8dp"
                 android:background="@drawable/bg_status_dot" />
 
-            <ImageButton
-                android:id="@+id/btnAvatarCancel"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/bg_pill_icon_button"
-                android:contentDescription="@string/cd_pill_cancel"
-                android:padding="5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_pill_cancel"
-                android:visibility="gone"
-                app:tint="#FFB74D"
-                tools:ignore="TouchTargetSizeCheck" />
-
         </LinearLayout>
 
         <LinearLayout
@@ -119,24 +105,38 @@
 
             <ImageButton
                 android:id="@+id/btnAvatarMic"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:background="@drawable/bg_pill_icon_button"
                 android:contentDescription="@string/btn_mute_mic"
-                android:padding="6dp"
+                android:padding="5dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_pill_mic"
                 app:tint="@android:color/white"
                 tools:ignore="TouchTargetSizeCheck" />
 
             <ImageButton
+                android:id="@+id/btnAvatarCancel"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_pill_icon_button"
+                android:contentDescription="@string/cd_pill_cancel"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_pill_cancel"
+                android:visibility="gone"
+                app:tint="#FFB74D"
+                tools:ignore="TouchTargetSizeCheck" />
+
+            <ImageButton
                 android:id="@+id/btnAvatarStop"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_marginStart="4dp"
                 android:background="@drawable/bg_pill_icon_button"
                 android:contentDescription="@string/cd_pill_stop"
-                android:padding="6dp"
+                android:padding="5dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_pill_stop"
                 app:tint="#FF6E6E"

@@ -107,6 +107,66 @@ class StaticContractGuardsTest {
     }
 
     @Test
+    fun avatarNativeBridgeExternalFunctions_matchGewibuRustJniExports() {
+        val appDir = resolveAppDir()
+        val repoRoot = resolveRepoRoot(appDir)
+
+        val avatarBridgeFile = File(
+            appDir,
+            "src/gewibuVoiceControlMobile/java/com/gehihi/android/avatar/AvatarNativeBridge.kt"
+        )
+        assertTrue("Missing AvatarNativeBridge.kt: $avatarBridgeFile", avatarBridgeFile.isFile)
+
+        val rendererFile = File(
+            repoRoot,
+            "platforms/android-bridge-gewibu-voice-control-mobile/src/avatar_renderer.rs"
+        )
+        assertTrue("Missing avatar_renderer.rs: $rendererFile", rendererFile.isFile)
+
+        val ktRegex = Regex("""\bexternal\s+fun\s+(native[A-Za-z0-9_]+)\s*\(""")
+        val rsRegex = Regex("""\bfn\s+Java_com_gehihi_android_avatar_AvatarNativeBridge_(native[A-Za-z0-9_]+)\s*\(""")
+
+        val kotlinFns = ktRegex.findAll(avatarBridgeFile.readText())
+            .map { it.groupValues[1] }
+            .toSortedSet()
+        assertTrue("Expected at least one external JNI function in AvatarNativeBridge.kt", kotlinFns.isNotEmpty())
+
+        val rustFns = rsRegex.findAll(rendererFile.readText())
+            .map { it.groupValues[1] }
+            .toSortedSet()
+        assertEquals(
+            "AvatarNativeBridge.kt <-> avatar_renderer.rs mismatch. " +
+                "Missing in Rust: ${kotlinFns - rustFns}, orphan in Rust: ${rustFns - kotlinFns}",
+            kotlinFns,
+            rustFns
+        )
+
+        val gehihiCrateDir = File(repoRoot, "platforms/android-bridge-gehihi-voice-control-mobile")
+        assertTrue("Missing gehihi bridge crate dir: $gehihiCrateDir", gehihiCrateDir.isDirectory)
+        val gehihiHits = gehihiCrateDir.walkTopDown()
+            .filter { it.isFile && it.extension == "rs" }
+            .filter { it.readText().contains("AvatarNativeBridge") }
+            .map { it.relativeTo(repoRoot).path }
+            .toList()
+        assertTrue(
+            "Expected zero AvatarNativeBridge JNI exports in gehihi bridge crate, found: $gehihiHits",
+            gehihiHits.isEmpty()
+        )
+    }
+
+    @Test
+    fun gewibuProguardRules_keepAvatarNativeBridge() {
+        val appDir = resolveAppDir()
+        val proguardFile = File(appDir, "src/gewibuVoiceControlMobile/proguard-rules-gewibu.pro")
+        assertTrue("Missing proguard-rules-gewibu.pro: $proguardFile", proguardFile.isFile)
+        val proguard = proguardFile.readText()
+        assertTrue(
+            "proguard-rules-gewibu.pro must keep com.gehihi.android.avatar.AvatarNativeBridge",
+            proguard.contains("-keep class com.gehihi.android.avatar.AvatarNativeBridge")
+        )
+    }
+
+    @Test
     fun proguardRulesAndManifest_areVariantNeutral() {
         val appDir = resolveAppDir()
         val proguard = File(appDir, "proguard-rules.pro").readText()

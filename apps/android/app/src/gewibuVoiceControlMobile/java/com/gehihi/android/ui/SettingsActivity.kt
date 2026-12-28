@@ -2,6 +2,7 @@ package com.gehihi.android.ui
 
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -53,6 +54,7 @@ class SettingsActivity : BaseSettingsActivity() {
     private var avatarModelOptions: List<LabeledOption> = emptyList()
     private var availableModelLabels: Set<String> = emptySet()
     private var selectedAvatarModelKey: String = ""
+    private var catalogLoaded: Boolean = false
     private var variantChangeCallback: (() -> Unit)? = null
 
     private val importModelLauncher =
@@ -128,6 +130,24 @@ class SettingsActivity : BaseSettingsActivity() {
 
         bindAvatarActionButtons()
         refreshAvatarCatalog()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_SELECTED_AVATAR_MODEL, selectedAvatarModelKey)
+        outState.putStringArrayList(KEY_AVAILABLE_MODEL_LABELS, ArrayList(availableModelLabels))
+        outState.putBoolean(KEY_CATALOG_LOADED, catalogLoaded)
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        selectedAvatarModelKey = savedInstanceState.getString(KEY_SELECTED_AVATAR_MODEL).orEmpty()
+        availableModelLabels = savedInstanceState
+            .getStringArrayList(KEY_AVAILABLE_MODEL_LABELS)
+            ?.toSet()
+            .orEmpty()
+        catalogLoaded = savedInstanceState.getBoolean(KEY_CATALOG_LOADED, false)
+        rebuildAvatarModelDropdown(availableModelLabels.toList().sorted())
+        super.onRestoreInstanceState(savedInstanceState)
     }
 
     override fun setupVariantDropdowns() {
@@ -251,9 +271,18 @@ class SettingsActivity : BaseSettingsActivity() {
     }
 
     private fun confirmDeleteAvatar(label: String) {
+        val message = if (label.contains('/')) {
+            getString(
+                R.string.dialog_delete_avatar_pack_message,
+                label,
+                AvatarStorageManager.topLevelNameForLabel(label)
+            )
+        } else {
+            getString(R.string.dialog_delete_avatar_message, label)
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.dialog_delete_avatar_title)
-            .setMessage(getString(R.string.dialog_delete_avatar_message, label))
+            .setMessage(message)
             .setNegativeButton(R.string.btn_cancel, null)
             .setPositiveButton(R.string.btn_delete_confirm) { _, _ ->
                 lifecycleScope.launch {
@@ -304,6 +333,7 @@ class SettingsActivity : BaseSettingsActivity() {
                 loadAvatarCatalogSnapshot()
             }
             availableModelLabels = snapshot.modelLabels.toSet()
+            catalogLoaded = true
 
             var selectionChanged = notifyFormChanged
             if (autoSelectIfSingleOrMissing) {
@@ -372,12 +402,12 @@ class SettingsActivity : BaseSettingsActivity() {
             options.add(LabeledOption(label, label))
         }
         if (selectedAvatarModelKey.isNotEmpty() && selectedAvatarModelKey !in modelLabels) {
-            options.add(
-                LabeledOption(
-                    selectedAvatarModelKey,
-                    getString(R.string.avatar_model_missing_suffix, selectedAvatarModelKey)
-                )
-            )
+            val displayLabel = if (catalogLoaded) {
+                getString(R.string.avatar_model_missing_suffix, selectedAvatarModelKey)
+            } else {
+                selectedAvatarModelKey
+            }
+            options.add(LabeledOption(selectedAvatarModelKey, displayLabel))
         }
         avatarModelOptions = options
         avatarBinding.inputAvatarModel.bindLabeledOptions(avatarModelOptions)
@@ -414,5 +444,11 @@ class SettingsActivity : BaseSettingsActivity() {
         val normalized = presetKey.trim().lowercase()
         voiceFxBinding.containerVoiceFxOverrides.visibility =
             if (normalized == "off") View.GONE else View.VISIBLE
+    }
+
+    private companion object {
+        private const val KEY_SELECTED_AVATAR_MODEL = "selected_avatar_model_key"
+        private const val KEY_AVAILABLE_MODEL_LABELS = "available_avatar_model_labels"
+        private const val KEY_CATALOG_LOADED = "avatar_catalog_loaded"
     }
 }

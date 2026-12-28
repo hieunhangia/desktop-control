@@ -8,7 +8,7 @@ use android_bridge_core::runtime::AndroidSessionHooks;
 use anyhow::Result;
 use avatar_core::{
     AvatarAnimator, AvatarCatalog, AvatarEmotion, AvatarGesture, AvatarModel, AvatarPose,
-    AvatarRig, AvatarSourceKind, AvatarStateCommand, FrameSnapshot, GazeTarget, LipSyncAnalyzer,
+    AvatarRig, AvatarSourceKind, AvatarStateCommand, FrameSnapshot, LipSyncAnalyzer,
     LipSyncSample, VrmaLibrary, format_avatar_load_error_vietnamese,
     format_missing_vrma_idle_error_vietnamese, load_avatar_entry,
 };
@@ -99,7 +99,17 @@ impl LipSyncBridge {
     }
 }
 
-struct EngineState {
+#[derive(Default)]
+struct SessionSignals {
+    lip_sync: LipSyncBridge,
+    pending_lip_sync: Option<LipSyncSample>,
+    session_active: bool,
+    speaking: bool,
+    listening: bool,
+    thinking: bool,
+}
+
+struct RenderState {
     model: Option<Arc<AvatarModel>>,
     rig: Option<AvatarRig>,
     vrma_library: Arc<VrmaLibrary>,
@@ -109,13 +119,11 @@ struct EngineState {
     active_model_kind: Option<String>,
     last_error: Option<String>,
     animator: AvatarAnimator,
-    lip_sync: LipSyncBridge,
     avatar_state_rx: broadcast::Receiver<AvatarStateCommand>,
-    session_active: bool,
     last_tick: Option<Instant>,
 }
 
-impl EngineState {
+impl RenderState {
     fn status_snapshot(&self) -> AvatarStatusSnapshot {
         AvatarStatusSnapshot {
             ready: self.model.is_some() && self.rig.is_some(),
@@ -136,7 +144,8 @@ impl EngineState {
 }
 
 pub struct MobileAvatarEngine {
-    state: Mutex<EngineState>,
+    signals: Mutex<SessionSignals>,
+    render: Mutex<RenderState>,
     avatar_state_tx: broadcast::Sender<AvatarStateCommand>,
 }
 
@@ -150,7 +159,8 @@ impl MobileAvatarEngine {
     pub fn new() -> Self {
         let (tx, rx) = broadcast::channel(32);
         Self {
-            state: Mutex::new(EngineState {
+            signals: Mutex::new(SessionSignals::default()),
+            render: Mutex::new(RenderState {
                 model: None,
                 rig: None,
                 vrma_library: Arc::new(VrmaLibrary::new()),
@@ -160,9 +170,7 @@ impl MobileAvatarEngine {
                 active_model_kind: None,
                 last_error: None,
                 animator: AvatarAnimator::new(),
-                lip_sync: LipSyncBridge::default(),
                 avatar_state_rx: rx,
-                session_active: false,
                 last_tick: None,
             }),
             avatar_state_tx: tx,
@@ -211,13 +219,13 @@ impl MobileAvatarEngine {
             Ok(cat) => cat,
             Err(err) => {
                 let msg = format!("{err:#}");
-                let mut state = self.lock_state();
-                state.clear_loaded_model();
-                state.vrma_library = vrma_library;
-                state.has_required_idle_vrma = has_required_idle;
-                state.action_clips = action_clips;
-                state.last_error = Some(msg);
-                return state.status_snapshot();
+                let mut render = self.lock_render();
+                render.clear_loaded_model();
+                render.vrma_library = vrma_library;
+                render.has_required_idle_vrma = has_required_idle;
+                render.action_clips = action_clips;
+                render.last_error = Some(msg);
+                return render.status_snapshot();
             }
         };
 
@@ -228,38 +236,38 @@ impl MobileAvatarEngine {
         ) {
             Ok(e) => e,
             Err(msg) => {
-                let mut state = self.lock_state();
-                state.clear_loaded_model();
-                state.vrma_library = vrma_library;
-                state.has_required_idle_vrma = has_required_idle;
-                state.action_clips = action_clips;
-                state.last_error = Some(msg);
-                return state.status_snapshot();
+                let mut render = self.lock_render();
+                render.clear_loaded_model();
+                render.vrma_library = vrma_library;
+                render.has_required_idle_vrma = has_required_idle;
+                render.action_clips = action_clips;
+                render.last_error = Some(msg);
+                return render.status_snapshot();
             }
         };
 
         if !has_required_idle {
             let msg = format_missing_vrma_idle_error_vietnamese(&anim_dir);
-            let mut state = self.lock_state();
-            state.clear_loaded_model();
-            state.vrma_library = vrma_library;
-            state.has_required_idle_vrma = false;
-            state.action_clips = action_clips;
-            state.last_error = Some(msg);
-            return state.status_snapshot();
+            let mut render = self.lock_render();
+            render.clear_loaded_model();
+            render.vrma_library = vrma_library;
+            render.has_required_idle_vrma = false;
+            render.action_clips = action_clips;
+            render.last_error = Some(msg);
+            return render.status_snapshot();
         }
 
         let model = match load_avatar_entry(entry) {
             Ok(m) => m,
             Err(err) => {
                 let msg = format_avatar_load_error_vietnamese(&entry.label, &err);
-                let mut state = self.lock_state();
-                state.clear_loaded_model();
-                state.vrma_library = vrma_library;
-                state.has_required_idle_vrma = has_required_idle;
-                state.action_clips = action_clips;
-                state.last_error = Some(msg);
-                return state.status_snapshot();
+                let mut render = self.lock_render();
+                render.clear_loaded_model();
+                render.vrma_library = vrma_library;
+                render.has_required_idle_vrma = has_required_idle;
+                render.action_clips = action_clips;
+                render.last_error = Some(msg);
+                return render.status_snapshot();
             }
         };
 
@@ -270,42 +278,65 @@ impl MobileAvatarEngine {
         let label = entry.label.clone();
         let kind = kind_as_str(entry.kind).to_string();
 
-        let mut state = self.lock_state();
-        state.model = Some(model);
-        state.rig = Some(rig);
-        state.vrma_library = vrma_library;
-        state.has_required_idle_vrma = true;
-        state.action_clips = action_clips;
-        state.active_model_label = Some(label);
-        state.active_model_kind = Some(kind);
-        state.last_error = None;
-        state.last_tick = None;
-        state.status_snapshot()
+        let mut render = self.lock_render();
+        render.model = Some(model);
+        render.rig = Some(rig);
+        render.vrma_library = vrma_library;
+        render.has_required_idle_vrma = true;
+        render.action_clips = action_clips;
+        render.active_model_label = Some(label);
+        render.active_model_kind = Some(kind);
+        render.last_error = None;
+        render.last_tick = None;
+        render.status_snapshot()
     }
 
     pub fn status(&self) -> AvatarStatusSnapshot {
-        self.lock_state().status_snapshot()
+        self.lock_render().status_snapshot()
     }
 
     pub fn is_ready(&self) -> bool {
-        let state = self.lock_state();
-        state.model.is_some() && state.rig.is_some()
+        let render = self.lock_render();
+        render.model.is_some() && render.rig.is_some()
     }
 
     pub fn clear(&self) {
-        let mut state = self.lock_state();
-        state.clear_loaded_model();
-        state.last_error = None;
-        state.lip_sync.reset();
-        state.animator.set_lip_sync(LipSyncSample::silent());
+        {
+            let mut render = self.lock_render();
+            render.clear_loaded_model();
+            render.last_error = None;
+            render.animator.set_lip_sync(LipSyncSample::silent());
+        }
+        let mut signals = self.lock_signals();
+        signals.lip_sync.reset();
+        signals.pending_lip_sync = Some(LipSyncSample::silent());
     }
 
     pub fn step_and_render<F>(&self, aspect: f32, render_fn: F) -> AvatarStepOutcome
     where
         F: FnOnce(&AvatarModel, &FrameSnapshot),
     {
-        let mut state = self.lock_state();
-        if state.model.is_none() || state.rig.is_none() {
+        // Strict lock discipline: acquire & drop `signals` before acquiring `render`.
+        let (pending_lip_sync, session_active, speaking, listening, thinking) = {
+            let mut signals = self.lock_signals();
+            (
+                signals.pending_lip_sync.take(),
+                signals.session_active,
+                signals.speaking,
+                signals.listening,
+                signals.thinking,
+            )
+        };
+
+        let mut render = self.lock_render();
+        if let Some(sample) = pending_lip_sync {
+            render.animator.set_lip_sync(sample);
+        }
+        render.animator.set_speaking(speaking);
+        render.animator.set_listening(listening);
+        render.animator.set_thinking(thinking);
+
+        if render.model.is_none() || render.rig.is_none() {
             return AvatarStepOutcome {
                 rendered: false,
                 next_frame_interval_ms: 0,
@@ -320,7 +351,7 @@ impl MobileAvatarEngine {
 
         let mut pending_cmds = Vec::new();
         loop {
-            match state.avatar_state_rx.try_recv() {
+            match render.avatar_state_rx.try_recv() {
                 Ok(cmd) => pending_cmds.push(cmd),
                 Err(TryRecvError::Lagged(_)) => continue,
                 Err(TryRecvError::Empty) | Err(TryRecvError::Closed) => break,
@@ -328,20 +359,19 @@ impl MobileAvatarEngine {
         }
 
         let now = Instant::now();
-        let dt = match state.last_tick {
+        let dt = match render.last_tick {
             Some(prev) => now.saturating_duration_since(prev).as_secs_f32(),
             None => DEFAULT_DT_SEC,
         }
         .clamp(MIN_DT_SEC, MAX_DT_SEC);
-        state.last_tick = Some(now);
+        render.last_tick = Some(now);
 
-        let EngineState {
+        let RenderState {
             model,
             rig,
             animator,
-            session_active,
             ..
-        } = &mut *state;
+        } = &mut *render;
 
         let (Some(model_arc), Some(rig)) = (model.as_ref(), rig.as_mut()) else {
             return AvatarStepOutcome {
@@ -362,7 +392,7 @@ impl MobileAvatarEngine {
 
         render_fn(model_arc, rig.latest_snapshot());
 
-        let active = *session_active
+        let active = session_active
             || pose.emotion != AvatarEmotion::Neutral
             || pose.gesture != AvatarGesture::None
             || pose.prev_gesture != AvatarGesture::None
@@ -378,8 +408,14 @@ impl MobileAvatarEngine {
         }
     }
 
-    fn lock_state(&self) -> std::sync::MutexGuard<'_, EngineState> {
-        self.state
+    fn lock_signals(&self) -> std::sync::MutexGuard<'_, SessionSignals> {
+        self.signals
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn lock_render(&self) -> std::sync::MutexGuard<'_, RenderState> {
+        self.render
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -388,10 +424,10 @@ impl MobileAvatarEngine {
 impl AndroidSessionHooks for MobileAvatarEngine {
     fn register_extra_tools(&self, registry: &mut ToolRegistry) -> Result<()> {
         let (ready, action_clips) = {
-            let state = self.lock_state();
+            let render = self.lock_render();
             (
-                state.model.is_some() && state.rig.is_some(),
-                state.action_clips.clone(),
+                render.model.is_some() && render.rig.is_some(),
+                render.action_clips.clone(),
             )
         };
         if ready {
@@ -413,49 +449,40 @@ impl AndroidSessionHooks for MobileAvatarEngine {
                 sample_rate,
                 samples,
             } => {
-                let mut state = self.lock_state();
-                if let Some(sample) = state.lip_sync.process_chunk(*sample_rate, samples) {
-                    state.animator.set_lip_sync(sample);
+                let mut signals = self.lock_signals();
+                if let Some(sample) = signals.lip_sync.process_chunk(*sample_rate, samples) {
+                    signals.pending_lip_sync = Some(sample);
                 }
             }
             LiveVoiceSessionEvent::PlaybackChanged(false) | LiveVoiceSessionEvent::Interrupted => {
-                let mut state = self.lock_state();
-                state.lip_sync.reset();
-                state.animator.set_lip_sync(LipSyncSample::silent());
+                let mut signals = self.lock_signals();
+                signals.lip_sync.reset();
+                signals.pending_lip_sync = Some(LipSyncSample::silent());
             }
             LiveVoiceSessionEvent::Ready { .. } => {
-                let mut state = self.lock_state();
-                state.session_active = true;
+                let mut signals = self.lock_signals();
+                signals.session_active = true;
             }
             _ => {}
         }
     }
 
     fn on_ui_status_changed(&self, ui: &CoreUiStatus) {
-        let mut state = self.lock_state();
-        state.session_active = ui.phase == "running";
-        state.animator.set_speaking(ui.kind == "speaking");
-        state.animator.set_listening(ui.kind == "listening");
-        state
-            .animator
-            .set_thinking(ui.kind == "thinking" || ui.kind == "tool_running");
-        if !state.session_active {
-            state.animator.set_gaze_target(GazeTarget {
-                x: 0.0,
-                y: 0.0,
-                active: true,
-            });
-        }
+        let mut signals = self.lock_signals();
+        signals.session_active = ui.phase == "running";
+        signals.speaking = ui.kind == "speaking";
+        signals.listening = ui.kind == "listening";
+        signals.thinking = ui.kind == "thinking" || ui.kind == "tool_running";
     }
 
     fn on_session_stopped(&self) {
-        let mut state = self.lock_state();
-        state.session_active = false;
-        state.lip_sync.reset();
-        state.animator.set_speaking(false);
-        state.animator.set_listening(false);
-        state.animator.set_thinking(false);
-        state.animator.set_lip_sync(LipSyncSample::silent());
+        let mut signals = self.lock_signals();
+        signals.session_active = false;
+        signals.speaking = false;
+        signals.listening = false;
+        signals.thinking = false;
+        signals.lip_sync.reset();
+        signals.pending_lip_sync = Some(LipSyncSample::silent());
     }
 }
 
@@ -720,12 +747,17 @@ mod tests {
             samples,
         });
         {
-            let state = engine.lock_state();
-            assert!(!state.lip_sync.last_was_silent);
+            let signals = engine.lock_signals();
+            assert!(!signals.lip_sync.last_was_silent);
+            assert!(signals.pending_lip_sync.is_some());
         }
 
         engine.on_session_event(&LiveVoiceSessionEvent::PlaybackChanged(false));
-        assert!(engine.lock_state().lip_sync.last_was_silent);
+        {
+            let signals = engine.lock_signals();
+            assert!(signals.lip_sync.last_was_silent);
+            assert!(signals.pending_lip_sync.is_some_and(|s| s.is_silent()));
+        }
 
         let samples2: Vec<f32> = (0..320)
             .map(|i| 0.2 * (2.0 * PI * 900.0 * i as f32 / 24_000.0).sin())
@@ -734,16 +766,27 @@ mod tests {
             sample_rate: 24_000,
             samples: samples2,
         });
-        assert!(!engine.lock_state().lip_sync.last_was_silent);
-        assert_eq!(engine.lock_state().lip_sync.sample_rate, 24_000);
+        {
+            let signals = engine.lock_signals();
+            assert!(!signals.lip_sync.last_was_silent);
+            assert_eq!(signals.lip_sync.sample_rate, 24_000);
+        }
 
         engine.on_session_event(&LiveVoiceSessionEvent::Interrupted);
-        assert!(engine.lock_state().lip_sync.last_was_silent);
+        {
+            let signals = engine.lock_signals();
+            assert!(signals.lip_sync.last_was_silent);
+            assert!(signals.pending_lip_sync.is_some_and(|s| s.is_silent()));
+        }
 
         engine.on_session_stopped();
-        let state = engine.lock_state();
-        assert!(!state.session_active);
-        assert!(state.lip_sync.last_was_silent);
+        let signals = engine.lock_signals();
+        assert!(!signals.session_active);
+        assert!(!signals.speaking);
+        assert!(!signals.listening);
+        assert!(!signals.thinking);
+        assert!(signals.lip_sync.last_was_silent);
+        assert!(signals.pending_lip_sync.is_some_and(|s| s.is_silent()));
     }
 
     #[test]
@@ -765,16 +808,16 @@ mod tests {
 
         // CPU upload assets remain intact across renders so surface re-attach can re-upload.
         let (tex_count, prim_count) = {
-            let state = engine.lock_state();
-            let model = state.model.as_ref().unwrap();
+            let render = engine.lock_render();
+            let model = render.model.as_ref().unwrap();
             assert!(!model.primitives.is_empty());
             (model.textures.len(), model.primitives.len())
         };
 
         // Simulate a long pause (e.g., overlay collapsed) to verify dt clamping.
         {
-            let mut state = engine.lock_state();
-            state.last_tick = Some(Instant::now() - Duration::from_secs(10));
+            let mut render = engine.lock_render();
+            render.last_tick = Some(Instant::now() - Duration::from_secs(10));
         }
 
         // Queue emotion + clip command -> drains and switches interval to 16ms.
@@ -797,6 +840,111 @@ mod tests {
         assert_eq!(
             outcome_active.next_frame_interval_ms,
             ACTIVE_FRAME_INTERVAL_MS
+        );
+    }
+
+    fn make_ui_status(phase: &str, kind: &str) -> CoreUiStatus {
+        CoreUiStatus {
+            phase: phase.to_string(),
+            kind: kind.to_string(),
+            tone: String::new(),
+            status_text: String::new(),
+            activity_state: kind.to_string(),
+            active_tool: None,
+            playing: kind == "speaking",
+            mic_muted: false,
+            screen_active: phase == "running",
+        }
+    }
+
+    #[test]
+    fn signals_do_not_block_during_render_fn_and_propagate_next_frame() {
+        let dir = setup_avatar_dir(true, &[]);
+        let engine = Arc::new(MobileAvatarEngine::new());
+        assert!(engine.configure(&dir.path, Some("Miku")).ready);
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (signals_done_tx, signals_done_rx) = std::sync::mpsc::channel();
+
+        let engine_for_render = Arc::clone(&engine);
+        let render_handle = std::thread::spawn(move || {
+            engine_for_render.step_and_render(0.8, |_, _| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            })
+        });
+
+        // Wait until render thread is inside render_fn holding the render mutex.
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // Update session signals concurrently while render_fn is blocked.
+        let engine_for_signals = Arc::clone(&engine);
+        let signal_handle = std::thread::spawn(move || {
+            let samples: Vec<f32> = (0..320)
+                .map(|i| 0.25 * (2.0 * PI * 500.0 * i as f32 / 16_000.0).sin())
+                .collect();
+            engine_for_signals.on_session_event(&LiveVoiceSessionEvent::PlaybackReferenceChunk {
+                sample_rate: 16_000,
+                samples,
+            });
+            engine_for_signals.on_ui_status_changed(&make_ui_status("running", "speaking"));
+            signals_done_tx.send(()).unwrap();
+        });
+
+        // Must complete promptly while render_fn is still blocked!
+        signals_done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("on_session_event / on_ui_status_changed blocked on render lock");
+        signal_handle.join().unwrap();
+
+        // Now allow the first render frame to finish.
+        release_tx.send(()).unwrap();
+        let first_outcome = render_handle.join().unwrap();
+        assert!(first_outcome.rendered);
+        assert_eq!(first_outcome.next_frame_interval_ms, IDLE_FRAME_INTERVAL_MS);
+
+        // Next frame must pick up the queued signals and switch to active frame rate.
+        let next_outcome = engine.step_and_render(0.8, |_, _| {});
+        assert!(next_outcome.rendered);
+        assert_eq!(
+            next_outcome.next_frame_interval_ms,
+            ACTIVE_FRAME_INTERVAL_MS
+        );
+        assert!(engine.lock_signals().pending_lip_sync.is_none());
+    }
+
+    #[test]
+    fn gaze_keeps_natural_saccades_before_during_and_after_session() {
+        let engine = MobileAvatarEngine::new();
+        let sample_has_nonzero_saccade = |eng: &MobileAvatarEngine| {
+            let mut render = eng.lock_render();
+            let mut saw_nonzero = false;
+            for _ in 0..100 {
+                let pose = render.animator.step(0.05);
+                if pose.eye_x.abs() > 1e-4 || pose.eye_y.abs() > 1e-4 {
+                    saw_nonzero = true;
+                }
+            }
+            saw_nonzero
+        };
+
+        assert!(
+            sample_has_nonzero_saccade(&engine),
+            "expected natural eye saccades before session"
+        );
+
+        engine.on_ui_status_changed(&make_ui_status("running", "listening"));
+        assert!(
+            sample_has_nonzero_saccade(&engine),
+            "expected natural eye saccades during session"
+        );
+
+        engine.on_ui_status_changed(&make_ui_status("idle", "idle"));
+        engine.on_session_stopped();
+        assert!(
+            sample_has_nonzero_saccade(&engine),
+            "expected natural eye saccades after session stops"
         );
     }
 }

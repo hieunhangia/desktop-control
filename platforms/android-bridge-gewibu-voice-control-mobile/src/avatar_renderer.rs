@@ -196,9 +196,38 @@ impl MobileAvatarRenderer {
             };
 
             let adapter_limits = adapter.limits();
+            if !adapter
+                .get_downlevel_capabilities()
+                .flags
+                .contains(wgpu::DownlevelFlags::VERTEX_STORAGE)
+            {
+                return Err(anyhow!(
+                    "Adapter does not support DownlevelFlags::VERTEX_STORAGE required for avatar skinning"
+                ));
+            }
             if adapter_limits.max_storage_buffers_per_shader_stage < 1 {
                 return Err(anyhow!(
                     "Adapter does not support vertex storage buffers required for avatar skinning"
+                ));
+            }
+            if !adapter
+                .get_texture_format_features(avatar_wgpu::OFFSCREEN_FORMAT)
+                .flags
+                .contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4)
+            {
+                return Err(anyhow!(
+                    "Adapter does not support 4x MSAA for offscreen format {:?}",
+                    avatar_wgpu::OFFSCREEN_FORMAT
+                ));
+            }
+            if !adapter
+                .get_texture_format_features(avatar_wgpu::DEPTH_FORMAT)
+                .flags
+                .contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4)
+            {
+                return Err(anyhow!(
+                    "Adapter does not support 4x MSAA for depth format {:?}",
+                    avatar_wgpu::DEPTH_FORMAT
                 ));
             }
             let mut required_limits = wgpu::Limits::downlevel_defaults()

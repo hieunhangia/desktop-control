@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ImageButton
@@ -32,6 +33,7 @@ import com.gehihi.android.service.AgentSessionUiState
 import com.gehihi.android.service.SessionPhase
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 class FloatingAvatarOverlay(
@@ -52,6 +54,9 @@ class FloatingAvatarOverlay(
     private var fallbackPillContainer: View? = null
     private var collapsedContainer: View? = null
     private var textureView: TextureView? = null
+    private var avatarTopLeftPill: View? = null
+    private var avatarTopRightPill: View? = null
+    private var avatarBottomPill: View? = null
     private var avatarStatusDot: View? = null
     private var fallbackStatusDot: View? = null
     private var collapsedStatusDot: View? = null
@@ -68,6 +73,9 @@ class FloatingAvatarOverlay(
     private var windowParams: WindowManager.LayoutParams? = null
     private var renderController: AvatarRenderController? = null
 
+    private val configGeneration = AtomicLong(0L)
+    private val configureLock = Any()
+
     @Volatile
     private var currentConfig: AgentConfig = initialConfig
     private var currentScale: AvatarScalePreset = AvatarScalePreset.fromKey(initialConfig.avatarScalePreset)
@@ -79,28 +87,41 @@ class FloatingAvatarOverlay(
     private var collapsed: Boolean = false
     private var savedExpandedPos: Pair<Int, Int>? = null
     private var draggedWhileCollapsed: Boolean = false
+    private var userMovedOverlay: Boolean = false
+    private var positionedIn3dMode: Boolean = false
     private var lastState: AgentSessionUiState = AgentSessionUiState()
     private var currentAvatarWidthPx: Int = 0
     private var currentAvatarHeightPx: Int = 0
 
     override fun prepareBeforeSessionStart(config: AgentConfig) {
+        val gen = configGeneration.incrementAndGet()
         currentConfig = config
-        val ready = configureAvatarRuntime(config)
-        avatarModelReady = ready
-        runOnMain {
-            val nextScale = AvatarScalePreset.fromKey(config.avatarScalePreset)
-            if (nextScale != currentScale) {
-                currentScale = nextScale
+        val ready = synchronized(configureLock) {
+            if (gen != configGeneration.get()) {
+                return@synchronized null
             }
-            if (attached) {
-                applyPresentationMode()
+            configureAvatarRuntime(config)
+        } ?: return
+        if (gen == configGeneration.get()) {
+            avatarModelReady = ready
+            runOnMain {
+                if (gen != configGeneration.get()) return@runOnMain
+                val nextScale = AvatarScalePreset.fromKey(config.avatarScalePreset)
+                if (nextScale != currentScale) {
+                    currentScale = nextScale
+                }
+                if (attached) {
+                    applyPresentationMode()
+                }
             }
         }
     }
 
     override fun onConfigUpdated(config: AgentConfig) {
+        val gen = configGeneration.incrementAndGet()
         currentConfig = config
         runOnMain {
+            if (gen != configGeneration.get()) return@runOnMain
             val nextScale = AvatarScalePreset.fromKey(config.avatarScalePreset)
             if (nextScale != currentScale) {
                 applyScalePreset(nextScale, persist = false)
@@ -108,9 +129,16 @@ class FloatingAvatarOverlay(
         }
         try {
             avatarIoExecutor.execute {
-                val ready = configureAvatarRuntime(config)
+                val ready = synchronized(configureLock) {
+                    if (gen != configGeneration.get()) {
+                        return@synchronized null
+                    }
+                    configureAvatarRuntime(config)
+                } ?: return@execute
+                if (gen != configGeneration.get()) return@execute
                 avatarModelReady = ready
                 runOnMain {
+                    if (gen != configGeneration.get()) return@runOnMain
                     if (attached) {
                         applyPresentationMode()
                         if (ready && !gpuFailed && !collapsed) {
@@ -189,6 +217,9 @@ class FloatingAvatarOverlay(
         val fallbackPill = view.findViewById<View>(R.id.avatarFallbackPillContainer)
         val collapsedView = view.findViewById<View>(R.id.avatarCollapsedContainer)
         val texView = view.findViewById<TextureView>(R.id.avatarTextureView)
+        val topLeftPill = view.findViewById<View>(R.id.avatarTopLeftPill)
+        val topRightPill = view.findViewById<View>(R.id.avatarTopRightPill)
+        val bottomPill = view.findViewById<View>(R.id.avatarBottomPill)
         val dotAvatar = view.findViewById<View>(R.id.viewAvatarStatusDot)
         val dotFallback = view.findViewById<View>(R.id.viewFallbackStatusDot)
         val dotCollapsed = view.findViewById<View>(R.id.viewAvatarCollapsedDot)
@@ -326,6 +357,7 @@ class FloatingAvatarOverlay(
                         )
                         params.x = clampedX
                         params.y = clampedY
+                        userMovedOverlay = true
                         updateLayoutSafely(targetRoot, params)
                     }
                     true
@@ -370,6 +402,9 @@ class FloatingAvatarOverlay(
             fallbackPillContainer = fallbackPill
             collapsedContainer = collapsedView
             textureView = texView
+            avatarTopLeftPill = topLeftPill
+            avatarTopRightPill = topRightPill
+            avatarBottomPill = bottomPill
             avatarStatusDot = dotAvatar
             fallbackStatusDot = dotFallback
             collapsedStatusDot = dotCollapsed
@@ -455,7 +490,27 @@ class FloatingAvatarOverlay(
                 }
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
-                val (nextX, nextY) = computeAnchoredPosition(params.x, params.y, oldW, oldH, newW, newH)
+                val (nextX, nextY) = if (!positionedIn3dMode && !userMovedOverlay) {
+                    positionedIn3dMode = true
+                    val metrics = windowManager.currentWindowMetrics
+                    val bounds = metrics.bounds
+                    val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                    )
+                    FloatingAvatarMath.computeInitialPosition(
+                        overlayWidth = newW,
+                        overlayHeight = newH,
+                        screenWidth = bounds.width(),
+                        screenHeight = bounds.height(),
+                        insetLeft = insets.left,
+                        insetTop = insets.top,
+                        insetRight = insets.right,
+                        insetBottom = insets.bottom,
+                        density = appContext.resources.displayMetrics.density
+                    )
+                } else {
+                    computeAnchoredPosition(params.x, params.y, oldW, oldH, newW, newH)
+                }
                 params.x = nextX
                 params.y = nextY
                 updateLayoutSafely(view, params)
@@ -477,21 +532,65 @@ class FloatingAvatarOverlay(
 
     private fun applyCompactHudStyling(isCompact: Boolean) {
         val density = appContext.resources.displayMetrics.density
-        val actionSizePx = ((if (isCompact) 26f else 32f) * density).toInt()
-        val actionPadPx = ((if (isCompact) 4f else 6f) * density).toInt()
-        val topBtnSizePx = ((if (isCompact) 24f else 28f) * density).toInt()
-        val topBtnPadPx = ((if (isCompact) 4f else 5f) * density).toInt()
-        val scaleTextSp = if (isCompact) 9.5f else 11f
-        val scaleHPadPx = ((if (isCompact) 5f else 8f) * density).toInt()
+        val pillMarginPx = ((if (isCompact) 2f else 4f) * density).toInt()
+        val topLeftHPadPx = ((if (isCompact) 4f else 6f) * density).toInt()
+        val topLeftVPadPx = ((if (isCompact) 2f else 4f) * density).toInt()
+        val statusDotSizePx = ((if (isCompact) 6f else 8f) * density).toInt()
+        val topRightStartPadPx = ((if (isCompact) 2f else 4f) * density).toInt()
+        val topRightEndPadPx = (2f * density).toInt()
+        val topRightVPadPx = (2f * density).toInt()
+        val topBtnSizePx = ((if (isCompact) 20f else 28f) * density).toInt()
+        val topBtnPadPx = ((if (isCompact) 3f else 5f) * density).toInt()
+        val scaleTextSp = if (isCompact) 8.5f else 11f
+        val scaleHPadPx = ((if (isCompact) 3f else 8f) * density).toInt()
+        val bottomHPadPx = ((if (isCompact) 3f else 4f) * density).toInt()
+        val bottomVPadPx = (2f * density).toInt()
+        val bottomBtnSizePx = ((if (isCompact) 22f else 28f) * density).toInt()
+        val bottomBtnPadPx = ((if (isCompact) 3f else 5f) * density).toInt()
+        val bottomBtnSpacingPx = ((if (isCompact) 2f else 4f) * density).toInt()
 
-        listOfNotNull(btnAvatarMic, btnAvatarStop).forEach { btn ->
-            btn.layoutParams = btn.layoutParams.apply {
-                width = actionSizePx
-                height = actionSizePx
+        avatarTopLeftPill?.let { pill ->
+            pill.setPadding(topLeftHPadPx, topLeftVPadPx, topLeftHPadPx, topLeftVPadPx)
+            (pill.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.setMargins(pillMarginPx, pillMarginPx, pillMarginPx, pillMarginPx)
+                pill.layoutParams = lp
             }
-            btn.setPadding(actionPadPx, actionPadPx, actionPadPx, actionPadPx)
         }
-        listOfNotNull(btnAvatarCancel, btnAvatarCollapse).forEach { btn ->
+        avatarStatusDot?.let { dot ->
+            dot.layoutParams = dot.layoutParams.apply {
+                width = statusDotSizePx
+                height = statusDotSizePx
+            }
+        }
+        avatarTopRightPill?.let { pill ->
+            pill.setPadding(topRightStartPadPx, topRightVPadPx, topRightEndPadPx, topRightVPadPx)
+            (pill.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.setMargins(pillMarginPx, pillMarginPx, pillMarginPx, pillMarginPx)
+                pill.layoutParams = lp
+            }
+        }
+        avatarBottomPill?.let { pill ->
+            pill.setPadding(bottomHPadPx, bottomVPadPx, bottomHPadPx, bottomVPadPx)
+            (pill.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.bottomMargin = pillMarginPx
+                pill.layoutParams = lp
+            }
+        }
+
+        listOfNotNull(btnAvatarMic, btnAvatarCancel, btnAvatarStop).forEach { btn ->
+            btn.layoutParams = btn.layoutParams.apply {
+                width = bottomBtnSizePx
+                height = bottomBtnSizePx
+            }
+            btn.setPadding(bottomBtnPadPx, bottomBtnPadPx, bottomBtnPadPx, bottomBtnPadPx)
+        }
+        listOfNotNull(btnAvatarCancel, btnAvatarStop).forEach { btn ->
+            (btn.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginStart = bottomBtnSpacingPx
+                btn.layoutParams = lp
+            }
+        }
+        btnAvatarCollapse?.let { btn ->
             btn.layoutParams = btn.layoutParams.apply {
                 width = topBtnSizePx
                 height = topBtnSizePx
@@ -729,6 +828,9 @@ class FloatingAvatarOverlay(
         fallbackPillContainer = null
         collapsedContainer = null
         textureView = null
+        avatarTopLeftPill = null
+        avatarTopRightPill = null
+        avatarBottomPill = null
         avatarStatusDot = null
         fallbackStatusDot = null
         collapsedStatusDot = null
@@ -747,6 +849,8 @@ class FloatingAvatarOverlay(
         collapsed = false
         savedExpandedPos = null
         draggedWhileCollapsed = false
+        userMovedOverlay = false
+        positionedIn3dMode = false
         attached = false
     }
 
