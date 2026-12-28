@@ -1,6 +1,6 @@
 use desktop_platform::notice::NoticeBanner;
 use desktop_ui::hud::{
-    ComposerPanelConfig, HudAction, HudOutput, HudStatusTone, draw_composer_area,
+    ComposerPanelConfig, HudAction, HudAnchor, HudOutput, HudStatusTone, draw_composer_area,
     draw_notice_banner_area, measure_text_width, paint_chat_toggle_button, paint_close_icon,
     paint_divider, paint_move_corner_icon, paint_stop_icon, pill_button, pill_frame,
     status_dot_color,
@@ -18,40 +18,6 @@ const PILL_STROKE_ALPHA: u8 = 48;
 const PANEL_BG_ALPHA: u8 = 228;
 const LOG_MAX_SCROLL_HEIGHT: f32 = 140.0;
 const COMPOSER_HINT_FULL: &str = "Nhập lệnh điều khiển máy tính...";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum HudAnchor {
-    #[default]
-    TopCenter,
-    TopRight,
-    BottomRight,
-    BottomLeft,
-    TopLeft,
-}
-
-impl HudAnchor {
-    pub const fn is_bottom(self) -> bool {
-        matches!(self, Self::BottomRight | Self::BottomLeft)
-    }
-
-    pub const fn egui_align_for_bar(self) -> Align2 {
-        match self {
-            Self::TopCenter => Align2::CENTER_TOP,
-            Self::TopRight => Align2::RIGHT_TOP,
-            Self::BottomRight => Align2::RIGHT_BOTTOM,
-            Self::BottomLeft => Align2::LEFT_BOTTOM,
-            Self::TopLeft => Align2::LEFT_TOP,
-        }
-    }
-
-    pub const fn x_offset(self, margin: f32) -> f32 {
-        match self {
-            Self::TopCenter => 0.0,
-            Self::TopRight | Self::BottomRight => -margin,
-            Self::BottomLeft | Self::TopLeft => margin,
-        }
-    }
-}
 
 pub struct PromptHudViewState<'a> {
     pub status_label: &'a str,
@@ -108,8 +74,12 @@ pub fn draw_hud(
 
                     let status_scope = ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
-                        let (dot_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                        let dot_hit_size = if compact {
+                            Vec2::new(18.0, 20.0)
+                        } else {
+                            Vec2::splat(7.0)
+                        };
+                        let (dot_rect, _) = ui.allocate_exact_size(dot_hit_size, Sense::hover());
                         ui.painter().circle_filled(
                             dot_rect.center(),
                             3.5,
@@ -593,5 +563,75 @@ mod tests {
         let bar = out.interactive_rects[0];
         assert!(bar.left() >= -1.0 && bar.right() <= w as f32 + 1.0, "{bar:?} overflows {w}");
         assert!(bar.top() >= -1.0 && bar.bottom() <= h as f32 + 1.0, "{bar:?} overflows {h}");
+        let grip = out.drag_handle_rect.expect("drag handle");
+        assert!(grip.width() >= 18.0 && grip.height() >= 20.0, "compact grip too small: {grip:?}");
+    }
+
+    #[test]
+    fn draw_hud_long_multiline_notice_keeps_all_panels_non_overlapping_and_in_bounds() {
+        let long_notice = NoticeBanner {
+            kind: NoticeKind::Error,
+            message: (0..20)
+                .map(|i| format!("Dòng lỗi chi tiết số {i}: không thể kết nối tới dịch vụ LLM nền."))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        let logs = vec![
+            LogEntry {
+                kind: LogEntryKind::User,
+                text: "Mở cài đặt hệ thống".to_string(),
+            },
+            LogEntry {
+                kind: LogEntryKind::Error,
+                text: "Lỗi kết nối máy chủ".to_string(),
+            },
+        ];
+
+        for anchor in [HudAnchor::TopCenter, HudAnchor::BottomRight] {
+            let ctx = egui::Context::default();
+            configure_hud_fonts(&ctx);
+            let scale = theme::WindowScalePreset::Normal;
+            let (w, h) = scale.window_size_px(true, true, true);
+            let state = PromptHudViewState {
+                status_label: "Lỗi",
+                status_tone: HudStatusTone::Error,
+                running: false,
+                cancelling: false,
+                notice: Some(&long_notice),
+                logs: &logs,
+                window_scale: scale,
+                anchor,
+                show_corner_button: anchor != HudAnchor::TopCenter,
+                text_input_open: true,
+                focus_text_input: false,
+                ime_preedit_active: false,
+            };
+            let mut draft = String::new();
+            let out = run_settled(&ctx, w, h, &state, &mut draft);
+
+            assert_eq!(out.interactive_rects.len(), 4);
+            for (idx, r) in out.interactive_rects.iter().enumerate() {
+                assert!(
+                    r.left() >= -1.0
+                        && r.right() <= w as f32 + 1.0
+                        && r.top() >= -1.0
+                        && r.bottom() <= h as f32 + 1.0,
+                    "{anchor:?} panel {idx} {r:?} out of bounds ({w}x{h})"
+                );
+            }
+            let r0 = out.interactive_rects[0];
+            let r1 = out.interactive_rects[1];
+            let r2 = out.interactive_rects[2];
+            let r3 = out.interactive_rects[3];
+            if !anchor.is_bottom() {
+                assert!(r0.bottom() <= r1.top() + 0.5, "{anchor:?}: {r0:?} vs {r1:?}");
+                assert!(r1.bottom() <= r2.top() + 0.5, "{anchor:?}: {r1:?} vs {r2:?}");
+                assert!(r2.bottom() <= r3.top() + 0.5, "{anchor:?}: {r2:?} vs {r3:?}");
+            } else {
+                assert!(r1.bottom() <= r0.top() + 0.5, "{anchor:?}: {r1:?} vs {r0:?}");
+                assert!(r2.bottom() <= r1.top() + 0.5, "{anchor:?}: {r2:?} vs {r1:?}");
+                assert!(r3.bottom() <= r2.top() + 0.5, "{anchor:?}: {r3:?} vs {r2:?}");
+            }
+        }
     }
 }

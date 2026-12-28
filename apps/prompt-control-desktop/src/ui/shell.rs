@@ -1,22 +1,13 @@
 use std::time::Duration;
 
-use desktop_ui::hud::{HudAction, HudOutput};
+use desktop_ui::hud::{HudAction, HudAnchor, HudOutput, overlay_corner_to_hud_anchor};
 use desktop_ui::renderer::NativeRenderer;
 use desktop_ui::shell::{DesktopShellHost, OverlayCorner, ShellConfig, WakeCallback};
 
 use crate::controller::{PromptRuntimeBridge, PromptRuntimeConfig};
 use crate::ui::app_state::PromptAppState;
-use crate::ui::hud::{HudAnchor, PromptHudViewState, draw_hud};
+use crate::ui::hud::{PromptHudViewState, draw_hud};
 use crate::ui::theme;
-
-pub fn overlay_corner_to_hud_anchor(corner: OverlayCorner) -> HudAnchor {
-    match corner {
-        OverlayCorner::TopRight => HudAnchor::TopRight,
-        OverlayCorner::BottomRight => HudAnchor::BottomRight,
-        OverlayCorner::BottomLeft => HudAnchor::BottomLeft,
-        OverlayCorner::TopLeft => HudAnchor::TopLeft,
-    }
-}
 
 struct PromptShellHost {
     state: PromptAppState,

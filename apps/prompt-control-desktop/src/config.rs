@@ -7,7 +7,7 @@ use agent_core::{
 };
 use agent_tools::{CommonToolEnableConfig, CommonToolsConfig};
 use anyhow::{Context, Result, bail};
-use desktop_platform::env::parse_bool_str;
+use desktop_platform::parse_bool_var;
 use desktop_platform::platform::{DesktopPlatformIdentity, DisplayServer, detect_display_server};
 use desktop_platform::tools::{CoreDesktopToolEnableConfig, CoreDesktopToolsConfig};
 use llm_client::{DEFAULT_GROUNDING_TIMEOUT, DEFAULT_LLM_TIMEOUT, LlmClientConfig, LlmProvider};
@@ -17,8 +17,6 @@ use prompt_agent::{
 };
 use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 
-#[allow(dead_code)]
-pub const APP_NAME: &str = "prompt-control-desktop";
 pub const WINDOW_TITLE: &str = "Prompt Control Desktop";
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const WAYLAND_LAYER_NAMESPACE: &str = "prompt-control-desktop";
@@ -109,43 +107,43 @@ impl AppConfig {
         let web_search_default = tavily_api_key.is_some();
         let enabled_tools = CoreDesktopToolEnableConfig {
             common: CommonToolEnableConfig {
-                web_search: parse_bool_env(
+                web_search: parse_bool_var(
                     "TOOL_WEB_SEARCH_ENABLED",
                     get("TOOL_WEB_SEARCH_ENABLED"),
                     web_search_default,
                 )?,
-                type_text: parse_bool_env(
+                type_text: parse_bool_var(
                     "TOOL_TYPE_TEXT_ENABLED",
                     get("TOOL_TYPE_TEXT_ENABLED"),
                     true,
                 )?,
-                clipboard: parse_bool_env(
+                clipboard: parse_bool_var(
                     "TOOL_CLIPBOARD_ENABLED",
                     get("TOOL_CLIPBOARD_ENABLED"),
                     true,
                 )?,
-                click_screen: parse_bool_env(
+                click_screen: parse_bool_var(
                     "TOOL_CLICK_SCREEN_ENABLED",
                     get("TOOL_CLICK_SCREEN_ENABLED"),
                     true,
                 )?,
-                scroll_screen: parse_bool_env(
+                scroll_screen: parse_bool_var(
                     "TOOL_SCROLL_SCREEN_ENABLED",
                     get("TOOL_SCROLL_SCREEN_ENABLED"),
                     true,
                 )?,
-                drag_screen: parse_bool_env(
+                drag_screen: parse_bool_var(
                     "TOOL_DRAG_SCREEN_ENABLED",
                     get("TOOL_DRAG_SCREEN_ENABLED"),
                     true,
                 )?,
-                system_control: parse_bool_env(
+                system_control: parse_bool_var(
                     "TOOL_SYSTEM_CONTROL_ENABLED",
                     get("TOOL_SYSTEM_CONTROL_ENABLED"),
                     true,
                 )?,
             },
-            press_hotkey: parse_bool_env(
+            press_hotkey: parse_bool_var(
                 "TOOL_PRESS_HOTKEY_ENABLED",
                 get("TOOL_PRESS_HOTKEY_ENABLED"),
                 true,
@@ -172,7 +170,7 @@ impl AppConfig {
             MIN_MAX_TRAJECTORY_IMAGES,
             MAX_MAX_TRAJECTORY_IMAGES,
         )?;
-        let enable_reflection = parse_bool_env(
+        let enable_reflection = parse_bool_var(
             "PROMPT_ENABLE_REFLECTION",
             get("PROMPT_ENABLE_REFLECTION"),
             true,
@@ -341,13 +339,6 @@ fn parse_vlm_group(get: &impl Fn(&str) -> Option<String>) -> Result<VlmClientCon
     };
     vlm_cfg.validate()?;
     Ok(vlm_cfg)
-}
-
-fn parse_bool_env(name: &str, value: Option<String>, default: bool) -> Result<bool> {
-    let Some(raw) = value else {
-        return Ok(default);
-    };
-    parse_bool_str(&raw).with_context(|| format!("invalid boolean value '{raw}' for env var {name}"))
 }
 
 fn parse_timeout_ms(name: &str, value: Option<String>, default: Duration) -> Result<Duration> {

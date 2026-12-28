@@ -122,6 +122,7 @@ pub enum HudStatusTone {
     Busy,
     Muted,
     Stopping,
+    Error,
 }
 
 pub fn status_dot_color(tone: HudStatusTone) -> Color32 {
@@ -133,6 +134,50 @@ pub fn status_dot_color(tone: HudStatusTone) -> Color32 {
         HudStatusTone::Busy => Color32::from_rgb(0xB4, 0x53, 0x09),
         HudStatusTone::Muted => Color32::from_rgb(0x78, 0x71, 0x6C),
         HudStatusTone::Stopping => Color32::from_rgb(0x6B, 0x72, 0x80),
+        HudStatusTone::Error => Color32::from_rgb(0xDC, 0x26, 0x26),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HudAnchor {
+    #[default]
+    TopCenter,
+    TopRight,
+    BottomRight,
+    BottomLeft,
+    TopLeft,
+}
+
+impl HudAnchor {
+    pub const fn is_bottom(self) -> bool {
+        matches!(self, Self::BottomRight | Self::BottomLeft)
+    }
+
+    pub const fn egui_align_for_bar(self) -> Align2 {
+        match self {
+            Self::TopCenter => Align2::CENTER_TOP,
+            Self::TopRight => Align2::RIGHT_TOP,
+            Self::BottomRight => Align2::RIGHT_BOTTOM,
+            Self::BottomLeft => Align2::LEFT_BOTTOM,
+            Self::TopLeft => Align2::LEFT_TOP,
+        }
+    }
+
+    pub const fn x_offset(self, margin: f32) -> f32 {
+        match self {
+            Self::TopCenter => 0.0,
+            Self::TopRight | Self::BottomRight => -margin,
+            Self::BottomLeft | Self::TopLeft => margin,
+        }
+    }
+}
+
+pub fn overlay_corner_to_hud_anchor(corner: crate::shell::OverlayCorner) -> HudAnchor {
+    match corner {
+        crate::shell::OverlayCorner::TopRight => HudAnchor::TopRight,
+        crate::shell::OverlayCorner::BottomRight => HudAnchor::BottomRight,
+        crate::shell::OverlayCorner::BottomLeft => HudAnchor::BottomLeft,
+        crate::shell::OverlayCorner::TopLeft => HudAnchor::TopLeft,
     }
 }
 
@@ -441,14 +486,20 @@ pub fn draw_notice_banner_area(
                         }
 
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&notice.message)
-                                        .size(if compact { compact_font_size } else { 11.0 })
-                                        .color(ink),
-                                )
-                                .wrap(),
-                            );
+                            egui::ScrollArea::vertical()
+                                .id_salt("hud_notice_scroll")
+                                .min_scrolled_height(0.0)
+                                .max_height(if compact { 44.0 } else { 54.0 })
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&notice.message)
+                                                .size(if compact { compact_font_size } else { 11.0 })
+                                                .color(ink),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
                         });
                     });
                 });
@@ -537,6 +588,8 @@ pub fn draw_composer_area(
                         text_resp.request_focus();
                     }
 
+                    let can_send = !text_draft.trim().is_empty() && cfg.allow_send;
+
                     let has_ime_event_this_frame = ctx.input(|i| {
                         i.events
                             .iter()
@@ -560,7 +613,7 @@ pub fn draw_composer_area(
                                     )
                                 })
                             });
-                            if enter_pressed {
+                            if enter_pressed && can_send {
                                 actions.push(HudAction::SendText);
                             }
                         }
@@ -582,7 +635,6 @@ pub fn draw_composer_area(
                     }
 
                     ui.add_space(if cfg.compact { 2.0 } else { 4.0 });
-                    let can_send = !text_draft.trim().is_empty() && cfg.allow_send;
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let send_size = if cfg.compact {
@@ -658,5 +710,124 @@ mod tests {
         assert!(point_in_interactive_rects(Pos2::new(43.5, 15.0), &rects, 4.0));
         assert!(!point_in_interactive_rects(Pos2::new(130.0, 160.0), &rects, 4.0));
         assert!(!point_in_interactive_rects(Pos2::new(f32::NAN, 10.0), &rects, 4.0));
+    }
+
+    #[test]
+    fn status_dot_error_and_overlay_corner_mapping() {
+        assert_eq!(
+            status_dot_color(HudStatusTone::Error),
+            Color32::from_rgb(0xDC, 0x26, 0x26)
+        );
+        assert_eq!(
+            overlay_corner_to_hud_anchor(crate::shell::OverlayCorner::TopRight),
+            HudAnchor::TopRight
+        );
+        assert_eq!(
+            overlay_corner_to_hud_anchor(crate::shell::OverlayCorner::BottomRight),
+            HudAnchor::BottomRight
+        );
+        assert_eq!(
+            overlay_corner_to_hud_anchor(crate::shell::OverlayCorner::BottomLeft),
+            HudAnchor::BottomLeft
+        );
+        assert_eq!(
+            overlay_corner_to_hud_anchor(crate::shell::OverlayCorner::TopLeft),
+            HudAnchor::TopLeft
+        );
+        assert!(!HudAnchor::TopCenter.is_bottom());
+        assert!(!HudAnchor::TopRight.is_bottom());
+        assert!(HudAnchor::BottomRight.is_bottom());
+        assert!(HudAnchor::BottomLeft.is_bottom());
+        assert_eq!(HudAnchor::TopCenter.x_offset(6.0), 0.0);
+        assert_eq!(HudAnchor::TopRight.x_offset(6.0), -6.0);
+        assert_eq!(HudAnchor::BottomLeft.x_offset(6.0), 6.0);
+    }
+
+    #[test]
+    fn composer_enter_is_gated_on_allow_send_and_non_blank_draft() {
+        let screen = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 220.0)));
+        let run_frame = |ctx: &egui::Context,
+                         allow_send: bool,
+                         focus: bool,
+                         draft: &mut String,
+                         events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let raw_input = egui::RawInput {
+                screen_rect: screen,
+                focused: true,
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(raw_input, |ctx| {
+                let _ = draw_composer_area(
+                    ctx,
+                    &ComposerPanelConfig {
+                        align: Align2::CENTER_TOP,
+                        offset: Vec2::new(0.0, 8.0),
+                        width: 440.0,
+                        compact: false,
+                        bg_alpha: 228,
+                        hint_full: "Hint",
+                        allow_send,
+                        focus_text_input: focus,
+                        ime_preedit_active: false,
+                    },
+                    draft,
+                    &mut actions,
+                );
+            });
+            actions
+        };
+        let enter_ev = |modifiers: egui::Modifiers| {
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: Some(egui::Key::Enter),
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]
+        };
+
+        let ctx = egui::Context::default();
+        configure_hud_fonts(&ctx);
+
+        // Blank draft must not emit SendText even when allow_send == true.
+        let mut blank = "   ".to_string();
+        let _ = run_frame(&ctx, true, true, &mut blank, vec![]);
+        let actions = run_frame(&ctx, true, false, &mut blank, enter_ev(egui::Modifiers::NONE));
+        assert!(!actions.contains(&HudAction::SendText));
+
+        // Non-empty draft with allow_send == false must not emit SendText.
+        let mut draft = "Xin chào".to_string();
+        let _ = run_frame(&ctx, false, true, &mut draft, vec![]);
+        let actions = run_frame(&ctx, false, false, &mut draft, enter_ev(egui::Modifiers::NONE));
+        assert!(!actions.contains(&HudAction::SendText));
+
+        // Shift+Enter still inserts newline when allow_send == false.
+        let actions = run_frame(&ctx, false, false, &mut draft, enter_ev(egui::Modifiers::SHIFT));
+        assert!(actions.is_empty());
+        assert!(draft.contains('\n'));
+
+        // Escape still closes composer when allow_send == false.
+        let actions = run_frame(
+            &ctx,
+            false,
+            false,
+            &mut draft,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(actions, vec![HudAction::CloseTextInput]);
+
+        // Non-empty draft with allow_send == true emits SendText (refocus after Escape).
+        let mut ready = "Gửi".to_string();
+        let _ = run_frame(&ctx, true, true, &mut ready, vec![]);
+        let actions = run_frame(&ctx, true, false, &mut ready, enter_ev(egui::Modifiers::NONE));
+        assert_eq!(actions, vec![HudAction::SendText]);
     }
 }

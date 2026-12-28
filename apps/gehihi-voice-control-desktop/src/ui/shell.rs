@@ -5,17 +5,8 @@ use desktop_ui::shell::{DesktopShellHost, OverlayCorner, ShellConfig, WakeCallba
 
 use crate::ui::app_state::AppState;
 use crate::ui::controller::{RuntimeBridge, RuntimeConfig, start_runtime_bridge};
-use crate::ui::hud::{HudAction, HudAnchor, HudOutput, draw_hud};
+use crate::ui::hud::{HudAction, HudAnchor, HudOutput, draw_hud, overlay_corner_to_hud_anchor};
 use crate::ui::theme;
-
-pub fn overlay_corner_to_hud_anchor(corner: OverlayCorner) -> HudAnchor {
-    match corner {
-        OverlayCorner::TopRight => HudAnchor::TopRight,
-        OverlayCorner::BottomRight => HudAnchor::BottomRight,
-        OverlayCorner::BottomLeft => HudAnchor::BottomLeft,
-        OverlayCorner::TopLeft => HudAnchor::TopLeft,
-    }
-}
 
 struct GehihiShellHost {
     state: AppState,

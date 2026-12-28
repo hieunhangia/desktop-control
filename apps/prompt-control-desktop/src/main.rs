@@ -49,11 +49,49 @@ fn build_runtime_config() -> PromptRuntimeConfig {
             tracing::warn!(error = %err, "Startup configuration missing or invalid");
             return PromptRuntimeConfig {
                 app_config: None,
+                worker_client: None,
+                reflection_client: None,
                 startup_error: Some(format_startup_config_error(&err)),
+                startup_warning: None,
                 tools: Arc::new(ToolRegistry::new()),
                 snapshot_port: None,
             };
         }
+    };
+
+    let worker_client = match LlmClient::new(&cfg.worker) {
+        Ok(client) => client,
+        Err(err) => {
+            tracing::warn!(error = %err, "Failed to initialize Worker LLM client");
+            return PromptRuntimeConfig {
+                app_config: Some(cfg),
+                worker_client: None,
+                reflection_client: None,
+                startup_error: Some(format!("Không thể khởi tạo Worker LLM: {err}")),
+                startup_warning: None,
+                tools: Arc::new(ToolRegistry::new()),
+                snapshot_port: None,
+            };
+        }
+    };
+
+    let reflection_client = match &cfg.reflection {
+        Some(refl_cfg) => match LlmClient::new(refl_cfg) {
+            Ok(client) => Some(client),
+            Err(err) => {
+                tracing::warn!(error = %err, "Failed to initialize Reflection LLM client");
+                return PromptRuntimeConfig {
+                    app_config: Some(cfg),
+                    worker_client: None,
+                    reflection_client: None,
+                    startup_error: Some(format!("Không thể khởi tạo Reflection LLM: {err}")),
+                    startup_warning: None,
+                    tools: Arc::new(ToolRegistry::new()),
+                    snapshot_port: None,
+                };
+            }
+        },
+        None => None,
     };
 
     let mut startup_warning: Option<String> = None;
@@ -85,7 +123,10 @@ fn build_runtime_config() -> PromptRuntimeConfig {
             tracing::info!(tools = ?bundle.registry.names(), "Initialized desktop tool registry");
             PromptRuntimeConfig {
                 app_config: Some(cfg),
-                startup_error: startup_warning,
+                worker_client: Some(worker_client),
+                reflection_client,
+                startup_error: None,
+                startup_warning,
                 tools: Arc::new(bundle.registry),
                 snapshot_port: bundle.snapshot_port,
             }
@@ -94,9 +135,12 @@ fn build_runtime_config() -> PromptRuntimeConfig {
             tracing::warn!(error = %err, "Failed to initialize desktop tools bundle");
             PromptRuntimeConfig {
                 app_config: Some(cfg),
+                worker_client: None,
+                reflection_client: None,
                 startup_error: Some(format!(
                     "Không thể khởi tạo một số công cụ: {err}"
                 )),
+                startup_warning,
                 tools: Arc::new(ToolRegistry::new()),
                 snapshot_port: None,
             }

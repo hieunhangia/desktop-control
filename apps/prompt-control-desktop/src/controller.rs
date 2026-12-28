@@ -11,12 +11,12 @@ use prompt_agent::{
 };
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::config::AppConfig;
 
 const TASK_CANCEL_JOIN_TIMEOUT: Duration = Duration::from_secs(2);
-const RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+const RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub enum PromptControllerCommand {
@@ -39,7 +39,10 @@ pub enum PromptUiEvent {
 #[derive(Clone)]
 pub struct PromptRuntimeConfig {
     pub app_config: Option<AppConfig>,
+    pub worker_client: Option<LlmClient>,
+    pub reflection_client: Option<LlmClient>,
     pub startup_error: Option<String>,
+    pub startup_warning: Option<String>,
     pub tools: Arc<ToolRegistry>,
     pub snapshot_port: Option<Arc<dyn ScreenSnapshotPort>>,
 }
@@ -47,7 +50,7 @@ pub struct PromptRuntimeConfig {
 struct ActiveTask {
     run_id: u64,
     handle: PromptAgentHandle,
-    join: JoinHandle<PromptTaskOutcome>,
+    task_abort: AbortHandle,
     forwarder: JoinHandle<()>,
 }
 
@@ -120,10 +123,41 @@ fn emit_ui_event(
     wake: Option<&WakeCallback>,
     event: PromptUiEvent,
 ) {
-    let _ = event_tx.send(event);
-    if let Some(cb) = wake {
+    if event_tx.send(event).is_ok()
+        && let Some(cb) = wake
+    {
         cb();
     }
+}
+
+fn emit_task_error(
+    event_tx: &mpsc::UnboundedSender<PromptUiEvent>,
+    wake: Option<&WakeCallback>,
+    run_id: u64,
+    message: String,
+) {
+    emit_ui_event(
+        event_tx,
+        wake,
+        PromptUiEvent::Notice {
+            run_id: Some(run_id),
+            notice: NoticeBanner {
+                kind: NoticeKind::Error,
+                message: message.clone(),
+            },
+        },
+    );
+    emit_ui_event(
+        event_tx,
+        wake,
+        PromptUiEvent::Agent {
+            run_id,
+            event: PromptAgentEvent::TaskFinished(PromptTaskOutcome::Error {
+                message,
+                steps_used: 0,
+            }),
+        },
+    );
 }
 
 async fn stop_active_task(active: &mut Option<ActiveTask>) {
@@ -131,8 +165,19 @@ async fn stop_active_task(active: &mut Option<ActiveTask>) {
         return;
     };
     task.handle.cancel();
-    let _ = tokio::time::timeout(TASK_CANCEL_JOIN_TIMEOUT, task.join).await;
-    let _ = tokio::time::timeout(TASK_CANCEL_JOIN_TIMEOUT, task.forwarder).await;
+    let forwarder_abort = task.forwarder.abort_handle();
+    if tokio::time::timeout(TASK_CANCEL_JOIN_TIMEOUT, task.forwarder)
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            run_id = task.run_id,
+            timeout_ms = TASK_CANCEL_JOIN_TIMEOUT.as_millis(),
+            "Timed out waiting for active prompt task to cancel; aborting task handles"
+        );
+        task.task_abort.abort();
+        forwarder_abort.abort();
+    }
 }
 
 async fn recv_cmd_or_shutdown(
@@ -194,106 +239,33 @@ async fn run_controller_loop(
                 run_id,
                 instruction,
             } => {
+                if active.as_ref().is_some_and(|t| t.forwarder.is_finished())
+                    && let Some(finished) = active.take()
+                {
+                    let _ = finished.forwarder.await;
+                }
                 stop_active_task(&mut active).await;
 
-                let Some(app_cfg) = config.app_config.as_ref() else {
-                    let message = config
-                        .startup_error
-                        .clone()
-                        .unwrap_or_else(|| "Chưa cấu hình LLM (kiểm tra tệp .env).".to_string());
-                    emit_ui_event(
+                if let Some(message) = config.startup_error.clone() {
+                    emit_task_error(&event_tx, wake.as_ref(), run_id, message);
+                    continue;
+                }
+
+                let (Some(app_cfg), Some(worker_client)) =
+                    (config.app_config.as_ref(), config.worker_client.as_ref())
+                else {
+                    emit_task_error(
                         &event_tx,
                         wake.as_ref(),
-                        PromptUiEvent::Notice {
-                            run_id: Some(run_id),
-                            notice: NoticeBanner {
-                                kind: NoticeKind::Error,
-                                message: message.clone(),
-                            },
-                        },
-                    );
-                    emit_ui_event(
-                        &event_tx,
-                        wake.as_ref(),
-                        PromptUiEvent::Agent {
-                            run_id,
-                            event: PromptAgentEvent::TaskFinished(PromptTaskOutcome::Error {
-                                message,
-                                steps_used: 0,
-                            }),
-                        },
+                        run_id,
+                        "Chưa cấu hình LLM (kiểm tra tệp .env).".to_string(),
                     );
                     continue;
                 };
 
-                let worker_client = match LlmClient::new(&app_cfg.worker) {
-                    Ok(c) => c,
-                    Err(err) => {
-                        let message = format!("Không thể khởi tạo Worker LLM: {err}");
-                        emit_ui_event(
-                            &event_tx,
-                            wake.as_ref(),
-                            PromptUiEvent::Notice {
-                                run_id: Some(run_id),
-                                notice: NoticeBanner {
-                                    kind: NoticeKind::Error,
-                                    message: message.clone(),
-                                },
-                            },
-                        );
-                        emit_ui_event(
-                            &event_tx,
-                            wake.as_ref(),
-                            PromptUiEvent::Agent {
-                                run_id,
-                                event: PromptAgentEvent::TaskFinished(PromptTaskOutcome::Error {
-                                    message,
-                                    steps_used: 0,
-                                }),
-                            },
-                        );
-                        continue;
-                    }
-                };
-
-                let reflection_client = match &app_cfg.reflection {
-                    Some(refl_cfg) => match LlmClient::new(refl_cfg) {
-                        Ok(c) => Some(c),
-                        Err(err) => {
-                            let message = format!("Không thể khởi tạo Reflection LLM: {err}");
-                            emit_ui_event(
-                                &event_tx,
-                                wake.as_ref(),
-                                PromptUiEvent::Notice {
-                                    run_id: Some(run_id),
-                                    notice: NoticeBanner {
-                                        kind: NoticeKind::Error,
-                                        message: message.clone(),
-                                    },
-                                },
-                            );
-                            emit_ui_event(
-                                &event_tx,
-                                wake.as_ref(),
-                                PromptUiEvent::Agent {
-                                    run_id,
-                                    event: PromptAgentEvent::TaskFinished(
-                                        PromptTaskOutcome::Error {
-                                            message,
-                                            steps_used: 0,
-                                        },
-                                    ),
-                                },
-                            );
-                            continue;
-                        }
-                    },
-                    None => None,
-                };
-
                 let deps = PromptAgentDeps {
-                    worker_client,
-                    reflection_client,
+                    worker_client: worker_client.clone(),
+                    reflection_client: config.reflection_client.clone(),
                     tools: Arc::clone(&config.tools),
                     snapshot_port: config.snapshot_port.clone(),
                     tool_policy: Some(Arc::new(DesktopToolPolicy::new())),
@@ -302,15 +274,47 @@ async fn run_controller_loop(
 
                 let (handle, mut agent_rx, join) =
                     spawn_prompt_task(instruction, deps, app_cfg.agent.clone());
+                let task_abort = join.abort_handle();
 
                 let event_tx_fwd = event_tx.clone();
                 let wake_fwd = wake.clone();
                 let forwarder = tokio::spawn(async move {
+                    let mut saw_finished = false;
                     while let Some(event) = agent_rx.recv().await {
+                        if matches!(event, PromptAgentEvent::TaskFinished(_)) {
+                            saw_finished = true;
+                        }
                         emit_ui_event(
                             &event_tx_fwd,
                             wake_fwd.as_ref(),
                             PromptUiEvent::Agent { run_id, event },
+                        );
+                    }
+                    let synthetic_error = match join.await {
+                        Ok(_) if saw_finished => None,
+                        Ok(_) => Some(
+                            "Tác vụ kết thúc bất thường trước khi gửi trạng thái hoàn tất."
+                                .to_string(),
+                        ),
+                        Err(join_err) if join_err.is_panic() => {
+                            Some("Tác vụ bị dừng đột ngột (panic).".to_string())
+                        }
+                        Err(join_err) if !saw_finished => {
+                            Some(format!("Tác vụ bị lỗi nội bộ: {join_err}"))
+                        }
+                        Err(_) => None,
+                    };
+                    if let Some(message) = synthetic_error {
+                        emit_ui_event(
+                            &event_tx_fwd,
+                            wake_fwd.as_ref(),
+                            PromptUiEvent::Agent {
+                                run_id,
+                                event: PromptAgentEvent::TaskFinished(PromptTaskOutcome::Error {
+                                    message,
+                                    steps_used: 0,
+                                }),
+                            },
                         );
                     }
                 });
@@ -318,7 +322,7 @@ async fn run_controller_loop(
                 active = Some(ActiveTask {
                     run_id,
                     handle,
-                    join,
+                    task_abort,
                     forwarder,
                 });
             }
@@ -347,7 +351,10 @@ mod tests {
         let mut bridge = PromptRuntimeBridge::start(
             PromptRuntimeConfig {
                 app_config: None,
+                worker_client: None,
+                reflection_client: None,
                 startup_error: Some("Thiếu cấu hình PROMPT_LLM_PROVIDER".to_string()),
+                startup_warning: None,
                 tools: Arc::new(ToolRegistry::new()),
                 snapshot_port: None,
             },
@@ -393,5 +400,33 @@ mod tests {
         assert!(wake_count.load(Ordering::SeqCst) >= 2);
 
         bridge.shutdown();
+    }
+
+    #[test]
+    fn closed_event_receiver_does_not_invoke_wake() {
+        let wake_count = Arc::new(AtomicUsize::new(0));
+        let wake_cb: WakeCallback = {
+            let wake_count = Arc::clone(&wake_count);
+            Arc::new(move || {
+                wake_count.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+
+        let (event_tx, event_rx) = mpsc::unbounded_channel();
+        drop(event_rx);
+
+        emit_ui_event(
+            &event_tx,
+            Some(&wake_cb),
+            PromptUiEvent::Notice {
+                run_id: Some(1),
+                notice: NoticeBanner {
+                    kind: NoticeKind::Error,
+                    message: "receiver closed".to_string(),
+                },
+            },
+        );
+
+        assert_eq!(wake_count.load(Ordering::SeqCst), 0);
     }
 }

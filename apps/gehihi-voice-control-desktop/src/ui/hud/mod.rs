@@ -2,12 +2,12 @@ use egui::{Align2, Color32, Id, Order, Pos2, Rect, RichText, Sense, Vec2};
 
 pub use desktop_core::app_state::{compact_status_label, status_pill_label};
 pub use desktop_ui::hud::{
-    CLICK_THROUGH_ENV, ComposerPanelConfig, HudAction, HudOutput, HudStatusTone,
+    CLICK_THROUGH_ENV, ComposerPanelConfig, HudAction, HudAnchor, HudOutput, HudStatusTone,
     click_through_from_env, compute_input_region_rects, configure_hud_fonts, draw_composer_area,
-    draw_notice_banner_area, measure_text_width, paint_chat_toggle_button, paint_close_icon,
-    paint_divider, paint_mic_icon, paint_move_corner_icon, paint_play_icon, paint_stop_icon,
-    parse_click_through_with, pill_button, pill_frame, point_in_interactive_rects,
-    status_dot_color,
+    draw_notice_banner_area, measure_text_width, overlay_corner_to_hud_anchor,
+    paint_chat_toggle_button, paint_close_icon, paint_divider, paint_mic_icon,
+    paint_move_corner_icon, paint_play_icon, paint_stop_icon, parse_click_through_with,
+    pill_button, pill_frame, point_in_interactive_rects, status_dot_color,
 };
 
 fn hud_status_tone(tone: UiStatusTone) -> HudStatusTone {
@@ -30,40 +30,6 @@ const PILL_BG_ALPHA: u8 = 212;
 const PILL_STROKE_ALPHA: u8 = 48;
 const COMPOSER_BG_ALPHA: u8 = 228;
 const COMPOSER_HINT_FULL: &str = "Nhập lệnh cho trợ lý...";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum HudAnchor {
-    #[default]
-    TopCenter,
-    TopRight,
-    BottomRight,
-    BottomLeft,
-    TopLeft,
-}
-
-impl HudAnchor {
-    pub const fn is_bottom(self) -> bool {
-        matches!(self, Self::BottomRight | Self::BottomLeft)
-    }
-
-    pub const fn egui_align_for_bar(self) -> Align2 {
-        match self {
-            Self::TopCenter => Align2::CENTER_TOP,
-            Self::TopRight => Align2::RIGHT_TOP,
-            Self::BottomRight => Align2::RIGHT_BOTTOM,
-            Self::BottomLeft => Align2::LEFT_BOTTOM,
-            Self::TopLeft => Align2::LEFT_TOP,
-        }
-    }
-
-    pub const fn x_offset(self, margin: f32) -> f32 {
-        match self {
-            Self::TopCenter => 0.0,
-            Self::TopRight | Self::BottomRight => -margin,
-            Self::BottomLeft | Self::TopLeft => margin,
-        }
-    }
-}
 
 pub struct HudViewState<'a> {
     pub status_kind: UiStatusKind,

@@ -34,7 +34,6 @@ pub struct PromptAppState {
     pub cancelling: bool,
     pub status_label: String,
     pub status_tone: HudStatusTone,
-    pub step_progress: Option<(usize, usize)>,
     pub notice: Option<NoticeBanner>,
     pub text_input_open: bool,
     pub text_draft: String,
@@ -45,14 +44,17 @@ pub struct PromptAppState {
 
 impl PromptAppState {
     pub fn new(runtime_cfg: &PromptRuntimeConfig) -> Self {
-        let notice = runtime_cfg.startup_error.as_ref().map(|msg| NoticeBanner {
-            kind: if runtime_cfg.app_config.is_some() {
-                NoticeKind::Warning
-            } else {
-                NoticeKind::Error
-            },
-            message: msg.clone(),
-        });
+        let notice = if let Some(msg) = &runtime_cfg.startup_error {
+            Some(NoticeBanner {
+                kind: NoticeKind::Error,
+                message: msg.clone(),
+            })
+        } else {
+            runtime_cfg.startup_warning.as_ref().map(|msg| NoticeBanner {
+                kind: NoticeKind::Warning,
+                message: msg.clone(),
+            })
+        };
 
         Self {
             cmd_tx: None,
@@ -61,7 +63,6 @@ impl PromptAppState {
             cancelling: false,
             status_label: "Sẵn sàng".to_string(),
             status_tone: HudStatusTone::Idle,
-            step_progress: None,
             notice,
             text_input_open: true,
             text_draft: String::new(),
@@ -125,7 +126,6 @@ impl PromptAppState {
 
         self.running = true;
         self.cancelling = false;
-        self.step_progress = None;
         self.status_label = "Đang khởi chạy...".to_string();
         self.status_tone = HudStatusTone::Connecting;
         self.push_log(LogEntryKind::User, instruction.clone());
@@ -142,7 +142,7 @@ impl PromptAppState {
             self.running = false;
             self.cancelling = false;
             self.status_label = "Lỗi".to_string();
-            self.status_tone = HudStatusTone::Idle;
+            self.status_tone = HudStatusTone::Error;
             self.notice = Some(NoticeBanner {
                 kind: NoticeKind::Error,
                 message: message.clone(),
@@ -158,10 +158,23 @@ impl PromptAppState {
         self.cancelling = true;
         self.status_label = "Đang dừng".to_string();
         self.status_tone = HudStatusTone::Stopping;
-        if let Some(tx) = &self.cmd_tx {
-            let _ = tx.send(PromptControllerCommand::CancelTask {
+        let sent = self.cmd_tx.as_ref().is_some_and(|tx| {
+            tx.send(PromptControllerCommand::CancelTask {
                 run_id: self.current_run_id,
+            })
+            .is_ok()
+        });
+        if !sent {
+            let message = "Không thể gửi lệnh dừng tới bộ điều khiển nền.".to_string();
+            self.running = false;
+            self.cancelling = false;
+            self.status_label = "Lỗi".to_string();
+            self.status_tone = HudStatusTone::Error;
+            self.notice = Some(NoticeBanner {
+                kind: NoticeKind::Error,
+                message: message.clone(),
             });
+            self.push_log(LogEntryKind::Error, message);
         }
     }
 
@@ -215,7 +228,6 @@ impl PromptAppState {
                 self.status_tone = HudStatusTone::Busy;
             }
             PromptAgentEvent::StepStarted { step, max_steps } => {
-                self.step_progress = Some((step, max_steps));
                 if !self.cancelling {
                     self.status_label = format!("Bước {step}/{max_steps}");
                     self.status_tone = HudStatusTone::Busy;
@@ -272,7 +284,6 @@ impl PromptAppState {
             PromptAgentEvent::TaskFinished(outcome) => {
                 self.running = false;
                 self.cancelling = false;
-                self.step_progress = None;
                 match outcome {
                     PromptTaskOutcome::Completed {
                         summary,
@@ -289,7 +300,7 @@ impl PromptAppState {
                     }
                     PromptTaskOutcome::Failed { reason, steps_used } => {
                         self.status_label = "Thất bại".to_string();
-                        self.status_tone = HudStatusTone::Idle;
+                        self.status_tone = HudStatusTone::Error;
                         self.push_log(
                             LogEntryKind::Error,
                             format!("{reason} ({steps_used} bước)"),
@@ -337,12 +348,18 @@ impl PromptAppState {
                     }
                     PromptTaskOutcome::Error { message, .. } => {
                         self.status_label = "Lỗi".to_string();
-                        self.status_tone = HudStatusTone::Idle;
+                        self.status_tone = HudStatusTone::Error;
                         self.push_log(LogEntryKind::Error, message.clone());
-                        self.notice = Some(NoticeBanner {
-                            kind: NoticeKind::Error,
-                            message,
-                        });
+                        let already_shown = self
+                            .notice
+                            .as_ref()
+                            .is_some_and(|n| n.kind == NoticeKind::Error && n.message == message);
+                        if !already_shown {
+                            self.notice = Some(NoticeBanner {
+                                kind: NoticeKind::Error,
+                                message,
+                            });
+                        }
                     }
                 }
             }
@@ -358,10 +375,16 @@ mod tests {
 
     use super::*;
 
-    fn empty_runtime_cfg(startup_error: Option<&str>) -> PromptRuntimeConfig {
+    fn empty_runtime_cfg(
+        startup_error: Option<&str>,
+        startup_warning: Option<&str>,
+    ) -> PromptRuntimeConfig {
         PromptRuntimeConfig {
             app_config: None,
+            worker_client: None,
+            reflection_client: None,
             startup_error: startup_error.map(str::to_string),
+            startup_warning: startup_warning.map(str::to_string),
             tools: Arc::new(ToolRegistry::new()),
             snapshot_port: None,
         }
@@ -369,7 +392,7 @@ mod tests {
 
     #[test]
     fn initial_state_opens_composer_and_uses_active_frame_interval() {
-        let mut state = PromptAppState::new(&empty_runtime_cfg(Some("Thiếu key")));
+        let mut state = PromptAppState::new(&empty_runtime_cfg(Some("Thiếu key"), None));
         assert!(state.text_input_open);
         assert!(state.take_focus_text_input_request());
         assert!(!state.take_focus_text_input_request());
@@ -383,12 +406,18 @@ mod tests {
 
         state.dismiss_notice();
         assert!(state.notice.is_none());
+
+        let warn_state = PromptAppState::new(&empty_runtime_cfg(None, Some("Grounding tắt")));
+        assert_eq!(
+            warn_state.notice.as_ref().map(|n| (n.kind, n.message.as_str())),
+            Some((NoticeKind::Warning, "Grounding tắt"))
+        );
     }
 
     #[test]
     fn submit_step_reflection_tool_and_finished_transitions() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut state = PromptAppState::new(&empty_runtime_cfg(None));
+        let mut state = PromptAppState::new(&empty_runtime_cfg(None, None));
         state.set_controller_sender(tx);
 
         state.text_draft = "Mở cài đặt".to_string();
@@ -419,7 +448,7 @@ mod tests {
                 max_steps: 5,
             },
         });
-        assert!(state.step_progress.is_none());
+        assert_eq!(state.status_label, "Đang khởi chạy...");
 
         state.handle_event(PromptUiEvent::Agent {
             run_id: 1,
@@ -428,7 +457,6 @@ mod tests {
                 max_steps: 10,
             },
         });
-        assert_eq!(state.step_progress, Some((2, 10)));
         assert_eq!(state.status_label, "Bước 2/10");
 
         state.handle_event(PromptUiEvent::Agent {
@@ -474,7 +502,6 @@ mod tests {
         });
         assert!(!state.running);
         assert!(!state.cancelling);
-        assert!(state.step_progress.is_none());
         assert_eq!(state.status_label, "Hoàn tất");
         assert_eq!(state.status_tone, HudStatusTone::Active);
         assert_eq!(state.logs.last().map(|l| l.kind), Some(LogEntryKind::Result));
@@ -483,7 +510,7 @@ mod tests {
     #[test]
     fn cancel_transitions_and_sends_cancel_command() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut state = PromptAppState::new(&empty_runtime_cfg(None));
+        let mut state = PromptAppState::new(&empty_runtime_cfg(None, None));
         state.set_controller_sender(tx);
 
         state.text_draft = "test".to_string();
@@ -511,8 +538,28 @@ mod tests {
     }
 
     #[test]
+    fn cancel_active_task_when_disconnected_resets_state_with_error_tone() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let mut state = PromptAppState::new(&empty_runtime_cfg(None, None));
+        state.set_controller_sender(tx);
+
+        state.text_draft = "test".to_string();
+        state.submit_text_draft();
+        assert!(state.running);
+
+        drop(rx);
+        state.cancel_active_task();
+        assert!(!state.running);
+        assert!(!state.cancelling);
+        assert_eq!(state.status_label, "Lỗi");
+        assert_eq!(state.status_tone, HudStatusTone::Error);
+        assert_eq!(state.notice.as_ref().map(|n| n.kind), Some(NoticeKind::Error));
+        assert_eq!(state.logs.last().map(|l| l.kind), Some(LogEntryKind::Error));
+    }
+
+    #[test]
     fn log_entries_are_capped_at_max_log_entries() {
-        let mut state = PromptAppState::new(&empty_runtime_cfg(None));
+        let mut state = PromptAppState::new(&empty_runtime_cfg(None, None));
         for i in 0..(MAX_LOG_ENTRIES + 15) {
             state.push_log(LogEntryKind::Note, format!("entry {i}"));
         }
@@ -521,6 +568,46 @@ mod tests {
         assert_eq!(
             state.logs.last().map(|l| l.text.as_str()),
             Some("entry 74")
+        );
+    }
+
+    #[test]
+    fn failed_and_error_outcomes_set_error_tone_and_dedupe_notice() {
+        let mut state = PromptAppState::new(&empty_runtime_cfg(None, None));
+        state.current_run_id = 1;
+        state.running = true;
+        state.handle_event(PromptUiEvent::Agent {
+            run_id: 1,
+            event: PromptAgentEvent::TaskFinished(PromptTaskOutcome::Failed {
+                reason: "boom".to_string(),
+                steps_used: 3,
+            }),
+        });
+        assert_eq!(state.status_tone, HudStatusTone::Error);
+        assert_eq!(state.status_label, "Thất bại");
+
+        state.current_run_id = 2;
+        state.running = true;
+        let msg = "Lỗi cấu hình".to_string();
+        state.handle_event(PromptUiEvent::Notice {
+            run_id: Some(2),
+            notice: NoticeBanner {
+                kind: NoticeKind::Error,
+                message: msg.clone(),
+            },
+        });
+        state.handle_event(PromptUiEvent::Agent {
+            run_id: 2,
+            event: PromptAgentEvent::TaskFinished(PromptTaskOutcome::Error {
+                message: msg.clone(),
+                steps_used: 0,
+            }),
+        });
+        assert_eq!(state.status_tone, HudStatusTone::Error);
+        assert_eq!(state.status_label, "Lỗi");
+        assert_eq!(
+            state.notice.as_ref().map(|n| (n.kind, n.message.as_str())),
+            Some((NoticeKind::Error, msg.as_str()))
         );
     }
 }
