@@ -8,14 +8,20 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 android-bridge-core.workspace = true
-agent-tools.workspace = true
+agent-tools = { workspace = true, features = ["avatar"] }
 anyhow.workspace = true
+avatar-core.workspace = true
 live-session.workspace = true
 platform-ports.workspace = true
-session-runtime = { workspace = true, features = ["voice-fx"] }
+session-runtime = { workspace = true, features = ["voice-fx", "playback-reference"] }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing.workspace = true
 uniffi.workspace = true
 variant-gewibu-voice-control.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+avatar-wgpu.workspace = true
 jni.workspace = true
+raw-window-handle.workspace = true
+wgpu.workspace = true

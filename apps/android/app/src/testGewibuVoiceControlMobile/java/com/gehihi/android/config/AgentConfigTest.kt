@@ -110,5 +110,11 @@ class AgentConfigTest {
 
         val changedFx = defaultWithKeys.copy(voiceFxPreset = "anime_soft")
         assertTrue(changedFx.isDifferentFromDefaults(preserveApiKeys = true))
+
+        val allowOverlay = defaultWithKeys.copy(allowAiToSeeOverlay = true)
+        assertTrue(allowOverlay.isDifferentFromDefaults(preserveApiKeys = true))
+        assertTrue(allowOverlay.normalized().allowAiToSeeOverlay)
+        assertTrue(allowOverlay.toString().contains("allowAiToSeeOverlay=true"))
+        assertFalse(defaultWithKeys.allowAiToSeeOverlay)
     }
 }

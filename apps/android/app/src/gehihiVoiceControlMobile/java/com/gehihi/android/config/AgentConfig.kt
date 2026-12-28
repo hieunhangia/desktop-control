@@ -15,7 +15,8 @@ data class AgentConfig(
     override val groundingModel: String = "",
     override val groundingApiKey: String = "",
     override val groundingTimeoutMs: String = "",
-    override val showTapIndicator: Boolean = true
+    override val showTapIndicator: Boolean = true,
+    override val allowAiToSeeOverlay: Boolean = false
 ) : CoreAgentConfig {
     fun normalized(): AgentConfig = fromCore(normalizedCoreData())
 
@@ -84,7 +85,8 @@ data class AgentConfig(
             groundingModel = core.groundingModel,
             groundingApiKey = core.groundingApiKey,
             groundingTimeoutMs = core.groundingTimeoutMs,
-            showTapIndicator = core.showTapIndicator
+            showTapIndicator = core.showTapIndicator,
+            allowAiToSeeOverlay = core.allowAiToSeeOverlay
         )
     }
 }

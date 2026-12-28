@@ -1,4 +1,5 @@
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
 
 use android_bridge_core::llm_grounding::MobileGroundingConfig;
@@ -6,11 +7,72 @@ use android_bridge_core::runtime::AndroidRuntimeCore;
 use live_session::PlatformPromptProfile;
 use session_runtime::{CoreSessionConfig, DEFAULT_VOICE_FX_PRESET, VoiceFxSettings};
 
+pub mod avatar_engine;
+#[cfg(target_os = "android")]
+mod avatar_renderer;
+
+use avatar_engine::{
+    AvatarCatalogSummary, AvatarStatusSnapshot, MobileAvatarEngine,
+};
+
 uniffi::setup_scaffolding!();
 
 #[path = "../../android-bridge-core/src/ffi_common.rs"]
 pub mod ffi_common;
 pub use ffi_common::*;
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AndroidAvatarModelEntry {
+    pub label: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AndroidAvatarCatalogInfo {
+    pub models: Vec<AndroidAvatarModelEntry>,
+    pub has_required_idle_vrma: bool,
+    pub action_clips: Vec<String>,
+    pub error: Option<String>,
+}
+
+impl From<AvatarCatalogSummary> for AndroidAvatarCatalogInfo {
+    fn from(summary: AvatarCatalogSummary) -> Self {
+        Self {
+            models: summary
+                .models
+                .into_iter()
+                .map(|m| AndroidAvatarModelEntry {
+                    label: m.label,
+                    kind: m.kind,
+                })
+                .collect(),
+            has_required_idle_vrma: summary.has_required_idle_vrma,
+            action_clips: summary.action_clips,
+            error: summary.error,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AndroidAvatarStatus {
+    pub ready: bool,
+    pub active_model_label: Option<String>,
+    pub active_model_kind: Option<String>,
+    pub has_required_idle_vrma: bool,
+    pub error: Option<String>,
+}
+
+impl From<AvatarStatusSnapshot> for AndroidAvatarStatus {
+    fn from(snap: AvatarStatusSnapshot) -> Self {
+        Self {
+            ready: snap.ready,
+            active_model_label: snap.active_model_label,
+            active_model_kind: snap.active_model_kind,
+            has_required_idle_vrma: snap.has_required_idle_vrma,
+            error: snap.error,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AndroidVoiceFxConfig {
@@ -154,6 +216,7 @@ impl AndroidSessionConfig {
 #[derive(uniffi::Object)]
 pub struct AndroidRuntime {
     core: AndroidRuntimeCore,
+    avatar_engine: Arc<MobileAvatarEngine>,
 }
 
 #[uniffi::export]
@@ -161,12 +224,45 @@ impl AndroidRuntime {
     #[uniffi::constructor]
     pub fn new(host: Box<dyn AndroidHostCallback>) -> Result<Arc<Self>, BridgeError> {
         let adapter = Arc::new(HostCallbackAdapter(Arc::from(host)));
-        let core = AndroidRuntimeCore::new(
+        let avatar_engine = Arc::new(MobileAvatarEngine::new());
+        let core = AndroidRuntimeCore::with_hooks(
             adapter,
             PlatformPromptProfile::android(variant_gewibu_voice_control::PROMPT_PERSONA),
+            Arc::clone(&avatar_engine) as Arc<dyn android_bridge_core::runtime::AndroidSessionHooks>,
         )
         .map_err(BridgeError::from)?;
-        Ok(Arc::new(Self { core }))
+        #[cfg(target_os = "android")]
+        avatar_renderer::register_active_engine(&avatar_engine);
+        Ok(Arc::new(Self {
+            core,
+            avatar_engine,
+        }))
+    }
+
+    // UniFFI requires owned `String` parameters on exported methods.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn configure_avatar(
+        &self,
+        avatar_dir: String,
+        selected_model: Option<String>,
+    ) -> AndroidAvatarStatus {
+        self.avatar_engine
+            .configure(Path::new(&avatar_dir), selected_model.as_deref())
+            .into()
+    }
+
+    // UniFFI requires owned `String` parameters on exported methods.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn list_avatar_models(&self, avatar_dir: String) -> AndroidAvatarCatalogInfo {
+        MobileAvatarEngine::list_models(Path::new(&avatar_dir)).into()
+    }
+
+    pub fn get_avatar_status(&self) -> AndroidAvatarStatus {
+        self.avatar_engine.status().into()
+    }
+
+    pub fn clear_avatar(&self) {
+        self.avatar_engine.clear();
     }
 
     // UniFFI requires owned record parameters on exported methods.

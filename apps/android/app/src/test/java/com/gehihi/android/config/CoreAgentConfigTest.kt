@@ -26,6 +26,7 @@ class CoreAgentConfigTest {
         assertFalse(config.isGroundingConfigured())
         assertNull(config.toBridgeConfig().grounding)
         assertTrue(config.showTapIndicator)
+        assertFalse(config.allowAiToSeeOverlay)
         assertFalse(CoreAgentConfig.THINKING_LEVELS.contains(""))
         assertEquals(listOf("minimal", "low", "medium", "high"), CoreAgentConfig.THINKING_LEVELS)
 
@@ -414,6 +415,10 @@ class CoreAgentConfigTest {
         assertTrue(rendered.contains("groundingProvider=google-ai-studio"))
         assertTrue(rendered.contains("groundingBaseUrl=https://generativelanguage.googleapis.com"))
         assertTrue(rendered.contains("groundingModel=gemini-2.5-flash"))
+        assertTrue(rendered.contains("allowAiToSeeOverlay=false"))
+
+        val allowOverlay = AgentConfig(allowAiToSeeOverlay = true)
+        assertTrue(allowOverlay.toString().contains("allowAiToSeeOverlay=true"))
 
         val blankSecrets = AgentConfig(
             geminiApiKey = "",
@@ -439,7 +444,8 @@ class CoreAgentConfigTest {
             groundingBaseUrl = "  http://127.0.0.1:8080/v1  ",
             groundingModel = "  gpt-4o-mini  ",
             groundingApiKey = "  gk  ",
-            groundingTimeoutMs = "  1234  "
+            groundingTimeoutMs = "  1234  ",
+            allowAiToSeeOverlay = true
         ).normalizedCoreData()
         assertEquals("gem", off.geminiApiKey)
         assertEquals("Puck", off.voice)
@@ -451,6 +457,7 @@ class CoreAgentConfigTest {
         assertEquals("", off.groundingModel)
         assertEquals("", off.groundingApiKey)
         assertEquals("", off.groundingTimeoutMs)
+        assertTrue(off.allowAiToSeeOverlay)
 
         val google = AgentConfig(
             geminiApiKey = "gem",

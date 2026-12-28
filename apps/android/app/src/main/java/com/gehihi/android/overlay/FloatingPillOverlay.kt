@@ -90,7 +90,7 @@ class FloatingPillOverlay(
     private val onMicToggle: () -> Unit,
     private val onCancelTools: () -> Unit,
     private val onStop: () -> Unit
-) {
+) : AgentOverlay {
     private val appContext: Context = context.applicationContext
     private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -114,15 +114,15 @@ class FloatingPillOverlay(
     private var draggedWhileCollapsed: Boolean = false
     private var lastState: AgentSessionUiState = AgentSessionUiState()
 
-    fun show() {
+    override fun show() {
         runOnMain { showInternal() }
     }
 
-    fun hide() {
+    override fun hide() {
         runOnMain { hideInternal() }
     }
 
-    fun setTemporarilyHiddenSync(hidden: Boolean) {
+    override fun setTemporarilyHiddenSync(hidden: Boolean) {
         setOverlayTemporarilyHiddenSync(mainHandler, hidden) {
             temporarilyHidden = hidden
             val view = rootView
@@ -131,7 +131,7 @@ class FloatingPillOverlay(
         }
     }
 
-    fun updateState(state: AgentSessionUiState) {
+    override fun updateState(state: AgentSessionUiState) {
         runOnMain {
             lastState = state
             if (!attached && !temporarilyHidden) {

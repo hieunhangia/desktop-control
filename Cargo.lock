@@ -157,13 +157,19 @@ dependencies = [
  "agent-tools",
  "android-bridge-core",
  "anyhow",
+ "avatar-core",
+ "avatar-wgpu",
  "jni 0.21.1",
  "live-session",
  "platform-ports",
+ "raw-window-handle",
  "session-runtime",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
  "uniffi",
  "variant-gewibu-voice-control",
+ "wgpu",
 ]
 
 [[package]]

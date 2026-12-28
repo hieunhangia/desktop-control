@@ -17,6 +17,7 @@ interface CoreAgentConfig {
     val groundingApiKey: String
     val groundingTimeoutMs: String
     val showTapIndicator: Boolean
+    val allowAiToSeeOverlay: Boolean
 
     fun hasAnyGroundingConfig(): Boolean {
         val normalizedProvider = normalizeGroundingProvider(groundingProvider)
@@ -93,7 +94,8 @@ interface CoreAgentConfig {
             "groundingModel=$groundingModel, " +
             "groundingApiKey=${redactSecret(groundingApiKey)}, " +
             "groundingTimeoutMs=$groundingTimeoutMs, " +
-            "showTapIndicator=$showTapIndicator" +
+            "showTapIndicator=$showTapIndicator, " +
+            "allowAiToSeeOverlay=$allowAiToSeeOverlay" +
             ")"
 
     private fun validateGrounding(errors: MutableList<String>) {
@@ -216,7 +218,8 @@ data class CoreAgentConfigData(
     override val groundingModel: String = "",
     override val groundingApiKey: String = "",
     override val groundingTimeoutMs: String = "",
-    override val showTapIndicator: Boolean = true
+    override val showTapIndicator: Boolean = true,
+    override val allowAiToSeeOverlay: Boolean = false
 ) : CoreAgentConfig
 
 fun CoreAgentConfig.normalizedCoreData(): CoreAgentConfigData {
@@ -238,6 +241,7 @@ fun CoreAgentConfig.normalizedCoreData(): CoreAgentConfigData {
         groundingModel = if (normProvider.isNotEmpty()) groundingModel.trim() else "",
         groundingApiKey = if (normProvider.isNotEmpty()) groundingApiKey.trim() else "",
         groundingTimeoutMs = if (normProvider.isNotEmpty()) groundingTimeoutMs.trim() else "",
-        showTapIndicator = showTapIndicator
+        showTapIndicator = showTapIndicator,
+        allowAiToSeeOverlay = allowAiToSeeOverlay
     )
 }

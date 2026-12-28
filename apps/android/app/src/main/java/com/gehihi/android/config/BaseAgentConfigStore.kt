@@ -98,7 +98,8 @@ abstract class BaseAgentConfigStore(context: Context) {
             groundingModel = prefs.getString(KEY_GROUNDING_MODEL, "") ?: "",
             groundingApiKey = prefs.getString(KEY_GROUNDING_API_KEY, "") ?: "",
             groundingTimeoutMs = prefs.getString(KEY_GROUNDING_TIMEOUT_MS, "") ?: "",
-            showTapIndicator = prefs.getBoolean(KEY_SHOW_TAP_INDICATOR, true)
+            showTapIndicator = prefs.getBoolean(KEY_SHOW_TAP_INDICATOR, true),
+            allowAiToSeeOverlay = prefs.getBoolean(KEY_ALLOW_AI_TO_SEE_OVERLAY, false)
         )
     }
 
@@ -130,6 +131,7 @@ abstract class BaseAgentConfigStore(context: Context) {
         editor.putString(KEY_GROUNDING_API_KEY, config.groundingApiKey.trim())
         editor.putString(KEY_GROUNDING_TIMEOUT_MS, config.groundingTimeoutMs.trim())
         editor.putBoolean(KEY_SHOW_TAP_INDICATOR, config.showTapIndicator)
+        editor.putBoolean(KEY_ALLOW_AI_TO_SEE_OVERLAY, config.allowAiToSeeOverlay)
     }
 
     companion object {
@@ -155,5 +157,6 @@ abstract class BaseAgentConfigStore(context: Context) {
         private const val KEY_GROUNDING_API_KEY = "grounding_api_key"
         private const val KEY_GROUNDING_TIMEOUT_MS = "grounding_timeout_ms"
         private const val KEY_SHOW_TAP_INDICATOR = "show_tap_indicator"
+        private const val KEY_ALLOW_AI_TO_SEE_OVERLAY = "allow_ai_to_see_overlay"
     }
 }

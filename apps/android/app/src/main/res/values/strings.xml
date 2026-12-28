@@ -66,6 +66,8 @@
     <string name="label_tool_system_control">Chỉnh âm lượng, độ sáng &amp; phát nhạc</string>
     <string name="label_tool_device_control">Mở ứng dụng &amp; điều hướng điện thoại</string>
     <string name="label_show_tap_indicator">Hiện vòng tròn đỏ vị trí AI chạm</string>
+    <string name="label_allow_ai_to_see_overlay">Cho phép AI nhìn thấy cửa sổ nổi của chính nó</string>
+    <string name="hint_allow_ai_to_see_overlay">Khi tắt, cửa sổ nổi sẽ tạm ẩn lúc trợ lý chụp ảnh màn hình để tránh che nút bấm.</string>
 
     <string name="btn_save_settings">Lưu</string>
     <string name="cd_save_settings">Lưu cài đặt</string>

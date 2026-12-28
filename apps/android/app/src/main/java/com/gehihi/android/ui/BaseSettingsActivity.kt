@@ -130,6 +130,7 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
             binding.switchToolSystemControl.isChecked = config.enabledTools.systemControl
             binding.switchToolDeviceControl.isChecked = config.enabledTools.deviceControl
             binding.switchShowTapIndicator.isChecked = config.showTapIndicator
+            binding.switchAllowAiToSeeOverlay.isChecked = config.allowAiToSeeOverlay
         } finally {
             isBindingForm = false
         }
@@ -200,7 +201,8 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
             binding.switchToolDragScreen,
             binding.switchToolSystemControl,
             binding.switchToolDeviceControl,
-            binding.switchShowTapIndicator
+            binding.switchShowTapIndicator,
+            binding.switchAllowAiToSeeOverlay
         )
         for (toggle in switches) {
             toggle.setOnCheckedChangeListener { _, _ -> onFormChanged() }
@@ -274,7 +276,8 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
             groundingModel = groundingModel,
             groundingApiKey = groundingApiKey,
             groundingTimeoutMs = groundingTimeoutMs,
-            showTapIndicator = binding.switchShowTapIndicator.isChecked
+            showTapIndicator = binding.switchShowTapIndicator.isChecked,
+            allowAiToSeeOverlay = binding.switchAllowAiToSeeOverlay.isChecked
         )
 
         return buildCandidateConfig(core)
@@ -300,6 +303,8 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
                     val defaults = configStore.resetToDefaults(preserveApiKeys = true)
                     savedConfig = defaults.normalized()
                     AgentRuntimeHub.setTapIndicatorEnabled(savedConfig.showTapIndicator)
+                    AgentRuntimeHub.setAllowAiToSeeOverlay(savedConfig.allowAiToSeeOverlay)
+                    AgentRuntimeHub.notifyConfigUpdated(savedConfig)
                     loadConfigIntoForm(savedConfig)
                     showFeedback(getString(R.string.msg_defaults_restored), isError = false)
                 }
@@ -330,6 +335,8 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
         configStore.save(candidate)
         savedConfig = candidate.normalized()
         AgentRuntimeHub.setTapIndicatorEnabled(savedConfig.showTapIndicator)
+        AgentRuntimeHub.setAllowAiToSeeOverlay(savedConfig.allowAiToSeeOverlay)
+        AgentRuntimeHub.notifyConfigUpdated(savedConfig)
         loadConfigIntoForm(savedConfig)
         showFeedback(getString(R.string.msg_settings_saved), isError = false)
     }

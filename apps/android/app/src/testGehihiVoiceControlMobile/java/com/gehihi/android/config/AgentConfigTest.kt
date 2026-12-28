@@ -63,5 +63,11 @@ class AgentConfigTest {
         val changedVoice = defaultWithKeys.copy(voice = "Puck")
         assertTrue(changedVoice.isDifferentFromDefaults(preserveApiKeys = true))
         assertEquals("Puck", changedVoice.normalized().voice)
+
+        val allowOverlay = defaultWithKeys.copy(allowAiToSeeOverlay = true)
+        assertTrue(allowOverlay.isDifferentFromDefaults(preserveApiKeys = true))
+        assertTrue(allowOverlay.normalized().allowAiToSeeOverlay)
+        assertTrue(allowOverlay.toString().contains("allowAiToSeeOverlay=true"))
+        assertFalse(defaultWithKeys.allowAiToSeeOverlay)
     }
 }

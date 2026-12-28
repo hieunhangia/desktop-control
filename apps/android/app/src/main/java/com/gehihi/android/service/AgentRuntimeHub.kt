@@ -35,8 +35,37 @@ object AgentRuntimeHub {
     @Volatile
     private var tapIndicatorEnabled: Boolean = true
 
+    @Volatile
+    private var allowAiToSeeOverlay: Boolean = false
+
+    @Volatile
+    private var configUpdateHook: ((AgentConfig) -> Unit)? = null
+
     fun attachOverlayVisibilityHook(hook: ((Boolean) -> Unit)?) {
         overlayVisibilityHook = hook
+    }
+
+    fun attachConfigUpdateHook(hook: ((AgentConfig) -> Unit)?) {
+        configUpdateHook = hook
+    }
+
+    fun notifyConfigUpdated(config: AgentConfig) {
+        configUpdateHook?.invoke(config)
+    }
+
+    fun setAllowAiToSeeOverlay(allowed: Boolean) {
+        allowAiToSeeOverlay = allowed
+    }
+
+    fun isAllowAiToSeeOverlay(): Boolean = allowAiToSeeOverlay
+
+    internal fun shouldHideFloatingOverlayForSnapshot(
+        hidden: Boolean,
+        allowAiToSeeOverlay: Boolean
+    ): Boolean? = if (hidden) {
+        if (!allowAiToSeeOverlay) true else null
+    } else {
+        false
     }
 
     fun attachTapIndicatorHooks(
@@ -88,6 +117,9 @@ object AgentRuntimeHub {
         }
     }
 
+    fun getOrInitRuntime(appContext: Context): AndroidRuntime? =
+        if (ensureInitialized(appContext.applicationContext)) runtime else null
+
     fun startSession(appContext: Context, config: AgentConfig): Result<Unit> =
         synchronized(lifecycleLock) {
             val validationErrors = config.validate()
@@ -98,6 +130,7 @@ object AgentRuntimeHub {
             }
 
             setTapIndicatorEnabled(config.showTapIndicator)
+            setAllowAiToSeeOverlay(config.allowAiToSeeOverlay)
 
             if (!ensureInitialized(appContext.applicationContext)) {
                 val message = "Không thể khởi tạo cầu nối native (lib${VariantIdentity.NATIVE_LIB_NAME}.so)."

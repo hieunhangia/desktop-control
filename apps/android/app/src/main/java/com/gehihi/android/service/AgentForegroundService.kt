@@ -17,7 +17,8 @@ import com.gehihi.android.R
 import com.gehihi.android.accessibility.AgentAccessibilityService
 import com.gehihi.android.config.AgentConfigStore
 import com.gehihi.android.config.VariantIdentity
-import com.gehihi.android.overlay.FloatingPillOverlay
+import com.gehihi.android.overlay.AgentOverlay
+import com.gehihi.android.overlay.AgentOverlayFactory
 import com.gehihi.android.overlay.TapIndicatorOverlay
 import com.gehihi.android.ui.MainActivity
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,7 @@ class AgentForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var configStore: AgentConfigStore
     private lateinit var notificationManager: NotificationManager
-    private var pillOverlay: FloatingPillOverlay? = null
+    private var agentOverlay: AgentOverlay? = null
     private var tapIndicatorOverlay: TapIndicatorOverlay? = null
     private var stateObserverJob: Job? = null
     private var screenStreamJob: Job? = null
@@ -195,9 +196,11 @@ class AgentForegroundService : Service() {
             tapIndicatorOverlay = it
         }
         AgentRuntimeHub.setTapIndicatorEnabled(config.showTapIndicator)
+        AgentRuntimeHub.setAllowAiToSeeOverlay(config.allowAiToSeeOverlay)
 
-        val overlay = pillOverlay ?: FloatingPillOverlay(
+        val overlay = agentOverlay ?: AgentOverlayFactory.create(
             context = applicationContext,
+            config = config,
             onMicToggle = { handleToggleMic() },
             onCancelTools = {
                 serviceScope.launch(Dispatchers.IO) {
@@ -205,11 +208,17 @@ class AgentForegroundService : Service() {
                 }
             },
             onStop = { shutdownService(resetToIdle = true) }
-        ).also { pillOverlay = it }
+        ).also { agentOverlay = it }
         overlay.show()
         AgentRuntimeHub.attachOverlayVisibilityHook { hidden ->
-            pillOverlay?.setTemporarilyHiddenSync(hidden)
+            AgentRuntimeHub.shouldHideFloatingOverlayForSnapshot(
+                hidden = hidden,
+                allowAiToSeeOverlay = AgentRuntimeHub.isAllowAiToSeeOverlay()
+            )?.let { agentOverlay?.setTemporarilyHiddenSync(it) }
             tapIndicatorOverlay?.setTemporarilyHiddenSync(hidden)
+        }
+        AgentRuntimeHub.attachConfigUpdateHook { updated ->
+            agentOverlay?.onConfigUpdated(updated)
         }
         AgentRuntimeHub.attachTapIndicatorHooks(
             onShow = { x, y -> indicator.showTap(x, y) },
@@ -245,7 +254,7 @@ class AgentForegroundService : Service() {
                 }
 
                 notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
-                pillOverlay?.updateState(state)
+                agentOverlay?.updateState(state)
 
                 if (sawActivePhase &&
                     !shuttingDown &&
@@ -297,11 +306,12 @@ class AgentForegroundService : Service() {
         stateObserverJob = null
 
         AgentRuntimeHub.attachOverlayVisibilityHook(null)
+        AgentRuntimeHub.attachConfigUpdateHook(null)
         AgentRuntimeHub.attachTapIndicatorHooks(null, null)
         tapIndicatorOverlay?.dismiss()
         tapIndicatorOverlay = null
-        pillOverlay?.hide()
-        pillOverlay = null
+        agentOverlay?.hide()
+        agentOverlay = null
 
         shutdownExecutor.execute {
             AgentRuntimeHub.stopSession(preserveErrorState = !resetToIdle)
@@ -315,11 +325,12 @@ class AgentForegroundService : Service() {
         screenStreamJob?.cancel()
         screenStreamJob = null
         AgentRuntimeHub.attachOverlayVisibilityHook(null)
+        AgentRuntimeHub.attachConfigUpdateHook(null)
         AgentRuntimeHub.attachTapIndicatorHooks(null, null)
         tapIndicatorOverlay?.dismiss()
         tapIndicatorOverlay = null
-        pillOverlay?.hide()
-        pillOverlay = null
+        agentOverlay?.hide()
+        agentOverlay = null
         stateObserverJob?.cancel()
         stateObserverJob = null
         if (sessionActiveInService && !shuttingDown) {

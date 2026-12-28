@@ -827,7 +827,15 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_cancel_active_tools(
     ): Int
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_clear_avatar(
+    ): Int
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_configure_avatar(
+    ): Int
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_get_avatar_status(
+    ): Int
     external fun uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_is_running(
+    ): Int
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_list_avatar_models(
     ): Int
     external fun uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_send_text(
     ): Int
@@ -916,8 +924,16 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_cancel_active_tools(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_clear_avatar(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_configure_avatar(`ptr`: Long,`avatarDir`: RustBuffer.ByValue,`selectedModel`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_get_avatar_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_is_running(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_list_avatar_models(`ptr`: Long,`avatarDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_send_text(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_send_video_frame(`ptr`: Long,`mimeType`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1054,7 +1070,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_cancel_active_tools() and 0xFFFF) != 18178) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_clear_avatar() and 0xFFFF) != 51154) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_configure_avatar() and 0xFFFF) != 43663) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_get_avatar_status() and 0xFFFF) != 57624) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_is_running() and 0xFFFF) != 18644) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_list_avatar_models() and 0xFFFF) != 8723) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_android_bridge_gewibu_voice_control_mobile_checksum_method_androidruntime_send_text() and 0xFFFF) != 18522) {
@@ -1650,7 +1678,15 @@ public interface AndroidRuntimeInterface {
     
     fun `cancelActiveTools`()
     
+    fun `clearAvatar`()
+    
+    fun `configureAvatar`(`avatarDir`: kotlin.String, `selectedModel`: kotlin.String?): AndroidAvatarStatus
+    
+    fun `getAvatarStatus`(): AndroidAvatarStatus
+    
     fun `isRunning`(): kotlin.Boolean
+    
+    fun `listAvatarModels`(`avatarDir`: kotlin.String): AndroidAvatarCatalogInfo
     
     fun `sendText`(`text`: kotlin.String)
     
@@ -1790,6 +1826,46 @@ open class AndroidRuntime: Disposable, AutoCloseable, AndroidRuntimeInterface
     
     
 
+    override fun `clearAvatar`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_clear_avatar(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    override fun `configureAvatar`(`avatarDir`: kotlin.String, `selectedModel`: kotlin.String?): AndroidAvatarStatus {
+            return FfiConverterTypeAndroidAvatarStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_configure_avatar(
+        it,
+        
+        FfiConverterString.lower(`avatarDir`),
+        FfiConverterOptionalString.lower(`selectedModel`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `getAvatarStatus`(): AndroidAvatarStatus {
+            return FfiConverterTypeAndroidAvatarStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_get_avatar_status(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
     override fun `isRunning`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -1797,6 +1873,20 @@ open class AndroidRuntime: Disposable, AutoCloseable, AndroidRuntimeInterface
     UniffiLib.uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_is_running(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `listAvatarModels`(`avatarDir`: kotlin.String): AndroidAvatarCatalogInfo {
+            return FfiConverterTypeAndroidAvatarCatalogInfo.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_android_bridge_gewibu_voice_control_mobile_fn_method_androidruntime_list_avatar_models(
+        it,
+        
+        FfiConverterString.lower(`avatarDir`),_status)
 }
     }
     )
@@ -1922,6 +2012,145 @@ public object FfiConverterTypeAndroidRuntime: FfiConverter<AndroidRuntime, Long>
 
     override fun write(value: AndroidRuntime, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+data class AndroidAvatarCatalogInfo (
+    var `models`: List<AndroidAvatarModelEntry>
+    , 
+    var `hasRequiredIdleVrma`: kotlin.Boolean
+    , 
+    var `actionClips`: List<kotlin.String>
+    , 
+    var `error`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAndroidAvatarCatalogInfo: FfiConverterRustBuffer<AndroidAvatarCatalogInfo> {
+    override fun read(buf: ByteBuffer): AndroidAvatarCatalogInfo {
+        return AndroidAvatarCatalogInfo(
+            FfiConverterSequenceTypeAndroidAvatarModelEntry.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AndroidAvatarCatalogInfo) = (
+            FfiConverterSequenceTypeAndroidAvatarModelEntry.allocationSize(value.`models`) +
+            FfiConverterBoolean.allocationSize(value.`hasRequiredIdleVrma`) +
+            FfiConverterSequenceString.allocationSize(value.`actionClips`) +
+            FfiConverterOptionalString.allocationSize(value.`error`)
+    )
+
+    override fun write(value: AndroidAvatarCatalogInfo, buf: ByteBuffer) {
+            FfiConverterSequenceTypeAndroidAvatarModelEntry.write(value.`models`, buf)
+            FfiConverterBoolean.write(value.`hasRequiredIdleVrma`, buf)
+            FfiConverterSequenceString.write(value.`actionClips`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
+data class AndroidAvatarModelEntry (
+    var `label`: kotlin.String
+    , 
+    var `kind`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAndroidAvatarModelEntry: FfiConverterRustBuffer<AndroidAvatarModelEntry> {
+    override fun read(buf: ByteBuffer): AndroidAvatarModelEntry {
+        return AndroidAvatarModelEntry(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AndroidAvatarModelEntry) = (
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`kind`)
+    )
+
+    override fun write(value: AndroidAvatarModelEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+    }
+}
+
+
+
+data class AndroidAvatarStatus (
+    var `ready`: kotlin.Boolean
+    , 
+    var `activeModelLabel`: kotlin.String?
+    , 
+    var `activeModelKind`: kotlin.String?
+    , 
+    var `hasRequiredIdleVrma`: kotlin.Boolean
+    , 
+    var `error`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAndroidAvatarStatus: FfiConverterRustBuffer<AndroidAvatarStatus> {
+    override fun read(buf: ByteBuffer): AndroidAvatarStatus {
+        return AndroidAvatarStatus(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AndroidAvatarStatus) = (
+            FfiConverterBoolean.allocationSize(value.`ready`) +
+            FfiConverterOptionalString.allocationSize(value.`activeModelLabel`) +
+            FfiConverterOptionalString.allocationSize(value.`activeModelKind`) +
+            FfiConverterBoolean.allocationSize(value.`hasRequiredIdleVrma`) +
+            FfiConverterOptionalString.allocationSize(value.`error`)
+    )
+
+    override fun write(value: AndroidAvatarStatus, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`ready`, buf)
+            FfiConverterOptionalString.write(value.`activeModelLabel`, buf)
+            FfiConverterOptionalString.write(value.`activeModelKind`, buf)
+            FfiConverterBoolean.write(value.`hasRequiredIdleVrma`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
     }
 }
 
@@ -3962,6 +4191,62 @@ public object FfiConverterOptionalTypeAndroidVolumeInfo: FfiConverterRustBuffer<
         } else {
             buf.put(1)
             FfiConverterTypeAndroidVolumeInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAndroidAvatarModelEntry: FfiConverterRustBuffer<List<AndroidAvatarModelEntry>> {
+    override fun read(buf: ByteBuffer): List<AndroidAvatarModelEntry> {
+        val len = buf.getInt()
+        return List<AndroidAvatarModelEntry>(len) {
+            FfiConverterTypeAndroidAvatarModelEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AndroidAvatarModelEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAndroidAvatarModelEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AndroidAvatarModelEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAndroidAvatarModelEntry.write(it, buf)
         }
     }
 }

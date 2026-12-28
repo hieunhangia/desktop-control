@@ -98,11 +98,11 @@ check_cargo_tree "gehihi-voice-control-desktop" \
 check_cargo_tree "gewibu-voice-control-desktop" \
     'variant-gehihi-voice-control'
 check_cargo_tree "android-bridge-gehihi-voice-control-mobile" \
-    'variant-gewibu-voice-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
+    'variant-gewibu-voice-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|agent-tools feature "avatar"|uniffi feature "cli"'
 check_cargo_tree "android-bridge-gewibu-voice-control-mobile" \
-    'variant-gehihi-voice-control|playback-reference|avatar-core|avatar-wgpu|uniffi feature "cli"'
+    'variant-gehihi-voice-control|uniffi feature "cli"'
 check_cargo_tree "android-bridge-core" \
-    'variant-gewibu-voice-control|variant-gehihi-voice-control|voice-fx|playback-reference|\buniffi\b'
+    'variant-gewibu-voice-control|variant-gehihi-voice-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|\buniffi\b'
 
 # ---------------------------------------------------------------------------
 # 2. Source-tree isolation (always runs)
@@ -503,6 +503,8 @@ APK_RULES = {
             "Xong rồi nè",
             "avatar_core",
             "avatar_wgpu",
+            "set_avatar_state",
+            "AvatarNativeBridge",
             "section_settings_voice_fx",
             "inputVoiceFxPreset",
             "containerVoiceFxOverrides",
@@ -543,8 +545,6 @@ APK_RULES = {
             "variant_gehihi_voice_control",
             "giọng điệu trung lập",
             "Kết nối đã sẵn sàng. Hãy chào người dùng thật ngắn gọn",
-            "avatar_core",
-            "avatar_wgpu",
         ],
     },
 }
