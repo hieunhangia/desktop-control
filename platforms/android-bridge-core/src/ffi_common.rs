@@ -93,7 +93,7 @@ impl AndroidGroundingConfig {
         }
         let provider = GroundingProvider::parse(provider_raw).ok_or_else(|| {
             anyhow::anyhow!(
-                "invalid grounding provider '{provider_raw}': expected openai-compatible or google-ai-studio"
+                "invalid grounding provider '{provider_raw}': expected openai-compatible, google-ai-studio, or gemini-platform-express"
             )
         })?;
 
@@ -714,6 +714,7 @@ mod tests {
             .to_string();
         assert!(msg.contains("openai-compatible"));
         assert!(msg.contains("google-ai-studio"));
+        assert!(msg.contains("gemini-platform-express"));
 
         let missing_openai_url = AndroidGroundingConfig {
             provider: "openai-compatible".to_string(),
@@ -748,6 +749,30 @@ mod tests {
                 .contains("does not accept a custom base_url")
         );
 
+        let missing_express_key = AndroidGroundingConfig {
+            provider: "gemini-platform-express".to_string(),
+            base_url: None,
+            model: "gemini-2.5-flash".to_string(),
+            api_key: None,
+            timeout_ms: None,
+        };
+        assert!(missing_express_key.to_mobile_grounding_config().is_err());
+
+        let custom_express_url = AndroidGroundingConfig {
+            provider: "gemini-platform-express".to_string(),
+            base_url: Some("https://proxy.example.com".to_string()),
+            model: "gemini-2.5-flash".to_string(),
+            api_key: Some("secret-key".to_string()),
+            timeout_ms: None,
+        };
+        assert!(
+            custom_express_url
+                .to_mobile_grounding_config()
+                .unwrap_err()
+                .to_string()
+                .contains("does not accept a custom base_url")
+        );
+
         let zero_timeout = AndroidGroundingConfig {
             provider: "openai-compatible".to_string(),
             base_url: Some("http://127.0.0.1:8080/v1".to_string()),
@@ -762,6 +787,23 @@ mod tests {
                 .to_string()
                 .contains("must be greater than zero")
         );
+    }
+
+    #[test]
+    fn grounding_config_gemini_platform_express_custom_fields() {
+        let cfg = AndroidGroundingConfig {
+            provider: "  Gemini-Platform-Express  ".to_string(),
+            base_url: Some("   ".to_string()),
+            model: "  publishers/google/models/gemini-2.5-flash  ".to_string(),
+            api_key: Some("  secret-express-key  ".to_string()),
+            timeout_ms: Some(3000),
+        };
+        let converted = cfg.to_mobile_grounding_config().unwrap();
+        assert_eq!(converted.provider, GroundingProvider::GeminiPlatformExpress);
+        assert_eq!(converted.base_url, None);
+        assert_eq!(converted.model, "publishers/google/models/gemini-2.5-flash");
+        assert_eq!(converted.api_key.as_deref(), Some("secret-express-key"));
+        assert_eq!(converted.timeout, Duration::from_millis(3000));
     }
 
     #[test]

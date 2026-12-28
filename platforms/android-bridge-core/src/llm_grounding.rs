@@ -12,6 +12,7 @@ use tracing::debug;
 
 pub const DEFAULT_GROUNDING_TIMEOUT: Duration = Duration::from_secs(20);
 pub const DEFAULT_GOOGLE_AI_STUDIO_BASE_URL: &str = "https://generativelanguage.googleapis.com";
+pub const DEFAULT_GEMINI_PLATFORM_EXPRESS_BASE_URL: &str = "https://aiplatform.googleapis.com";
 
 const MAX_ERROR_BODY_CHARS: usize = 300;
 const SUPPORTED_MIME_TYPES: &[&str] = &["image/jpeg", "image/png", "image/webp"];
@@ -22,6 +23,7 @@ const SYSTEM_PROMPT: &str = r#"You are a precise mobile UI visual grounding assi
 pub enum GroundingProvider {
     OpenAiCompatible,
     GoogleAiStudio,
+    GeminiPlatformExpress,
 }
 
 impl GroundingProvider {
@@ -29,6 +31,7 @@ impl GroundingProvider {
         match raw.trim().to_ascii_lowercase().as_str() {
             "openai-compatible" => Some(Self::OpenAiCompatible),
             "google-ai-studio" => Some(Self::GoogleAiStudio),
+            "gemini-platform-express" => Some(Self::GeminiPlatformExpress),
             _ => None,
         }
     }
@@ -37,7 +40,12 @@ impl GroundingProvider {
         match self {
             Self::OpenAiCompatible => "openai-compatible",
             Self::GoogleAiStudio => "google-ai-studio",
+            Self::GeminiPlatformExpress => "gemini-platform-express",
         }
+    }
+
+    pub fn uses_hardcoded_base_url(&self) -> bool {
+        matches!(self, Self::GoogleAiStudio | Self::GeminiPlatformExpress)
     }
 }
 
@@ -119,6 +127,40 @@ impl MobileGroundingConfig {
                     bail!("google-ai-studio grounding requires a non-empty api_key");
                 }
             }
+            GroundingProvider::GeminiPlatformExpress => {
+                let normalized_model = normalize_gemini_platform_model_name(model);
+                if normalized_model.is_empty() {
+                    bail!("gemini-platform-express model must not be empty");
+                }
+                if normalized_model
+                    .chars()
+                    .any(|c| c.is_whitespace() || matches!(c, '?' | '#' | '/'))
+                {
+                    bail!(
+                        "gemini-platform-express model must not contain whitespace, '?', '#', or '/' (after optional 'models/' or 'publishers/google/models/' prefix)"
+                    );
+                }
+
+                if self
+                    .base_url
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|s| !s.is_empty())
+                {
+                    bail!(
+                        "gemini-platform-express grounding uses a hardcoded base_url and does not accept a custom base_url"
+                    );
+                }
+
+                let has_key = self
+                    .api_key
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|s| !s.is_empty());
+                if !has_key {
+                    bail!("gemini-platform-express grounding requires a non-empty api_key");
+                }
+            }
         }
 
         Ok(())
@@ -127,6 +169,9 @@ impl MobileGroundingConfig {
     pub fn effective_base_url(&self) -> String {
         match self.provider {
             GroundingProvider::GoogleAiStudio => DEFAULT_GOOGLE_AI_STUDIO_BASE_URL.to_string(),
+            GroundingProvider::GeminiPlatformExpress => {
+                DEFAULT_GEMINI_PLATFORM_EXPRESS_BASE_URL.to_string()
+            }
             GroundingProvider::OpenAiCompatible => self
                 .base_url
                 .as_deref()
@@ -231,34 +276,17 @@ impl MobileLlmGrounder {
                 });
                 (url, body)
             }
-            GroundingProvider::GoogleAiStudio => {
-                let url = build_google_ai_studio_endpoint(&self.base_url, &self.model);
-                let body = json!({
-                    "systemInstruction": {
-                        "parts": [{ "text": SYSTEM_PROMPT }]
-                    },
-                    "contents": [
-                        {
-                            "role": "user",
-                            "parts": [
-                                {
-                                    "inline_data": {
-                                        "mime_type": mime_type,
-                                        "data": b64
-                                    }
-                                },
-                                {
-                                    "text": user_prompt
-                                }
-                            ]
-                        }
-                    ],
-                    "generationConfig": {
-                        "temperature": 0.0,
-                        "maxOutputTokens": 1024,
-                        "responseMimeType": "application/json"
+            GroundingProvider::GoogleAiStudio | GroundingProvider::GeminiPlatformExpress => {
+                let url = match self.provider {
+                    GroundingProvider::GoogleAiStudio => {
+                        build_google_ai_studio_endpoint(&self.base_url, &self.model)
                     }
-                });
+                    GroundingProvider::GeminiPlatformExpress => {
+                        build_gemini_platform_express_endpoint(&self.base_url, &self.model)
+                    }
+                    GroundingProvider::OpenAiCompatible => unreachable!(),
+                };
+                let body = build_gemini_generate_content_body(mime_type, &b64, &user_prompt);
                 (url, body)
             }
         };
@@ -274,7 +302,9 @@ impl MobileLlmGrounder {
         if let Some(api_key) = self.api_key.as_deref() {
             request = match self.provider {
                 GroundingProvider::OpenAiCompatible => request.bearer_auth(api_key),
-                GroundingProvider::GoogleAiStudio => request.header("x-goog-api-key", api_key),
+                GroundingProvider::GoogleAiStudio | GroundingProvider::GeminiPlatformExpress => {
+                    request.header("x-goog-api-key", api_key)
+                }
             };
         }
 
@@ -301,7 +331,9 @@ impl MobileLlmGrounder {
 
         let raw_text = match self.provider {
             GroundingProvider::OpenAiCompatible => extract_openai_text(&value)?,
-            GroundingProvider::GoogleAiStudio => extract_google_ai_studio_text(&value)?,
+            GroundingProvider::GoogleAiStudio | GroundingProvider::GeminiPlatformExpress => {
+                extract_gemini_text(&value, self.provider.as_str())?
+            }
         };
 
         Self::parse_grounding_response(&raw_text)
@@ -419,6 +451,43 @@ fn normalize_google_model_name(model: &str) -> &str {
     trimmed.strip_prefix("models/").unwrap_or(trimmed)
 }
 
+fn normalize_gemini_platform_model_name(model: &str) -> &str {
+    let trimmed = model.trim();
+    trimmed
+        .strip_prefix("publishers/google/models/")
+        .or_else(|| trimmed.strip_prefix("models/"))
+        .unwrap_or(trimmed)
+}
+
+fn build_gemini_generate_content_body(mime_type: &str, b64: &str, user_prompt: &str) -> Value {
+    json!({
+        "systemInstruction": {
+            "parts": [{ "text": SYSTEM_PROMPT }]
+        },
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {
+                        "inlineData": {
+                            "mimeType": mime_type,
+                            "data": b64
+                        }
+                    },
+                    {
+                        "text": user_prompt
+                    }
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.0,
+            "maxOutputTokens": 1024,
+            "responseMimeType": "application/json"
+        }
+    })
+}
+
 fn build_user_prompt(target: &str, context: Option<&str>) -> String {
     match context.map(str::trim).filter(|s| !s.is_empty()) {
         Some(ctx) => format!("Locate the UI element: {target}\nAdditional context: {ctx}"),
@@ -439,6 +508,14 @@ fn build_google_ai_studio_endpoint(base_url: &str, model: &str) -> String {
     let normalized_model = normalize_google_model_name(model);
     format!(
         "{}/v1beta/models/{normalized_model}:generateContent",
+        base_url.trim_end_matches('/')
+    )
+}
+
+fn build_gemini_platform_express_endpoint(base_url: &str, model: &str) -> String {
+    let normalized_model = normalize_gemini_platform_model_name(model);
+    format!(
+        "{}/v1/publishers/google/models/{normalized_model}:generateContent",
         base_url.trim_end_matches('/')
     )
 }
@@ -474,7 +551,7 @@ fn extract_openai_text(value: &Value) -> Result<String> {
     Ok(text)
 }
 
-fn extract_google_ai_studio_text(value: &Value) -> Result<String> {
+fn extract_gemini_text(value: &Value, provider_label: &str) -> Result<String> {
     let block_reason = value
         .pointer("/promptFeedback/blockReason")
         .and_then(Value::as_str);
@@ -485,9 +562,9 @@ fn extract_google_ai_studio_text(value: &Value) -> Result<String> {
         .and_then(|c| c.first())
     else {
         if let Some(reason) = block_reason {
-            bail!("google-ai-studio response returned no candidates (blockReason: {reason})");
+            bail!("{provider_label} response returned no candidates (blockReason: {reason})");
         }
-        bail!("google-ai-studio response missing candidates[0]");
+        bail!("{provider_label} response missing candidates[0]");
     };
 
     let finish_reason = candidate.get("finishReason").and_then(Value::as_str);
@@ -517,10 +594,10 @@ fn extract_google_ai_studio_text(value: &Value) -> Result<String> {
             details.push(format!("blockReason: {reason}"));
         }
         if details.is_empty() {
-            bail!("google-ai-studio response contained empty text content");
+            bail!("{provider_label} response contained empty text content");
         }
         bail!(
-            "google-ai-studio response contained empty text content ({})",
+            "{provider_label} response contained empty text content ({})",
             details.join(", ")
         );
     }
@@ -758,10 +835,28 @@ mod tests {
             GroundingProvider::parse("  Google-AI-Studio "),
             Some(GroundingProvider::GoogleAiStudio)
         );
+        assert_eq!(
+            GroundingProvider::parse("gemini-platform-express"),
+            Some(GroundingProvider::GeminiPlatformExpress)
+        );
+        assert_eq!(
+            GroundingProvider::parse("  Gemini-Platform-Express  "),
+            Some(GroundingProvider::GeminiPlatformExpress)
+        );
+        assert_eq!(
+            GroundingProvider::GeminiPlatformExpress.as_str(),
+            "gemini-platform-express"
+        );
+        assert!(!GroundingProvider::OpenAiCompatible.uses_hardcoded_base_url());
+        assert!(GroundingProvider::GoogleAiStudio.uses_hardcoded_base_url());
+        assert!(GroundingProvider::GeminiPlatformExpress.uses_hardcoded_base_url());
         assert_eq!(GroundingProvider::parse("lfm3-vl"), None);
         assert_eq!(GroundingProvider::parse("holo3.1"), None);
         assert_eq!(GroundingProvider::parse("openai"), None);
         assert_eq!(GroundingProvider::parse("gemini"), None);
+        assert_eq!(GroundingProvider::parse("vertex"), None);
+        assert_eq!(GroundingProvider::parse("vertex-ai"), None);
+        assert_eq!(GroundingProvider::parse("gemini-platform"), None);
     }
 
     #[test]
@@ -897,6 +992,89 @@ mod tests {
                 .validate()
                 .is_err(),
                 "expected bad model '{bad_model}' to be rejected"
+            );
+        }
+
+        // Valid and invalid Gemini Platform Express configs
+        let express_cfg = MobileGroundingConfig {
+            provider: GroundingProvider::GeminiPlatformExpress,
+            base_url: None,
+            model: "publishers/google/models/gemini-2.5-flash".to_string(),
+            api_key: Some("secret-express-key".to_string()),
+            timeout: DEFAULT_GROUNDING_TIMEOUT,
+        };
+        express_cfg.validate().unwrap();
+        assert_eq!(
+            express_cfg.effective_base_url(),
+            DEFAULT_GEMINI_PLATFORM_EXPRESS_BASE_URL
+        );
+        let express_dbg = format!("{express_cfg:?}");
+        assert!(!express_dbg.contains("secret-express-key"));
+        assert!(express_dbg.contains("[REDACTED]"));
+
+        let express_grounder = MobileLlmGrounder::new(&express_cfg).unwrap();
+        let express_grounder_dbg = format!("{express_grounder:?}");
+        assert!(!express_grounder_dbg.contains("secret-express-key"));
+        assert!(express_grounder_dbg.contains("[REDACTED]"));
+
+        let express_blank_url = MobileGroundingConfig {
+            provider: GroundingProvider::GeminiPlatformExpress,
+            base_url: Some("   ".to_string()),
+            model: "gemini-2.5-flash".to_string(),
+            api_key: Some("key".to_string()),
+            timeout: DEFAULT_GROUNDING_TIMEOUT,
+        };
+        express_blank_url.validate().unwrap();
+        assert_eq!(
+            express_blank_url.effective_base_url(),
+            DEFAULT_GEMINI_PLATFORM_EXPRESS_BASE_URL
+        );
+
+        assert!(
+            MobileGroundingConfig {
+                provider: GroundingProvider::GeminiPlatformExpress,
+                base_url: Some("https://proxy.example.com".to_string()),
+                model: "gemini-2.5-flash".to_string(),
+                api_key: Some("key".to_string()),
+                timeout: DEFAULT_GROUNDING_TIMEOUT,
+            }
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("does not accept a custom base_url")
+        );
+        assert!(
+            MobileGroundingConfig {
+                provider: GroundingProvider::GeminiPlatformExpress,
+                base_url: None,
+                model: "gemini-2.5-flash".to_string(),
+                api_key: Some("   ".to_string()),
+                timeout: DEFAULT_GROUNDING_TIMEOUT,
+            }
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("requires a non-empty api_key")
+        );
+        for bad_model in [
+            "publishers/google/models/",
+            "models/",
+            "a/b",
+            "m?x",
+            "m#f",
+            "m n",
+        ] {
+            assert!(
+                MobileGroundingConfig {
+                    provider: GroundingProvider::GeminiPlatformExpress,
+                    base_url: None,
+                    model: bad_model.to_string(),
+                    api_key: Some("key".to_string()),
+                    timeout: DEFAULT_GROUNDING_TIMEOUT,
+                }
+                .validate()
+                .is_err(),
+                "expected bad express model '{bad_model}' to be rejected"
             );
         }
     }
@@ -1063,6 +1241,92 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn gemini_platform_express_uses_header_skips_thought_parts_and_sets_json_mime() {
+        let response_body = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        { "thought": true, "text": "thinking about where the button is" },
+                        { "text": r#"{"found": true, "x": 320, "y": 640}"# }
+                    ]
+                }
+            }]
+        })
+        .to_string();
+        let (base_url, captured, handle) =
+            spawn_mock_server("HTTP/1.1 200 OK", response_body, Duration::ZERO).await;
+
+        let grounder = MobileLlmGrounder::new(&MobileGroundingConfig {
+            provider: GroundingProvider::GeminiPlatformExpress,
+            base_url: None,
+            model: "publishers/google/models/gemini-2.5-flash".to_string(),
+            api_key: Some("express-secret-key".to_string()),
+            timeout: DEFAULT_GROUNDING_TIMEOUT,
+        })
+        .unwrap()
+        .with_base_url_for_test(base_url);
+
+        let res = grounder
+            .locate("Menu", Some("top left"), &test_snapshot("image/jpeg", b"jpg"))
+            .await
+            .unwrap();
+        handle.await.unwrap();
+
+        assert_eq!(
+            res,
+            GroundingResult {
+                found: true,
+                point: Some(GroundingPoint { x: 0.32, y: 0.64 }),
+                reason: None,
+            }
+        );
+
+        let req = captured.lock().await.take().unwrap();
+        assert_eq!(
+            req.path,
+            "/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+        );
+        assert!(!req.path.contains("express-secret-key"));
+        assert_eq!(req.goog_api_key.as_deref(), Some("express-secret-key"));
+        assert_eq!(req.authorization, None);
+        let sent: Value = serde_json::from_slice(&req.body).unwrap();
+        assert_eq!(sent["systemInstruction"]["parts"][0]["text"], SYSTEM_PROMPT);
+        assert_eq!(
+            sent["contents"][0]["parts"][0]["inlineData"]["mimeType"],
+            "image/jpeg"
+        );
+        assert_eq!(
+            sent["generationConfig"]["responseMimeType"],
+            "application/json"
+        );
+    }
+
+    #[test]
+    fn gemini_platform_express_endpoint_uses_hardcoded_v1_publishers_path() {
+        assert_eq!(
+            build_gemini_platform_express_endpoint(
+                DEFAULT_GEMINI_PLATFORM_EXPRESS_BASE_URL,
+                "gemini-2.5-flash"
+            ),
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+        );
+        assert_eq!(
+            build_gemini_platform_express_endpoint(
+                DEFAULT_GEMINI_PLATFORM_EXPRESS_BASE_URL,
+                "models/gemini-2.5-flash"
+            ),
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+        );
+        assert_eq!(
+            build_gemini_platform_express_endpoint(
+                DEFAULT_GEMINI_PLATFORM_EXPRESS_BASE_URL,
+                "publishers/google/models/gemini-2.5-flash"
+            ),
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+        );
+    }
+
     #[test]
     fn parse_grounding_response_variants_and_errors() {
         assert_eq!(
@@ -1156,6 +1420,35 @@ Here is the answer: {"found": true, "x": 420, "y": 690}
         assert!(msg.contains("403"));
         assert!(!msg.contains(secret));
         assert!(msg.contains("[REDACTED]"));
+
+        let express_secret = "super-secret-express-key";
+        let (express_base_url, _captured, express_handle) = spawn_mock_server(
+            "HTTP/1.1 401 Unauthorized",
+            format!(r#"{{"error":"bad key {express_secret}"}}"#),
+            Duration::ZERO,
+        )
+        .await;
+
+        let express_grounder = MobileLlmGrounder::new(&MobileGroundingConfig {
+            provider: GroundingProvider::GeminiPlatformExpress,
+            base_url: None,
+            model: "gemini-2.5-flash".to_string(),
+            api_key: Some(express_secret.to_string()),
+            timeout: DEFAULT_GROUNDING_TIMEOUT,
+        })
+        .unwrap()
+        .with_base_url_for_test(express_base_url);
+
+        let express_err = express_grounder
+            .locate("btn", None, &test_snapshot("image/png", b"png"))
+            .await
+            .unwrap_err();
+        express_handle.await.unwrap();
+
+        let express_msg = express_err.to_string();
+        assert!(express_msg.contains("401"));
+        assert!(!express_msg.contains(express_secret));
+        assert!(express_msg.contains("[REDACTED]"));
 
         let (slow_url, _captured, slow_handle) = spawn_mock_server(
             "HTTP/1.1 200 OK",
