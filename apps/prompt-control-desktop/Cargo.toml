@@ -1,0 +1,21 @@
+[package]
+name = "prompt-control-desktop"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+agent-core.workspace = true
+agent-tools.workspace = true
+anyhow.workspace = true
+desktop-platform.workspace = true
+desktop-ui.workspace = true
+dotenvy.workspace = true
+egui.workspace = true
+llm-client.workspace = true
+platform-ports.workspace = true
+prompt-agent.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+vlm-client.workspace = true
+wgpu.workspace = true

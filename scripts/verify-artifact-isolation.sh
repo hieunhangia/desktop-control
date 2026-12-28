@@ -115,6 +115,8 @@ check_cargo_tree "desktop-platform" \
     'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|cursor-tracking|variant-'
 check_cargo_tree "desktop-ui" \
     'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|cursor-tracking|variant-'
+check_cargo_tree "prompt-control-desktop" \
+    'gemini-live|tokio-tungstenite|live-session|session-runtime|voice-audio|desktop-core|avatar-core|avatar-wgpu|cursor-tracking|variant-'
 
 # ---------------------------------------------------------------------------
 # 2. Source-tree isolation (always runs)
@@ -179,6 +181,13 @@ CHECKS = [
             "apps/android/uniffi-bindings-gewibu-voice-control-mobile",
         ],
         r"gehihi-voice-control-(?:desktop|mobile)|gehihi_voice_control_(?:desktop|mobile)|gehihivoicecontrol(?:desktop|mobile)|gehihi voice control (?:desktop|mobile)|variant[-_]gehihi[-_]voice[-_]control|android_bridge_gehihi_voice_control_mobile|com\.gehihivoicecontrolmobile|giọng điệu trung lập",
+    ),
+    (
+        "prompt-control-desktop app",
+        [
+            "apps/prompt-control-desktop",
+        ],
+        r"gehihi-voice-control|gewibu-voice-control|gemini-live|voice-audio|avatar-core|avatar-wgpu|ja-jp-assistant-7|cô gái anime|chào senpai",
     ),
 ]
 

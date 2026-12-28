@@ -2,6 +2,7 @@
 members = [
     "apps/gehihi-voice-control-desktop",
     "apps/gewibu-voice-control-desktop",
+    "apps/prompt-control-desktop",
     "crates/agent-core",
     "crates/agent-tools",
     "crates/avatar-core",

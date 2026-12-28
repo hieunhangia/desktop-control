@@ -3253,6 +3253,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "prompt-control-desktop"
+version = "0.1.0"
+dependencies = [
+ "agent-core",
+ "agent-tools",
+ "anyhow",
+ "desktop-platform",
+ "desktop-ui",
+ "dotenvy",
+ "egui",
+ "llm-client",
+ "platform-ports",
+ "prompt-agent",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "vlm-client",
+ "wgpu",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
