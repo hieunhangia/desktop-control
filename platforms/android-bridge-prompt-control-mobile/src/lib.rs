@@ -104,22 +104,29 @@ impl PromptTaskConfig {
             include_desktop_paste_hints: false,
         };
 
+        let max_steps = match self.max_steps {
+            Some(0) => anyhow::bail!("max_steps must be greater than zero"),
+            Some(v) => v as usize,
+            None => DEFAULT_MAX_STEPS,
+        };
+        let max_trajectory_images = match self.max_trajectory_images {
+            Some(0) => anyhow::bail!("max_trajectory_images must be greater than zero"),
+            Some(v) => v as usize,
+            None => DEFAULT_MAX_TRAJECTORY_IMAGES,
+        };
+        let max_tool_calls_per_turn = match self.max_tool_calls_per_turn {
+            Some(0) => anyhow::bail!("max_tool_calls_per_turn must be greater than zero"),
+            Some(v) => v as usize,
+            None => DEFAULT_MAX_TOOL_CALLS_PER_TURN,
+        };
+
         let agent_cfg = PromptAgentConfig {
             platform: PromptAgentPlatform::Android,
-            max_steps: self
-                .max_steps
-                .map(|v| v as usize)
-                .unwrap_or(DEFAULT_MAX_STEPS),
-            max_trajectory_images: self
-                .max_trajectory_images
-                .map(|v| v as usize)
-                .unwrap_or(DEFAULT_MAX_TRAJECTORY_IMAGES),
+            max_steps,
+            max_trajectory_images,
             enable_reflection: self.enable_reflection,
             guard_config: SessionGuardConfig {
-                max_tool_calls_per_turn: self
-                    .max_tool_calls_per_turn
-                    .map(|v| v as usize)
-                    .unwrap_or(DEFAULT_MAX_TOOL_CALLS_PER_TURN),
+                max_tool_calls_per_turn,
                 ..SessionGuardConfig::default()
             },
             tool_execution_timeout,

@@ -8,20 +8,18 @@ default = []
 cursor-tracking = ["desktop-platform/cursor-tracking"]
 
 [dependencies]
-agent-core.workspace = true
 agent-tools.workspace = true
 anyhow.workspace = true
 bytes.workspace = true
 desktop-platform.workspace = true
 gemini-live.workspace = true
 live-session.workspace = true
-serde_json.workspace = true
 session-runtime.workspace = true
-tavily-client.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
 vlm-client.workspace = true
 voice-audio.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

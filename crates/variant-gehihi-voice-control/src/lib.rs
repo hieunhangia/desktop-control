@@ -58,6 +58,23 @@ mod tests {
 
     use super::*;
 
+    fn assert_no_gewibu_terms(text: &str) {
+        let lower = text.to_lowercase();
+        for term in [
+            "gewibu",
+            "senpai",
+            "cô gái anime",
+            "otaku",
+            "xong rồi nè",
+            "ja-jp-assistant-7",
+        ] {
+            assert!(
+                !lower.contains(term),
+                "unexpected gewibu term '{term}' found in gehihi prompt"
+            );
+        }
+    }
+
     #[test]
     fn desktop_and_android_prompts_match_gehihi_persona() {
         let tools = ToolRegistry::new();

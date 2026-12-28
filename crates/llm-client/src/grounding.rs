@@ -69,10 +69,17 @@ pub fn build_grounding_chat_request(
     })
 }
 
-pub fn parse_grounding_response(raw: &str) -> Result<LlmGroundingOutput> {
+/// Strip case-insensitive `<think>...</think>` and `<thought>...</thought>` blocks,
+/// dropping the trailing remainder for any unclosed tag, and trim surrounding whitespace.
+pub fn strip_thinking_tags(raw: &str) -> String {
     let without_think = strip_tag_block(raw, "think");
     let without_thought = strip_tag_block(&without_think, "thought");
-    let stripped = strip_markdown_fences(without_thought.trim());
+    without_thought.trim().to_string()
+}
+
+pub fn parse_grounding_response(raw: &str) -> Result<LlmGroundingOutput> {
+    let without_thinking = strip_thinking_tags(raw);
+    let stripped = strip_markdown_fences(&without_thinking);
     let json_slice = extract_first_json_object(stripped)
         .context("grounding response did not contain a JSON object")?;
 

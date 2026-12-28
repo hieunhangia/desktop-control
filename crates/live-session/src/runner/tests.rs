@@ -3182,3 +3182,113 @@
         join.await.unwrap();
         server.await.unwrap();
     }
+
+    #[tokio::test]
+    async fn panicking_tool_recovers_to_idle_and_sends_error_response() {
+        struct PanicTool;
+        impl Tool for PanicTool {
+            fn name(&self) -> &'static str {
+                "panic_tool"
+            }
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
+                    name: "panic_tool".to_string(),
+                    description: "panics".to_string(),
+                    parameters: json!({ "type": "object", "properties": {} }),
+                }
+            }
+            fn busy_status_text(&self) -> &str {
+                "Đang chạy panic_tool..."
+            }
+            fn error_notice_text(&self) -> &str {
+                "Công cụ gặp lỗi bất ngờ."
+            }
+            fn execute<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, ToolOutcome> {
+                Box::pin(async {
+                    panic!("simulated tool panic");
+                })
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let ws = accept_async(stream).await.unwrap();
+            let (mut write, mut read) = ws.split();
+
+            let _setup = read.next().await.unwrap().unwrap();
+            write
+                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
+                .await
+                .unwrap();
+
+            write
+                .send(Message::text(
+                    json!({
+                        "toolCall": {
+                            "functionCalls": [{
+                                "id": "c-panic",
+                                "name": "panic_tool",
+                                "args": {}
+                            }]
+                        }
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+
+            let resp: Value =
+                serde_json::from_str(read.next().await.unwrap().unwrap().to_text().unwrap())
+                    .unwrap();
+            assert_eq!(resp["toolResponse"]["functionResponses"][0]["id"], "c-panic");
+            assert_eq!(
+                resp["toolResponse"]["functionResponses"][0]["response"]["error"],
+                "Tool 'panic_tool' panicked during execution."
+            );
+
+            while let Some(Ok(msg)) = read.next().await {
+                if matches!(msg, Message::Close(_)) {
+                    break;
+                }
+            }
+        });
+
+        let mut reg = ToolRegistry::new();
+        reg.register(PanicTool).unwrap();
+        let (handle, mut rx, join) = spawn_session(
+            test_session_config(format!("ws://{addr}")),
+            Arc::new(reg),
+            StartSessionOptions {
+                greet_on_connect: false,
+                ..test_session_options()
+            },
+        );
+
+        assert!(matches!(recv_event(&mut rx).await, SessionEvent::Ready { .. }));
+        assert_eq!(
+            recv_event(&mut rx).await,
+            SessionEvent::Activity(ServerActivity::tool_running(
+                "panic_tool",
+                "Đang chạy panic_tool..."
+            ))
+        );
+        assert_eq!(
+            recv_event(&mut rx).await,
+            SessionEvent::ToolError {
+                tool: "panic_tool".to_string(),
+                message: "Công cụ gặp lỗi bất ngờ.".to_string(),
+            }
+        );
+        assert_eq!(
+            recv_event(&mut rx).await,
+            SessionEvent::Activity(ServerActivity::idle())
+        );
+
+        handle.request_stop();
+        assert_eq!(recv_event(&mut rx).await, SessionEvent::Stopped);
+        join.await.unwrap();
+        server.await.unwrap();
+    }

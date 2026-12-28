@@ -1,3 +1,5 @@
+use anyhow::{Context, Result};
+
 /// Parse a case-insensitive boolean string (`true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off`).
 pub fn parse_bool_str(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -5,6 +7,14 @@ pub fn parse_bool_str(raw: &str) -> Option<bool> {
         "false" | "0" | "no" | "off" => Some(false),
         _ => None,
     }
+}
+
+/// Parse an optional boolean env var value, returning an error mentioning `name` on invalid values.
+pub fn parse_bool_var(name: &str, value: Option<String>, default: bool) -> Result<bool> {
+    let Some(raw) = value else {
+        return Ok(default);
+    };
+    parse_bool_str(&raw).with_context(|| format!("invalid boolean value '{raw}' for env var {name}"))
 }
 
 /// Parse a boolean env var via `lookup`, logging a warning and returning `default` on invalid values.

@@ -97,7 +97,7 @@ pub fn format_go_away_notice(time_left: Option<&str>) -> String {
     }
 }
 
-pub async fn recv_opt<T>(rx: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
+async fn recv_opt<T>(rx: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
     match rx {
         Some(receiver) => receiver.recv().await,
         None => std::future::pending().await,

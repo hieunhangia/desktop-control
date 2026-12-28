@@ -260,6 +260,49 @@ fn expects_model_followup(scheduling: Option<FunctionResponseScheduling>) -> boo
     !matches!(scheduling, Some(FunctionResponseScheduling::Silent))
 }
 
+struct ToolCompletionGuard {
+    tx: mpsc::Sender<ToolFinishedMsg>,
+    session_gen: u64,
+    run_id: Option<ToolCompletionId>,
+    call_id: Option<String>,
+    tool_name: String,
+    scheduling: Option<FunctionResponseScheduling>,
+    error_notice: Option<String>,
+    signature: Option<CallSignature>,
+}
+
+impl ToolCompletionGuard {
+    fn disarm(&mut self) {
+        self.run_id = None;
+    }
+}
+
+impl Drop for ToolCompletionGuard {
+    fn drop(&mut self) {
+        if let Some(run_id) = self.run_id.take() {
+            let name = std::mem::take(&mut self.tool_name);
+            let response = json!({
+                "error": format!("Tool '{name}' panicked during execution.")
+            });
+            let _ = self.tx.try_send(ToolFinishedMsg {
+                session_gen: self.session_gen,
+                run_id,
+                payload: FunctionResponsePayload {
+                    id: self.call_id.take(),
+                    name,
+                    response,
+                    scheduling: self.scheduling,
+                },
+                error_notice: self.error_notice.take(),
+                failed: true,
+                signature: self.signature.take(),
+                post_action_frame: None,
+                observation: None,
+            });
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_tool_execution(
     call: FunctionCall,
@@ -298,6 +341,16 @@ fn spawn_tool_execution(
             },
         );
         let handle = tokio::spawn(async move {
+            let mut guard = ToolCompletionGuard {
+                tx: tool_done_tx.clone(),
+                session_gen,
+                run_id: Some(ToolCompletionId::Busy(run_id)),
+                call_id: call.id.clone(),
+                tool_name: call.name.clone(),
+                scheduling,
+                error_notice: Some(tools_clone.error_notice_text(&call.name).to_string()),
+                signature: signature.clone(),
+            };
             let outcome = tools_clone
                 .execute_with_timeout(&call.name, &call.args, tool_execution_timeout)
                 .await;
@@ -306,6 +359,7 @@ fn spawn_tool_execution(
             } else {
                 None
             };
+            guard.disarm();
             let payload = FunctionResponsePayload {
                 id: call.id,
                 name: call.name,
@@ -338,6 +392,16 @@ fn spawn_tool_execution(
         let silent_id = *next_silent_run_id;
         *next_silent_run_id = next_silent_run_id.wrapping_add(1).max(1);
         let handle = tokio::spawn(async move {
+            let mut guard = ToolCompletionGuard {
+                tx: tool_done_tx.clone(),
+                session_gen,
+                run_id: Some(ToolCompletionId::Silent(silent_id)),
+                call_id: call.id.clone(),
+                tool_name: call.name.clone(),
+                scheduling,
+                error_notice: None,
+                signature: signature.clone(),
+            };
             let outcome = tools_clone
                 .execute_with_timeout(&call.name, &call.args, tool_execution_timeout)
                 .await;
@@ -348,6 +412,7 @@ fn spawn_tool_execution(
                     "Silent background tool execution failed"
                 );
             }
+            guard.disarm();
             let payload = FunctionResponsePayload {
                 id: call.id,
                 name: call.name,

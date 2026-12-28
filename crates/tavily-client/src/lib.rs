@@ -123,7 +123,7 @@ impl TavilyClient {
             .map(|item| SearchResultItem {
                 title: item.title,
                 url: item.url,
-                content: truncate_at_char_boundary(&item.content, MAX_CONTENT_CHARS),
+                content: http_client::truncate_at_char_boundary(&item.content, MAX_CONTENT_CHARS),
             })
             .collect();
 
@@ -132,13 +132,6 @@ impl TavilyClient {
             answer: raw.answer.filter(|a| !a.trim().is_empty()),
             results,
         })
-    }
-}
-
-fn truncate_at_char_boundary(input: &str, max_chars: usize) -> String {
-    match input.char_indices().nth(max_chars) {
-        None => input.to_string(),
-        Some((cutoff_byte, _)) => format!("{}...", input[..cutoff_byte].trim_end()),
     }
 }
 
@@ -218,20 +211,6 @@ mod tests {
         });
 
         (format!("http://{addr}/search"), captured, handle)
-    }
-
-    #[test]
-    fn truncate_at_char_boundary_handles_edge_cases_and_utf8() {
-        assert_eq!(truncate_at_char_boundary("", 5), "");
-        assert_eq!(truncate_at_char_boundary("abc", 5), "abc");
-        assert_eq!(truncate_at_char_boundary("abcde", 5), "abcde");
-        assert_eq!(truncate_at_char_boundary("abcdef", 5), "abcde...");
-        assert_eq!(truncate_at_char_boundary("abc  def", 5), "abc...");
-        assert_eq!(truncate_at_char_boundary("Tiếng Việt", 10), "Tiếng Việt");
-        assert_eq!(truncate_at_char_boundary("Tiếng Việt ơi", 10), "Tiếng Việt...");
-        assert_eq!(truncate_at_char_boundary("á à ả ã ạ", 9), "á à ả ã ạ");
-        assert_eq!(truncate_at_char_boundary("á à ả ã ạ", 5), "á à ả...");
-        assert_eq!(truncate_at_char_boundary("á à ả ã ạ", 6), "á à ả...");
     }
 
     #[test]

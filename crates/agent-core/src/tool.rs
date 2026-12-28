@@ -247,11 +247,6 @@ impl ToolRegistry {
         tool.execute(args).await
     }
 
-    /// Dispatch a [`ToolCall`] to the registered tool.
-    pub async fn execute_call(&self, call: &ToolCall) -> ToolOutcome {
-        self.execute(&call.name, &call.args).await
-    }
-
     /// Execute a tool with an optional timeout (`Duration::ZERO` disables the timeout wrapper).
     pub async fn execute_with_timeout(
         &self,
@@ -430,23 +425,11 @@ mod tests {
         })
         .unwrap();
 
-        let ok = reg
-            .execute_call(&ToolCall {
-                id: Some("1".to_string()),
-                name: "ping".to_string(),
-                args: json!({ "x": 42 }),
-            })
-            .await;
+        let ok = reg.execute("ping", &json!({ "x": 42 })).await;
         assert!(!ok.failed);
         assert_eq!(ok.response, json!({ "echo": { "x": 42 } }));
 
-        let unknown = reg
-            .execute_call(&ToolCall {
-                id: Some("2".to_string()),
-                name: "missing_tool".to_string(),
-                args: json!({}),
-            })
-            .await;
+        let unknown = reg.execute("missing_tool", &json!({})).await;
         assert!(unknown.failed);
         assert!(
             unknown.response["error"]

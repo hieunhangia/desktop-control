@@ -1,8 +1,8 @@
 pub use agent_core::tool::*;
 
 use gemini_live::protocol::{
-    FunctionBehavior, FunctionCall, FunctionDeclaration, FunctionResponseScheduling,
-    SessionFunctionDeclaration, ThinkingLevel,
+    FunctionBehavior, FunctionDeclaration, FunctionResponseScheduling, SessionFunctionDeclaration,
+    ThinkingLevel,
 };
 
 fn to_function_declaration(decl: ToolDeclaration) -> FunctionDeclaration {
@@ -49,9 +49,6 @@ pub trait LiveToolRegistryExt {
         name: &str,
         thinking_level: Option<ThinkingLevel>,
     ) -> Option<FunctionResponseScheduling>;
-
-    /// Dispatch a Gemini Live [`FunctionCall`] to the registered tool.
-    fn execute_function_call<'a>(&'a self, call: &'a FunctionCall) -> BoxFuture<'a, ToolOutcome>;
 }
 
 impl LiveToolRegistryExt for ToolRegistry {
@@ -97,10 +94,6 @@ impl LiveToolRegistryExt for ToolRegistry {
         }
         self.response_scheduling(name)
             .map(to_function_response_scheduling)
-    }
-
-    fn execute_function_call<'a>(&'a self, call: &'a FunctionCall) -> BoxFuture<'a, ToolOutcome> {
-        Box::pin(async move { self.execute(&call.name, &call.args).await })
     }
 }
 
@@ -245,23 +238,11 @@ mod tests {
         })
         .unwrap();
 
-        let ok = reg
-            .execute_function_call(&FunctionCall {
-                id: Some("1".to_string()),
-                name: "ping".to_string(),
-                args: json!({ "x": 42 }),
-            })
-            .await;
+        let ok = reg.execute("ping", &json!({ "x": 42 })).await;
         assert!(!ok.failed);
         assert_eq!(ok.response, json!({ "echo": { "x": 42 } }));
 
-        let unknown = reg
-            .execute_function_call(&FunctionCall {
-                id: Some("2".to_string()),
-                name: "missing_tool".to_string(),
-                args: json!({}),
-            })
-            .await;
+        let unknown = reg.execute("missing_tool", &json!({})).await;
         assert!(unknown.failed);
         assert!(
             unknown.response["error"]

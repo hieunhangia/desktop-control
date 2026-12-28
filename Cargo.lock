@@ -42,7 +42,6 @@ dependencies = [
  "agent-core",
  "anyhow",
  "avatar-core",
- "chrono",
  "image",
  "llm-client",
  "platform-ports",
@@ -121,29 +120,21 @@ dependencies = [
 name = "android-bridge-core"
 version = "0.1.0"
 dependencies = [
- "agent-core",
  "agent-tools",
  "android-device-core",
  "anyhow",
  "bytes",
  "futures-util",
- "gemini-live",
  "http-client",
- "image",
  "jni 0.21.1",
  "live-session",
  "llm-client",
  "ndk-context",
  "platform-ports",
- "reqwest",
  "serde_json",
  "session-runtime",
- "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
- "tracing",
- "tracing-android",
- "tracing-subscriber",
  "uniffi",
 ]
 
@@ -1027,7 +1018,6 @@ dependencies = [
 name = "desktop-core"
 version = "0.1.0"
 dependencies = [
- "agent-core",
  "agent-tools",
  "anyhow",
  "bytes",
@@ -1036,7 +1026,6 @@ dependencies = [
  "live-session",
  "serde_json",
  "session-runtime",
- "tavily-client",
  "tokio",
  "tracing",
  "vlm-client",
@@ -1050,7 +1039,6 @@ dependencies = [
  "agent-core",
  "agent-tools",
  "anyhow",
- "bytes",
  "image",
  "platform-desktop-common",
  "platform-ports",
@@ -2326,8 +2314,8 @@ dependencies = [
  "bytes",
  "http-client",
  "reqwest",
- "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]
@@ -3287,7 +3275,6 @@ dependencies = [
  "chrono",
  "llm-client",
  "platform-ports",
- "serde",
  "serde_json",
  "tokio",
  "tracing",
@@ -4821,6 +4808,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64",
+ "bytes",
  "http-client",
  "reqwest",
  "serde_json",

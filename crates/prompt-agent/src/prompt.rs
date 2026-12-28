@@ -76,29 +76,7 @@ pub fn build_step_user_prompt(
     sections.join("\n\n")
 }
 
-pub fn strip_thinking_tags(raw: &str) -> String {
-    let mut out = strip_tag_pair(raw, "think");
-    out = strip_tag_pair(&out, "thought");
-    out.trim().to_string()
-}
-
-fn strip_tag_pair(input: &str, tag: &str) -> String {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let mut current = input.to_string();
-    loop {
-        let lower = current.to_ascii_lowercase();
-        let Some(start) = lower.find(&open) else {
-            break;
-        };
-        let search_from = start + open.len();
-        let end = lower[search_from..]
-            .find(&close)
-            .map_or(current.len(), |rel| search_from + rel + close.len());
-        current.replace_range(start..end, "");
-    }
-    current
-}
+pub use llm_client::strip_thinking_tags;
 
 #[cfg(test)]
 mod tests {

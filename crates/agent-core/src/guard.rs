@@ -300,10 +300,12 @@ impl SessionGuard {
                 Some(true) => self.stagnant_ui_steps = 0,
                 Some(false) => self.stagnant_ui_steps += 1,
                 None => {
-                    if same_fp {
-                        self.stagnant_ui_steps += 1;
-                    } else {
-                        self.stagnant_ui_steps = 0;
+                    if obs.screen_fingerprint.is_some() {
+                        if same_fp {
+                            self.stagnant_ui_steps += 1;
+                        } else {
+                            self.stagnant_ui_steps = 0;
+                        }
                     }
                 }
             }
@@ -311,6 +313,10 @@ impl SessionGuard {
 
         let ineffective =
             failed || observation.is_some_and(|o| o.mutates_ui && o.screen_changed == Some(false));
+
+        if !failed && !ineffective {
+            self.blocked_count = 0;
+        }
 
         if self.history.len() >= HISTORY_CAPACITY {
             self.history.pop_front();
@@ -342,14 +348,18 @@ impl SessionGuard {
             ));
         }
 
-        if self.consecutive_failures + 1 == self.cfg.max_consecutive_failures {
+        if self.consecutive_failures > 0
+            && self.consecutive_failures + 1 == self.cfg.max_consecutive_failures
+        {
             warnings.push(format!(
                 "One more consecutive failure will pause tool execution ({}/{}).",
                 self.consecutive_failures, self.cfg.max_consecutive_failures
             ));
         }
 
-        if mutates_ui && self.stagnant_ui_steps + 1 == self.cfg.max_stagnant_ui_steps
+        if mutates_ui
+            && self.stagnant_ui_steps > 0
+            && self.stagnant_ui_steps + 1 == self.cfg.max_stagnant_ui_steps
         {
             warnings.push(format!(
                 "Screen has shown no change for {} UI steps; one more will pause tool execution.",
@@ -711,5 +721,99 @@ mod tests {
         inject_guardrail_warning(&mut arr, json!({ "warnings": ["wrap up"] }));
         assert_eq!(arr["result"], json!([1, 2, 3]));
         assert_eq!(arr["guardrail_warning"]["warnings"][0], "wrap up");
+    }
+
+    #[test]
+    fn missing_fingerprint_does_not_reset_stagnation() {
+        let mut guard = SessionGuard::new(SessionGuardConfig {
+            max_stagnant_ui_steps: 3,
+            max_repeat_ineffective_calls: 10,
+            ..Default::default()
+        });
+
+        let stagnant = Some(ToolObservation {
+            mutates_ui: true,
+            screen_changed: Some(false),
+            screen_fingerprint: Some(10),
+        });
+        let s1 = allow(&mut guard, "click", &json!({ "i": 1 }));
+        assert!(guard.after_call(s1, false, stagnant).is_none());
+        let s2 = allow(&mut guard, "click", &json!({ "i": 2 }));
+        assert!(guard.after_call(s2, false, stagnant).is_some());
+
+        // Snapshot capture failure (screen_changed=None, screen_fingerprint=None) must preserve stagnant_ui_steps = 2
+        let s3 = allow(&mut guard, "click", &json!({ "i": 3 }));
+        let _ = guard.after_call(
+            s3,
+            false,
+            Some(ToolObservation {
+                mutates_ui: true,
+                screen_changed: None,
+                screen_fingerprint: None,
+            }),
+        );
+
+        let s4 = allow(&mut guard, "click", &json!({ "i": 4 }));
+        let _ = guard.after_call(s4, false, stagnant);
+        let blk = block(&mut guard, "click", &json!({ "i": 5 }));
+        assert_eq!(blk.reason, GuardBlockReason::ScreenStagnant);
+    }
+
+    #[test]
+    fn zero_counters_do_not_emit_false_threshold_warnings() {
+        let mut guard = SessionGuard::new(SessionGuardConfig {
+            max_consecutive_failures: 1,
+            max_stagnant_ui_steps: 1,
+            max_repeat_ineffective_calls: 10,
+            ..Default::default()
+        });
+
+        let sig = allow(&mut guard, "click", &json!({ "i": 1 }));
+        let warn = guard.after_call(
+            sig,
+            false,
+            Some(ToolObservation {
+                mutates_ui: true,
+                screen_changed: Some(true),
+                screen_fingerprint: Some(99),
+            }),
+        );
+        assert!(warn.is_none());
+    }
+
+    #[test]
+    fn progressing_call_resets_blocked_count() {
+        let mut guard = SessionGuard::new(SessionGuardConfig {
+            max_blocked_before_hard_trip: 2,
+            max_repeat_ineffective_calls: 2,
+            max_stagnant_ui_steps: 10,
+            ..Default::default()
+        });
+
+        let unchanged = Some(ToolObservation {
+            mutates_ui: true,
+            screen_changed: Some(false),
+            screen_fingerprint: Some(1),
+        });
+        let changed = Some(ToolObservation {
+            mutates_ui: true,
+            screen_changed: Some(true),
+            screen_fingerprint: Some(2),
+        });
+
+        let s1 = allow(&mut guard, "stuck", &json!({}));
+        let _ = guard.after_call(s1, false, unchanged);
+        let blk1 = block(&mut guard, "stuck", &json!({}));
+        assert!(!blk1.hard_stop);
+
+        // Progressing call resets blocked_count back to 0.
+        let ok = allow(&mut guard, "other", &json!({}));
+        let _ = guard.after_call(ok, false, changed);
+
+        let s2 = allow(&mut guard, "stuck2", &json!({}));
+        let _ = guard.after_call(s2, false, unchanged);
+        let blk2 = block(&mut guard, "stuck2", &json!({}));
+        assert!(!blk2.hard_stop);
+        assert!(!guard.is_hard_stopped());
     }
 }

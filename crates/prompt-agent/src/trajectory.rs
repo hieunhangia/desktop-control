@@ -21,6 +21,10 @@ impl TrajectoryHistory {
         self.prune_oldest_images();
     }
 
+    pub fn pop(&mut self) -> Option<ChatMessage> {
+        self.messages.pop()
+    }
+
     pub fn messages(&self) -> &[ChatMessage] {
         &self.messages
     }

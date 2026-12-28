@@ -15,11 +15,16 @@ use crate::grounding::{
 };
 use crate::types::{
     AssistantToolCall, ChatMessage, ChatRequest, ChatResponse, LlmClientConfig, LlmProvider,
-    ToolResultMessage, UserContentPart, normalize_gemini_platform_model_name,
-    normalize_google_model_name, validate_image_bytes_and_mime,
+    LlmResponseFormatError, ToolResultMessage, UserContentPart,
+    normalize_gemini_platform_model_name, normalize_google_model_name,
+    validate_image_bytes_and_mime,
 };
 
 const MAX_ERROR_BODY_CHARS: usize = 300;
+
+fn format_err(msg: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(LlmResponseFormatError(msg.into()))
+}
 
 #[derive(Clone)]
 pub struct LlmClient {
@@ -141,12 +146,16 @@ impl LlmClient {
             bail!(
                 "LLM request failed with HTTP status {}: {}",
                 res.status,
-                format_error_body(&res.body, self.api_key.as_deref())
+                http_client::format_redacted_error_body(
+                    &res.body,
+                    self.api_key.as_deref(),
+                    MAX_ERROR_BODY_CHARS
+                )
             );
         }
 
         let value: Value = serde_json::from_str(&res.body)
-            .context("failed to parse LLM JSON response envelope")?;
+            .map_err(|err| format_err(format!("failed to parse LLM JSON response envelope: {err}")))?;
 
         match self.provider {
             LlmProvider::OpenAiCompatible => parse_openai_response(&value),
@@ -177,9 +186,7 @@ impl LlmClient {
             .text
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| {
-                anyhow::anyhow!("grounding response did not contain text content")
-            })?;
+            .ok_or_else(|| format_err("grounding response did not contain text content"))?;
         parse_grounding_response(text)
     }
 }
@@ -189,10 +196,39 @@ fn validate_chat_request(req: &ChatRequest) -> Result<()> {
         bail!("LLM chat request must contain at least one message");
     }
     for message in &req.messages {
-        if let ChatMessage::User { parts } = message {
-            for part in parts {
-                if let UserContentPart::Image(img) = part {
-                    validate_image_bytes_and_mime(img.data.as_ref(), &img.mime_type)?;
+        match message {
+            ChatMessage::User { parts } => {
+                if parts.is_empty() {
+                    bail!("LLM user message must contain at least one part");
+                }
+                let mut has_non_blank_text = false;
+                let mut has_image = false;
+                for part in parts {
+                    match part {
+                        UserContentPart::Text(text) => {
+                            if !text.trim().is_empty() {
+                                has_non_blank_text = true;
+                            }
+                        }
+                        UserContentPart::Image(img) => {
+                            validate_image_bytes_and_mime(img.data.as_ref(), &img.mime_type)?;
+                            has_image = true;
+                        }
+                    }
+                }
+                if !has_non_blank_text && !has_image {
+                    bail!("LLM user message must contain non-blank text or an image attachment");
+                }
+            }
+            ChatMessage::Assistant { text, tool_calls } => {
+                let has_text = text.as_deref().is_some_and(|t| !t.trim().is_empty());
+                if !has_text && tool_calls.is_empty() {
+                    bail!("LLM assistant message must contain non-blank text or tool calls");
+                }
+            }
+            ChatMessage::ToolResults { results } => {
+                if results.is_empty() {
+                    bail!("LLM tool results message must contain at least one result");
                 }
             }
         }
@@ -239,9 +275,13 @@ fn build_openai_request_body(model: &str, req: &ChatRequest) -> Result<Value> {
         }));
     }
 
+    let mut turn_idx = 0usize;
+    let mut last_assistant_call_ids: Vec<String> = Vec::new();
+
     for msg in &req.messages {
         match msg {
             ChatMessage::User { parts } => {
+                last_assistant_call_ids.clear();
                 let mut content = Vec::with_capacity(parts.len());
                 for part in parts {
                     match part {
@@ -253,8 +293,15 @@ fn build_openai_request_body(model: &str, req: &ChatRequest) -> Result<Value> {
                         }
                         UserContentPart::Image(img) => {
                             let mime = img.mime_type.trim();
-                            let b64 = BASE64_STANDARD.encode(img.data.as_ref());
-                            let data_url = format!("data:{mime};base64,{b64}");
+                            let encoded_len = base64::encoded_len(img.data.len(), true)
+                                .context("LLM image payload too large to base64-encode")?;
+                            let mut data_url = String::with_capacity(
+                                "data:".len() + mime.len() + ";base64,".len() + encoded_len,
+                            );
+                            data_url.push_str("data:");
+                            data_url.push_str(mime);
+                            data_url.push_str(";base64,");
+                            BASE64_STANDARD.encode_string(img.data.as_ref(), &mut data_url);
                             content.push(json!({
                                 "type": "image_url",
                                 "image_url": { "url": data_url },
@@ -262,12 +309,20 @@ fn build_openai_request_body(model: &str, req: &ChatRequest) -> Result<Value> {
                         }
                     }
                 }
-                messages.push(json!({
-                    "role": "user",
-                    "content": content,
-                }));
+                if let Some(prev) = messages.last_mut()
+                    && prev.get("role").and_then(Value::as_str) == Some("user")
+                    && let Some(prev_content) = prev.get_mut("content").and_then(Value::as_array_mut)
+                {
+                    prev_content.extend(content);
+                } else {
+                    messages.push(json!({
+                        "role": "user",
+                        "content": content,
+                    }));
+                }
             }
             ChatMessage::Assistant { text, tool_calls } => {
+                last_assistant_call_ids.clear();
                 let mut obj = Map::new();
                 obj.insert("role".to_string(), json!("assistant"));
                 match text {
@@ -288,7 +343,8 @@ fn build_openai_request_body(model: &str, req: &ChatRequest) -> Result<Value> {
                             .id
                             .clone()
                             .filter(|s| !s.trim().is_empty())
-                            .unwrap_or_else(|| format!("call_{idx}"));
+                            .unwrap_or_else(|| format!("call_{turn_idx}_{idx}"));
+                        last_assistant_call_ids.push(id.clone());
                         let arguments = serde_json::to_string(&tc.args).with_context(|| {
                             format!("failed to serialize tool call arguments for '{}'", tc.name)
                         })?;
@@ -301,14 +357,21 @@ fn build_openai_request_body(model: &str, req: &ChatRequest) -> Result<Value> {
                             }
                         }));
                     }
+                    turn_idx += 1;
                     obj.insert("tool_calls".to_string(), Value::Array(serialized_calls));
                 }
                 messages.push(Value::Object(obj));
             }
             ChatMessage::ToolResults { results } => {
                 for (idx, result) in results.iter().enumerate() {
-                    messages.push(serialize_openai_tool_result(idx, result)?);
+                    messages.push(serialize_openai_tool_result(
+                        turn_idx,
+                        idx,
+                        &last_assistant_call_ids,
+                        result,
+                    )?);
                 }
+                last_assistant_call_ids.clear();
             }
         }
     }
@@ -343,12 +406,18 @@ fn build_openai_request_body(model: &str, req: &ChatRequest) -> Result<Value> {
     Ok(Value::Object(body))
 }
 
-fn serialize_openai_tool_result(idx: usize, result: &ToolResultMessage) -> Result<Value> {
+fn serialize_openai_tool_result(
+    turn_idx: usize,
+    idx: usize,
+    last_assistant_call_ids: &[String],
+    result: &ToolResultMessage,
+) -> Result<Value> {
     let call_id = result
         .call_id
         .clone()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("call_{idx}"));
+        .or_else(|| last_assistant_call_ids.get(idx).cloned())
+        .unwrap_or_else(|| format!("call_orphan_{turn_idx}_{idx}"));
     let content = serde_json::to_string(&result.response).with_context(|| {
         format!(
             "failed to serialize tool result payload for '{}'",
@@ -361,6 +430,20 @@ fn serialize_openai_tool_result(idx: usize, result: &ToolResultMessage) -> Resul
         "name": result.name,
         "content": content,
     }))
+}
+
+fn push_gemini_user_parts(contents: &mut Vec<Value>, g_parts: Vec<Value>) {
+    if let Some(prev) = contents.last_mut()
+        && prev.get("role").and_then(Value::as_str) == Some("user")
+        && let Some(prev_parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
+    {
+        prev_parts.extend(g_parts);
+    } else {
+        contents.push(json!({
+            "role": "user",
+            "parts": g_parts,
+        }));
+    }
 }
 
 fn build_gemini_request_body(req: &ChatRequest) -> Value {
@@ -401,23 +484,24 @@ fn build_gemini_request_body(req: &ChatRequest) -> Value {
                         }
                     }
                 }
-                contents.push(json!({
-                    "role": "user",
-                    "parts": g_parts,
-                }));
+                push_gemini_user_parts(&mut contents, g_parts);
             }
             ChatMessage::Assistant { text, tool_calls } => {
                 let mut g_parts = Vec::new();
-                if let Some(t) = text {
+                if let Some(t) = text
+                    && (!t.trim().is_empty() || tool_calls.is_empty())
+                {
                     g_parts.push(json!({ "text": t }));
                 }
                 for tc in tool_calls {
-                    let mut part = json!({
-                        "functionCall": {
-                            "name": tc.name,
-                            "args": tc.args,
-                        }
+                    let mut fc = json!({
+                        "name": tc.name,
+                        "args": tc.args,
                     });
+                    if let Some(id) = tc.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        fc["id"] = json!(id);
+                    }
+                    let mut part = json!({ "functionCall": fc });
                     if let Some(sig) = tc.thought_signature.as_deref() {
                         part["thoughtSignature"] = json!(sig);
                     }
@@ -436,17 +520,21 @@ fn build_gemini_request_body(req: &ChatRequest) -> Value {
                     } else {
                         json!({ "result": result.response })
                     };
-                    g_parts.push(json!({
-                        "functionResponse": {
-                            "name": result.name,
-                            "response": response,
-                        }
-                    }));
+                    let mut fr = json!({
+                        "name": result.name,
+                        "response": response,
+                    });
+                    if let Some(id) = result
+                        .call_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        fr["id"] = json!(id);
+                    }
+                    g_parts.push(json!({ "functionResponse": fr }));
                 }
-                contents.push(json!({
-                    "role": "user",
-                    "parts": g_parts,
-                }));
+                push_gemini_user_parts(&mut contents, g_parts);
             }
         }
     }
@@ -486,7 +574,7 @@ fn parse_openai_response(value: &Value) -> Result<ChatResponse> {
         .get("choices")
         .and_then(Value::as_array)
         .and_then(|c| c.first())
-        .context("openai-compatible response missing choices[0]")?;
+        .ok_or_else(|| format_err("openai-compatible response missing choices[0]"))?;
 
     let finish_reason = choice
         .get("finish_reason")
@@ -495,7 +583,7 @@ fn parse_openai_response(value: &Value) -> Result<ChatResponse> {
 
     let message = choice
         .get("message")
-        .context("openai-compatible response missing choices[0].message")?;
+        .ok_or_else(|| format_err("openai-compatible response missing choices[0].message"))?;
 
     let text = match message.get("content") {
         None | Some(Value::Null) => None,
@@ -512,7 +600,11 @@ fn parse_openai_response(value: &Value) -> Result<ChatResponse> {
             let joined = segments.join("\n");
             (!joined.trim().is_empty()).then_some(joined)
         }
-        Some(_) => bail!("openai-compatible message content must be a string or array of parts"),
+        Some(_) => {
+            return Err(format_err(
+                "openai-compatible message content must be a string or array of parts",
+            ));
+        }
     };
 
     let mut tool_calls = Vec::new();
@@ -526,21 +618,24 @@ fn parse_openai_response(value: &Value) -> Result<ChatResponse> {
                 .pointer("/function/name")
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
-                .context("openai-compatible tool call missing function.name")?
+                .ok_or_else(|| {
+                    format_err("openai-compatible tool call missing function.name")
+                })?
                 .to_string();
             let args = match call.pointer("/function/arguments") {
                 None | Some(Value::Null) => json!({}),
                 Some(Value::String(raw_args)) if raw_args.trim().is_empty() => json!({}),
-                Some(Value::String(raw_args)) => serde_json::from_str::<Value>(raw_args)
-                    .with_context(|| {
-                        format!(
-                            "failed to parse openai-compatible tool call arguments JSON for '{name}'"
-                        )
-                    })?,
+                Some(Value::String(raw_args)) => serde_json::from_str::<Value>(raw_args).map_err(
+                    |err| {
+                        format_err(format!(
+                            "failed to parse openai-compatible tool call arguments JSON for '{name}': {err}"
+                        ))
+                    },
+                )?,
                 Some(other) => {
-                    bail!(
+                    return Err(format_err(format!(
                         "openai-compatible tool call arguments for '{name}' must be a JSON string, got {other}"
-                    );
+                    )));
                 }
             };
             tool_calls.push(AssistantToolCall {
@@ -553,7 +648,9 @@ fn parse_openai_response(value: &Value) -> Result<ChatResponse> {
     }
 
     if text.is_none() && tool_calls.is_empty() {
-        bail!("openai-compatible response contained neither text content nor tool calls");
+        return Err(format_err(
+            "openai-compatible response contained neither text content nor tool calls",
+        ));
     }
 
     Ok(ChatResponse {
@@ -574,9 +671,13 @@ fn parse_gemini_response(value: &Value, provider_label: &str) -> Result<ChatResp
         .and_then(|c| c.first())
     else {
         if let Some(reason) = block_reason {
-            bail!("{provider_label} response returned no candidates (blockReason: {reason})");
+            return Err(format_err(format!(
+                "{provider_label} response returned no candidates (blockReason: {reason})"
+            )));
         }
-        bail!("{provider_label} response missing candidates[0]");
+        return Err(format_err(format!(
+            "{provider_label} response missing candidates[0]"
+        )));
     };
 
     let finish_reason = candidate
@@ -603,7 +704,9 @@ fn parse_gemini_response(value: &Value, provider_label: &str) -> Result<ChatResp
                     .get("name")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
-                    .with_context(|| format!("{provider_label} functionCall missing name"))?
+                    .ok_or_else(|| {
+                        format_err(format!("{provider_label} functionCall missing name"))
+                    })?
                     .to_string();
                 let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
                 let id = fc.get("id").and_then(Value::as_str).map(str::to_string);
@@ -633,12 +736,14 @@ fn parse_gemini_response(value: &Value, provider_label: &str) -> Result<ChatResp
             details.push(format!("blockReason: {reason}"));
         }
         if details.is_empty() {
-            bail!("{provider_label} response contained neither text content nor tool calls");
+            return Err(format_err(format!(
+                "{provider_label} response contained neither text content nor tool calls"
+            )));
         }
-        bail!(
+        return Err(format_err(format!(
             "{provider_label} response contained neither text content nor tool calls ({})",
             details.join(", ")
-        );
+        )));
     }
 
     Ok(ChatResponse {
@@ -646,21 +751,6 @@ fn parse_gemini_response(value: &Value, provider_label: &str) -> Result<ChatResp
         tool_calls,
         finish_reason,
     })
-}
-
-fn format_error_body(body: &str, api_key: Option<&str>) -> String {
-    let sanitized = match api_key {
-        Some(key) if !key.is_empty() => body.replace(key, "[REDACTED]"),
-        _ => body.to_string(),
-    };
-    truncate_at_char_boundary(sanitized.trim(), MAX_ERROR_BODY_CHARS)
-}
-
-fn truncate_at_char_boundary(input: &str, max_chars: usize) -> String {
-    match input.char_indices().nth(max_chars) {
-        None => input.to_string(),
-        Some((cutoff_byte, _)) => format!("{}...", input[..cutoff_byte].trim_end()),
-    }
 }
 
 #[cfg(test)]
@@ -1190,11 +1280,11 @@ mod tests {
         let body2: Value = serde_json::from_slice(&reqs[1].body).unwrap();
         assert_eq!(body2["messages"][1]["role"], "assistant");
         assert_eq!(body2["messages"][1]["tool_calls"][0]["id"], "call_weather_1");
-        assert_eq!(body2["messages"][1]["tool_calls"][1]["id"], "call_1");
+        assert_eq!(body2["messages"][1]["tool_calls"][1]["id"], "call_0_1");
         assert_eq!(body2["messages"][2]["role"], "tool");
         assert_eq!(body2["messages"][2]["tool_call_id"], "call_weather_1");
         assert_eq!(body2["messages"][3]["role"], "tool");
-        assert_eq!(body2["messages"][3]["tool_call_id"], "call_1");
+        assert_eq!(body2["messages"][3]["tool_call_id"], "call_0_1");
     }
 
     #[tokio::test]
@@ -1584,5 +1674,178 @@ mod tests {
         let err = fast_client.chat(&req).await.unwrap_err();
         let _ = slow_handle.await;
         assert!(err.to_string().contains("LLM HTTP request failed"));
+    }
+
+    #[test]
+    fn gemini_function_id_roundtrip_blank_text_omission_and_user_coalescing() {
+        let req = ChatRequest {
+            messages: vec![
+                ChatMessage::User {
+                    parts: vec![UserContentPart::Text("first".to_string())],
+                },
+                ChatMessage::User {
+                    parts: vec![UserContentPart::Text("second".to_string())],
+                },
+                ChatMessage::Assistant {
+                    text: Some("   ".to_string()),
+                    tool_calls: vec![AssistantToolCall {
+                        id: Some("fc-99".to_string()),
+                        name: "click".to_string(),
+                        args: json!({"x": 1}),
+                        thought_signature: None,
+                    }],
+                },
+                ChatMessage::ToolResults {
+                    results: vec![ToolResultMessage {
+                        call_id: Some("fc-99".to_string()),
+                        name: "click".to_string(),
+                        response: json!({"ok": true}),
+                    }],
+                },
+                ChatMessage::User {
+                    parts: vec![UserContentPart::Text("follow-up".to_string())],
+                },
+            ],
+            ..Default::default()
+        };
+
+        let body = build_gemini_request_body(&req);
+        let contents = body["contents"].as_array().unwrap();
+        assert_eq!(contents.len(), 3);
+        assert_eq!(contents[0]["role"], "user");
+        assert_eq!(contents[0]["parts"].as_array().unwrap().len(), 2);
+        assert_eq!(contents[1]["role"], "model");
+        // Blank text omitted when tool_calls are present.
+        assert_eq!(contents[1]["parts"].as_array().unwrap().len(), 1);
+        assert_eq!(contents[1]["parts"][0]["functionCall"]["id"], "fc-99");
+        // ToolResults + User coalesced into one "user" entry.
+        assert_eq!(contents[2]["role"], "user");
+        let trailing_parts = contents[2]["parts"].as_array().unwrap();
+        assert_eq!(trailing_parts.len(), 2);
+        assert_eq!(trailing_parts[0]["functionResponse"]["id"], "fc-99");
+        assert_eq!(trailing_parts[1]["text"], "follow-up");
+    }
+
+    #[test]
+    fn openai_multiturn_fallback_id_correlation_and_user_coalescing() {
+        let req = ChatRequest {
+            messages: vec![
+                ChatMessage::User {
+                    parts: vec![UserContentPart::Text("a".to_string())],
+                },
+                ChatMessage::User {
+                    parts: vec![UserContentPart::Text("b".to_string())],
+                },
+                ChatMessage::Assistant {
+                    text: None,
+                    tool_calls: vec![AssistantToolCall {
+                        id: None,
+                        name: "t1".to_string(),
+                        args: json!({}),
+                        thought_signature: None,
+                    }],
+                },
+                ChatMessage::ToolResults {
+                    results: vec![ToolResultMessage {
+                        call_id: None,
+                        name: "t1".to_string(),
+                        response: json!({"r": 1}),
+                    }],
+                },
+                ChatMessage::Assistant {
+                    text: None,
+                    tool_calls: vec![AssistantToolCall {
+                        id: Some("   ".to_string()),
+                        name: "t2".to_string(),
+                        args: json!({}),
+                        thought_signature: None,
+                    }],
+                },
+                ChatMessage::ToolResults {
+                    results: vec![
+                        ToolResultMessage {
+                            call_id: None,
+                            name: "t2".to_string(),
+                            response: json!({"r": 2}),
+                        },
+                        ToolResultMessage {
+                            call_id: None,
+                            name: "extra".to_string(),
+                            response: json!({"r": 3}),
+                        },
+                    ],
+                },
+            ],
+            ..Default::default()
+        };
+
+        let body = build_openai_request_body("m", &req).unwrap();
+        let msgs = body["messages"].as_array().unwrap();
+        assert_eq!(msgs[0]["role"], "user");
+        assert_eq!(msgs[0]["content"].as_array().unwrap().len(), 2);
+        assert_eq!(msgs[1]["tool_calls"][0]["id"], "call_0_0");
+        assert_eq!(msgs[2]["tool_call_id"], "call_0_0");
+        assert_eq!(msgs[3]["tool_calls"][0]["id"], "call_1_0");
+        assert_eq!(msgs[4]["tool_call_id"], "call_1_0");
+        assert_eq!(msgs[5]["tool_call_id"], "call_orphan_2_1");
+    }
+
+    #[test]
+    fn validate_chat_request_rejects_empty_messages() {
+        assert!(
+            validate_chat_request(&ChatRequest {
+                messages: vec![ChatMessage::User { parts: vec![] }],
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            validate_chat_request(&ChatRequest {
+                messages: vec![ChatMessage::User {
+                    parts: vec![UserContentPart::Text("   ".to_string())],
+                }],
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            validate_chat_request(&ChatRequest {
+                messages: vec![ChatMessage::Assistant {
+                    text: Some("  ".to_string()),
+                    tool_calls: vec![],
+                }],
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            validate_chat_request(&ChatRequest {
+                messages: vec![ChatMessage::ToolResults { results: vec![] }],
+                ..Default::default()
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn is_response_format_error_classifies_format_vs_other_errors() {
+        assert!(crate::types::is_response_format_error(
+            &parse_openai_response(&json!({})).unwrap_err()
+        ));
+        assert!(crate::types::is_response_format_error(
+            &parse_openai_response(&json!({"choices":[{"message":{"content":""}}]})).unwrap_err()
+        ));
+        assert!(crate::types::is_response_format_error(
+            &parse_gemini_response(&json!({}), "google-ai-studio").unwrap_err()
+        ));
+        assert!(crate::types::is_response_format_error(
+            &parse_openai_response(&json!({
+                "choices": [{"message": {"tool_calls": [{"function": {"name": "x", "arguments": "{"}}]}}]
+            }))
+            .unwrap_err()
+        ));
+        assert!(!crate::types::is_response_format_error(&anyhow::anyhow!(
+            "LLM request failed with HTTP status 401 Unauthorized"
+        )));
     }
 }

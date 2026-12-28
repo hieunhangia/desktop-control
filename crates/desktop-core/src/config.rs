@@ -296,15 +296,7 @@ where
     })
 }
 
-pub use desktop_platform::env::{parse_bool_env_or_default, parse_bool_str};
-
-/// Parse an optional boolean env var value, returning an error mentioning `name` on invalid values.
-pub fn parse_bool_var(name: &str, value: Option<String>, default: bool) -> Result<bool> {
-    let Some(raw) = value else {
-        return Ok(default);
-    };
-    parse_bool_str(&raw).with_context(|| format!("invalid boolean value '{raw}' for env var {name}"))
-}
+pub use desktop_platform::env::{parse_bool_env_or_default, parse_bool_str, parse_bool_var};
 
 #[cfg(test)]
 mod tests {

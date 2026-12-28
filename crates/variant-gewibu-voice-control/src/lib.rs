@@ -87,7 +87,7 @@ mod tests {
 
         assert_eq!(
             PROMPT_PERSONA.initial_greeting_trigger,
-            "Kết nối vừa bắt đầu. Hãy chào senpai một câu thật ngắn gọn, tươi tắn và đáng yêu đúng chất gái anime bằng tiếng Việt theo khung giờ hiện tại, rồi báo là em đã sẵn sàng đồng hành cùng senpai."
+            "Kết nối vừa bắt đầu. Hãy chào senpai một câu thật ngắn gọn, tươi tắn và đáng yêu bằng tiếng Việt theo khung giờ hiện tại, rồi báo là em đã sẵn sàng đồng hành cùng senpai."
         );
     }
 }

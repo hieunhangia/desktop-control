@@ -63,6 +63,16 @@ impl fmt::Debug for LlmClientConfig {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct LlmResponseFormatError(pub String);
+
+/// Return `true` if `err` (anywhere in its error chain) is an [`LlmResponseFormatError`].
+pub fn is_response_format_error(err: &anyhow::Error) -> bool {
+    err.chain()
+        .any(|cause| cause.downcast_ref::<LlmResponseFormatError>().is_some())
+}
+
 impl LlmClientConfig {
     pub fn validate(&self) -> Result<()> {
         if self.timeout.is_zero() {
@@ -84,75 +94,25 @@ impl LlmClientConfig {
                     .ok_or_else(|| {
                         anyhow::anyhow!("openai-compatible provider requires a non-empty base_url")
                     })?;
-                validate_base_url(raw_url)?;
+                http_client::validate_http_base_url(raw_url, "LLM")?;
             }
             LlmProvider::GoogleAiStudio => {
-                let normalized_model = normalize_google_model_name(model);
-                if normalized_model.is_empty() {
-                    bail!("google-ai-studio model must not be empty");
-                }
-                if normalized_model
-                    .chars()
-                    .any(|c| c.is_whitespace() || matches!(c, '?' | '#' | '/'))
-                {
-                    bail!(
-                        "google-ai-studio model must not contain whitespace, '?', '#', or '/' (after optional 'models/' prefix)"
-                    );
-                }
-
-                if self
-                    .base_url
-                    .as_deref()
-                    .map(str::trim)
-                    .is_some_and(|s| !s.is_empty())
-                {
-                    bail!(
-                        "google-ai-studio provider uses a hardcoded base_url and does not accept a custom base_url"
-                    );
-                }
-
-                let has_key = self
-                    .api_key
-                    .as_deref()
-                    .map(str::trim)
-                    .is_some_and(|s| !s.is_empty());
-                if !has_key {
-                    bail!("google-ai-studio provider requires a non-empty api_key");
-                }
+                validate_google_provider(
+                    "google-ai-studio",
+                    normalize_google_model_name(model),
+                    "after optional 'models/' prefix",
+                    self.base_url.as_deref(),
+                    self.api_key.as_deref(),
+                )?;
             }
             LlmProvider::GeminiPlatformExpress => {
-                let normalized_model = normalize_gemini_platform_model_name(model);
-                if normalized_model.is_empty() {
-                    bail!("gemini-platform-express model must not be empty");
-                }
-                if normalized_model
-                    .chars()
-                    .any(|c| c.is_whitespace() || matches!(c, '?' | '#' | '/'))
-                {
-                    bail!(
-                        "gemini-platform-express model must not contain whitespace, '?', '#', or '/' (after optional 'models/' or 'publishers/google/models/' prefix)"
-                    );
-                }
-
-                if self
-                    .base_url
-                    .as_deref()
-                    .map(str::trim)
-                    .is_some_and(|s| !s.is_empty())
-                {
-                    bail!(
-                        "gemini-platform-express provider uses a hardcoded base_url and does not accept a custom base_url"
-                    );
-                }
-
-                let has_key = self
-                    .api_key
-                    .as_deref()
-                    .map(str::trim)
-                    .is_some_and(|s| !s.is_empty());
-                if !has_key {
-                    bail!("gemini-platform-express provider requires a non-empty api_key");
-                }
+                validate_google_provider(
+                    "gemini-platform-express",
+                    normalize_gemini_platform_model_name(model),
+                    "after optional 'models/' or 'publishers/google/models/' prefix",
+                    self.base_url.as_deref(),
+                    self.api_key.as_deref(),
+                )?;
             }
         }
 
@@ -245,26 +205,34 @@ pub struct ChatResponse {
     pub finish_reason: Option<String>,
 }
 
-pub(crate) fn validate_base_url(raw: &str) -> Result<String> {
-    let trimmed = raw.trim().trim_end_matches('/');
-    let rest = if let Some(after) = trimmed.strip_prefix("https://") {
-        after
-    } else if let Some(after) = trimmed.strip_prefix("http://") {
-        after
-    } else {
-        bail!("LLM base_url must start with http:// or https://");
-    };
-
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = match authority.split_once(':') {
-        Some((h, _port)) => h,
-        None => authority,
-    };
-    if host.is_empty() || host.chars().any(char::is_whitespace) {
-        bail!("LLM base_url must contain a non-empty host");
+fn validate_google_provider(
+    provider_label: &str,
+    normalized_model: &str,
+    prefix_hint: &str,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+) -> Result<()> {
+    if normalized_model.is_empty() {
+        bail!("{provider_label} model must not be empty");
     }
-
-    Ok(trimmed.to_string())
+    if normalized_model
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '?' | '#' | '/'))
+    {
+        bail!(
+            "{provider_label} model must not contain whitespace, '?', '#', or '/' ({prefix_hint})"
+        );
+    }
+    if base_url.map(str::trim).is_some_and(|s| !s.is_empty()) {
+        bail!(
+            "{provider_label} provider uses a hardcoded base_url and does not accept a custom base_url"
+        );
+    }
+    let has_key = api_key.map(str::trim).is_some_and(|s| !s.is_empty());
+    if !has_key {
+        bail!("{provider_label} provider requires a non-empty api_key");
+    }
+    Ok(())
 }
 
 pub(crate) fn normalize_google_model_name(model: &str) -> &str {

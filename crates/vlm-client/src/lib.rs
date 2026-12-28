@@ -7,6 +7,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use bytes::Bytes;
+use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
 use tracing::debug;
 
@@ -29,7 +31,7 @@ pub struct VlmClientConfig {
 impl VlmClientConfig {
     /// Validate the VLM endpoint URL and request timeout without constructing an HTTP client.
     pub fn validate(&self) -> Result<()> {
-        validate_base_url(&self.base_url)?;
+        http_client::validate_http_base_url(&self.base_url, "VLM")?;
         if self.timeout.is_zero() {
             bail!("VLM request timeout must be greater than zero");
         }
@@ -159,8 +161,16 @@ impl VlmClient {
             "sending VLM grounding request"
         );
 
+        let body_bytes = Bytes::from(
+            serde_json::to_vec(&body).context("failed to serialize VLM request body")?,
+        );
+
         let resp = http_client::send_with_retry(self.retry_policy, "VLM", || {
-            let mut request = self.http.post(&url).json(&body);
+            let mut request = self
+                .http
+                .post(&url)
+                .header(CONTENT_TYPE, "application/json")
+                .body(body_bytes.clone());
             if let Some(api_key) = self.api_key.as_deref() {
                 request = request.bearer_auth(api_key);
             }
@@ -172,7 +182,11 @@ impl VlmClient {
             bail!(
                 "VLM request failed with HTTP status {}: {}",
                 resp.status,
-                format_error_body(&resp.body, self.api_key.as_deref())
+                http_client::format_redacted_error_body(
+                    &resp.body,
+                    self.api_key.as_deref(),
+                    MAX_ERROR_BODY_CHARS
+                )
             );
         }
 
@@ -181,28 +195,6 @@ impl VlmClient {
         let raw_text = extract_openai_text(&value)?;
         self.adapter.parse_response(&raw_text)
     }
-}
-
-fn validate_base_url(raw: &str) -> Result<String> {
-    let trimmed = raw.trim().trim_end_matches('/');
-    let rest = if let Some(after) = trimmed.strip_prefix("https://") {
-        after
-    } else if let Some(after) = trimmed.strip_prefix("http://") {
-        after
-    } else {
-        bail!("VLM base_url must start with http:// or https://");
-    };
-
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = match authority.split_once(':') {
-        Some((h, _port)) => h,
-        None => authority,
-    };
-    if host.is_empty() || host.chars().any(char::is_whitespace) {
-        bail!("VLM base_url must contain a non-empty host");
-    }
-
-    Ok(trimmed.to_string())
 }
 
 fn validate_request(req: &GroundingRequest<'_>) -> Result<()> {
@@ -248,21 +240,6 @@ fn extract_openai_text(value: &Value) -> Result<Cow<'_, str>> {
         bail!("VLM response contained empty text content");
     }
     Ok(text)
-}
-
-fn format_error_body(body: &str, api_key: Option<&str>) -> String {
-    let sanitized = match api_key {
-        Some(key) if !key.is_empty() => body.replace(key, "[REDACTED]"),
-        _ => body.to_string(),
-    };
-    truncate_at_char_boundary(sanitized.trim(), MAX_ERROR_BODY_CHARS)
-}
-
-fn truncate_at_char_boundary(input: &str, max_chars: usize) -> String {
-    match input.char_indices().nth(max_chars) {
-        None => input.to_string(),
-        Some((cutoff_byte, _)) => format!("{}...", input[..cutoff_byte].trim_end()),
-    }
 }
 
 #[cfg(test)]
