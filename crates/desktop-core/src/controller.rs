@@ -27,18 +27,7 @@ const MEDIA_CHANNEL_CAPACITY: usize = 64;
 const SESSION_JOIN_TIMEOUT: Duration = Duration::from_secs(3);
 const MEDIA_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoticeKind {
-    Info,
-    Warning,
-    Error,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NoticeBanner {
-    pub kind: NoticeKind,
-    pub message: String,
-}
+pub use desktop_platform::notice::{NoticeBanner, NoticeKind, WakeCallback};
 
 #[derive(Debug, Clone)]
 pub enum ControllerCommand {
@@ -99,8 +88,6 @@ pub struct CoreRuntimeConfig {
     pub startup_error: Option<String>,
     pub tools: Arc<ToolRegistry>,
 }
-
-pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 
 /// Format a concise Vietnamese notice when Gemini sends a `GoAway` pre-refresh warning.
 pub fn format_go_away_notice(time_left: Option<&str>) -> String {

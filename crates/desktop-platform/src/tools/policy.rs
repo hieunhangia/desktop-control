@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use live_session::{PolicyDecision, PolicyDenial, ToolPolicy};
+use agent_core::{PolicyDecision, PolicyDenial, ToolPolicy};
 
 use crate::tools::PRESS_HOTKEY_TOOL_NAME;
 

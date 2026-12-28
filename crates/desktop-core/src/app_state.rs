@@ -37,6 +37,29 @@ pub struct CoreHudSnapshot<'a> {
     pub text_input_open: bool,
 }
 
+pub fn status_pill_label(kind: UiStatusKind, tool_status_label: Option<&str>) -> &str {
+    if kind == UiStatusKind::ToolRunning
+        && let Some(label) = tool_status_label.map(str::trim).filter(|s| !s.is_empty())
+    {
+        return label;
+    }
+    compact_status_label(kind)
+}
+
+pub fn compact_status_label(kind: UiStatusKind) -> &'static str {
+    match kind {
+        UiStatusKind::Idle => "Sẵn sàng",
+        UiStatusKind::Connecting => "Kết nối...",
+        UiStatusKind::Stopping => "Đang dừng",
+        UiStatusKind::Reconnecting => "Kết nối lại",
+        UiStatusKind::Listening => "Đang nghe",
+        UiStatusKind::Muted => "Tắt mic",
+        UiStatusKind::Speaking => "Đang nói",
+        UiStatusKind::ToolRunning => "Đang xử lý",
+        UiStatusKind::Thinking => "Suy nghĩ...",
+    }
+}
+
 impl CoreAppState {
     pub fn new(has_app_config: bool, startup_error: Option<&str>) -> Self {
         let notice_kind = if !has_app_config {
@@ -498,5 +521,52 @@ mod tests {
         app.close_text_input();
         assert!(!app.is_text_input_open());
         assert!(!app.take_focus_text_input_request());
+    }
+
+    #[test]
+    fn compact_status_label_covers_all_variants_concisely() {
+        let variants = [
+            UiStatusKind::Idle,
+            UiStatusKind::Connecting,
+            UiStatusKind::Stopping,
+            UiStatusKind::Reconnecting,
+            UiStatusKind::Listening,
+            UiStatusKind::Muted,
+            UiStatusKind::Speaking,
+            UiStatusKind::ToolRunning,
+            UiStatusKind::Thinking,
+        ];
+
+        for kind in variants {
+            let label = compact_status_label(kind);
+            assert!(!label.is_empty(), "label for {kind:?} must not be empty");
+            assert!(
+                label.chars().count() <= 12,
+                "label '{label}' for {kind:?} exceeds 12 chars"
+            );
+        }
+    }
+
+    #[test]
+    fn status_pill_label_uses_tool_detail_only_for_tool_running() {
+        assert_eq!(
+            status_pill_label(
+                UiStatusKind::ToolRunning,
+                Some("  Đang tra cứu thông tin...  ")
+            ),
+            "Đang tra cứu thông tin..."
+        );
+        assert_eq!(
+            status_pill_label(UiStatusKind::ToolRunning, None),
+            "Đang xử lý"
+        );
+        assert_eq!(
+            status_pill_label(UiStatusKind::ToolRunning, Some("   ")),
+            "Đang xử lý"
+        );
+        assert_eq!(
+            status_pill_label(UiStatusKind::Listening, Some("Đang tra cứu thông tin...")),
+            "Đang nghe"
+        );
     }
 }

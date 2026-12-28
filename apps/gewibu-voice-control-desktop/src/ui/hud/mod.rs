@@ -1,13 +1,26 @@
 use egui::{Align, Align2, Color32, Id, Layout, Order, Pos2, Rect, RichText, Sense, Vec2};
 
+pub use desktop_core::app_state::{compact_status_label, status_pill_label};
 pub use desktop_ui::hud::{
-    CLICK_THROUGH_ENV, ComposerPanelConfig, HudAction, HudOutput, click_through_from_env,
-    compact_status_label, compute_input_region_rects, configure_hud_fonts, draw_composer_area,
+    CLICK_THROUGH_ENV, ComposerPanelConfig, HudAction, HudOutput, HudStatusTone,
+    click_through_from_env, compute_input_region_rects, configure_hud_fonts, draw_composer_area,
     draw_notice_banner_area, measure_text_width, paint_chat_toggle_button, paint_close_icon,
     paint_mic_icon, paint_move_corner_icon, paint_play_icon, paint_stop_icon,
     parse_click_through_with, pill_button, pill_frame, point_in_interactive_rects,
-    status_dot_color, status_pill_label,
+    status_dot_color,
 };
+
+fn hud_status_tone(tone: UiStatusTone) -> HudStatusTone {
+    match tone {
+        UiStatusTone::Idle => HudStatusTone::Idle,
+        UiStatusTone::Connecting => HudStatusTone::Connecting,
+        UiStatusTone::Listening => HudStatusTone::Active,
+        UiStatusTone::Speaking => HudStatusTone::Speaking,
+        UiStatusTone::Busy => HudStatusTone::Busy,
+        UiStatusTone::Muted => HudStatusTone::Muted,
+        UiStatusTone::Stopping => HudStatusTone::Stopping,
+    }
+}
 
 use crate::ui::controller::NoticeBanner;
 use crate::ui::theme;
@@ -192,7 +205,7 @@ pub fn draw_hud(
                         ui.painter().circle_filled(
                             dot_rect.center(),
                             3.5,
-                            status_dot_color(state.status_tone),
+                            status_dot_color(hud_status_tone(state.status_tone)),
                         );
                         if !compact {
                             ui.add(
@@ -383,7 +396,7 @@ pub fn draw_hud(
                 compact,
                 bg_alpha: COMPOSER_BG_ALPHA,
                 hint_full: COMPOSER_HINT_FULL,
-                connection: state.connection,
+                allow_send: state.connection != ConnectionPhase::Stopping,
                 focus_text_input: state.focus_text_input,
                 ime_preedit_active: state.ime_preedit_active,
             },

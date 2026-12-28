@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
-use desktop_core::controller::{NoticeBanner, NoticeKind};
+use desktop_platform::notice::{NoticeBanner, NoticeKind};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Id, Layout,
     Margin, Order, Pos2, Rect, RichText, Sense, Shadow, Shape, Stroke, Vec2,
 };
-use live_session::ui_state::{ConnectionPhase, UiStatusKind, UiStatusTone};
 
 use crate::font_loader::load_vietnamese_system_font;
 
@@ -17,7 +16,7 @@ pub fn parse_click_through_with<F>(lookup: F) -> bool
 where
     F: Fn(&str) -> Option<String>,
 {
-    desktop_core::config::parse_bool_env_or_default(CLICK_THROUGH_ENV, true, lookup)
+    desktop_platform::env::parse_bool_env_or_default(CLICK_THROUGH_ENV, true, lookup)
 }
 
 pub fn click_through_from_env() -> bool {
@@ -114,38 +113,26 @@ pub fn configure_hud_fonts(ctx: &egui::Context) {
     });
 }
 
-pub fn status_pill_label(kind: UiStatusKind, tool_status_label: Option<&str>) -> &str {
-    if kind == UiStatusKind::ToolRunning
-        && let Some(label) = tool_status_label.map(str::trim).filter(|s| !s.is_empty())
-    {
-        return label;
-    }
-    compact_status_label(kind)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HudStatusTone {
+    Idle,
+    Connecting,
+    Active,
+    Speaking,
+    Busy,
+    Muted,
+    Stopping,
 }
 
-pub fn compact_status_label(kind: UiStatusKind) -> &'static str {
-    match kind {
-        UiStatusKind::Idle => "Sẵn sàng",
-        UiStatusKind::Connecting => "Kết nối...",
-        UiStatusKind::Stopping => "Đang dừng",
-        UiStatusKind::Reconnecting => "Kết nối lại",
-        UiStatusKind::Listening => "Đang nghe",
-        UiStatusKind::Muted => "Tắt mic",
-        UiStatusKind::Speaking => "Đang nói",
-        UiStatusKind::ToolRunning => "Đang xử lý",
-        UiStatusKind::Thinking => "Suy nghĩ...",
-    }
-}
-
-pub fn status_dot_color(tone: UiStatusTone) -> Color32 {
+pub fn status_dot_color(tone: HudStatusTone) -> Color32 {
     match tone {
-        UiStatusTone::Idle => Color32::from_rgb(0x9C, 0x94, 0x88),
-        UiStatusTone::Connecting => Color32::from_rgb(0xD9, 0x77, 0x06),
-        UiStatusTone::Listening => Color32::from_rgb(0x05, 0x96, 0x69),
-        UiStatusTone::Speaking => Color32::from_rgb(0x25, 0x63, 0xEB),
-        UiStatusTone::Busy => Color32::from_rgb(0xB4, 0x53, 0x09),
-        UiStatusTone::Muted => Color32::from_rgb(0x78, 0x71, 0x6C),
-        UiStatusTone::Stopping => Color32::from_rgb(0x6B, 0x72, 0x80),
+        HudStatusTone::Idle => Color32::from_rgb(0x9C, 0x94, 0x88),
+        HudStatusTone::Connecting => Color32::from_rgb(0xD9, 0x77, 0x06),
+        HudStatusTone::Active => Color32::from_rgb(0x05, 0x96, 0x69),
+        HudStatusTone::Speaking => Color32::from_rgb(0x25, 0x63, 0xEB),
+        HudStatusTone::Busy => Color32::from_rgb(0xB4, 0x53, 0x09),
+        HudStatusTone::Muted => Color32::from_rgb(0x78, 0x71, 0x6C),
+        HudStatusTone::Stopping => Color32::from_rgb(0x6B, 0x72, 0x80),
     }
 }
 
@@ -477,7 +464,7 @@ pub struct ComposerPanelConfig<'a> {
     pub compact: bool,
     pub bg_alpha: u8,
     pub hint_full: &'a str,
-    pub connection: ConnectionPhase,
+    pub allow_send: bool,
     pub focus_text_input: bool,
     pub ime_preedit_active: bool,
 }
@@ -595,8 +582,7 @@ pub fn draw_composer_area(
                     }
 
                     ui.add_space(if cfg.compact { 2.0 } else { 4.0 });
-                    let can_send = !text_draft.trim().is_empty()
-                        && cfg.connection != ConnectionPhase::Stopping;
+                    let can_send = !text_draft.trim().is_empty() && cfg.allow_send;
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let send_size = if cfg.compact {
@@ -672,52 +658,5 @@ mod tests {
         assert!(point_in_interactive_rects(Pos2::new(43.5, 15.0), &rects, 4.0));
         assert!(!point_in_interactive_rects(Pos2::new(130.0, 160.0), &rects, 4.0));
         assert!(!point_in_interactive_rects(Pos2::new(f32::NAN, 10.0), &rects, 4.0));
-    }
-
-    #[test]
-    fn compact_status_label_covers_all_variants_concisely() {
-        let variants = [
-            UiStatusKind::Idle,
-            UiStatusKind::Connecting,
-            UiStatusKind::Stopping,
-            UiStatusKind::Reconnecting,
-            UiStatusKind::Listening,
-            UiStatusKind::Muted,
-            UiStatusKind::Speaking,
-            UiStatusKind::ToolRunning,
-            UiStatusKind::Thinking,
-        ];
-
-        for kind in variants {
-            let label = compact_status_label(kind);
-            assert!(!label.is_empty(), "label for {kind:?} must not be empty");
-            assert!(
-                label.chars().count() <= 12,
-                "label '{label}' for {kind:?} exceeds 12 chars"
-            );
-        }
-    }
-
-    #[test]
-    fn status_pill_label_uses_tool_detail_only_for_tool_running() {
-        assert_eq!(
-            status_pill_label(
-                UiStatusKind::ToolRunning,
-                Some("  Đang tra cứu thông tin...  ")
-            ),
-            "Đang tra cứu thông tin..."
-        );
-        assert_eq!(
-            status_pill_label(UiStatusKind::ToolRunning, None),
-            "Đang xử lý"
-        );
-        assert_eq!(
-            status_pill_label(UiStatusKind::ToolRunning, Some("   ")),
-            "Đang xử lý"
-        );
-        assert_eq!(
-            status_pill_label(UiStatusKind::Listening, Some("Đang tra cứu thông tin...")),
-            "Đang nghe"
-        );
     }
 }

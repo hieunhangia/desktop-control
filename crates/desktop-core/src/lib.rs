@@ -3,5 +3,4 @@
 pub mod app_state;
 pub mod config;
 pub mod controller;
-pub mod platform;
-pub mod tools;
+pub use desktop_platform::{platform, tools};

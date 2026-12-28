@@ -296,40 +296,7 @@ where
     })
 }
 
-/// Parse a case-insensitive boolean string (`true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off`).
-pub fn parse_bool_str(raw: &str) -> Option<bool> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "true" | "1" | "yes" | "on" => Some(true),
-        "false" | "0" | "no" | "off" => Some(false),
-        _ => None,
-    }
-}
-
-/// Parse a boolean env var via `lookup`, logging a warning and returning `default` on invalid values.
-pub fn parse_bool_env_or_default<F>(name: &str, default: bool, lookup: F) -> bool
-where
-    F: Fn(&str) -> Option<String>,
-{
-    let Some(raw) = lookup(name) else {
-        return default;
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return default;
-    }
-    match parse_bool_str(trimmed) {
-        Some(val) => val,
-        None => {
-            tracing::warn!(
-                env = name,
-                value = trimmed,
-                default,
-                "Unrecognized boolean value for env var; using default"
-            );
-            default
-        }
-    }
-}
+pub use desktop_platform::env::{parse_bool_env_or_default, parse_bool_str};
 
 /// Parse an optional boolean env var value, returning an error mentioning `name` on invalid values.
 pub fn parse_bool_var(name: &str, value: Option<String>, default: bool) -> Result<bool> {

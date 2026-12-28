@@ -5,21 +5,16 @@ edition.workspace = true
 
 [features]
 default = []
-cursor-tracking = [
-    "platform-desktop-common/cursor-tracking",
-    "platform-wayland/cursor-tracking",
-    "platform-windows/cursor-tracking",
-]
+cursor-tracking = ["desktop-platform/cursor-tracking"]
 
 [dependencies]
 agent-core.workspace = true
 agent-tools.workspace = true
 anyhow.workspace = true
 bytes.workspace = true
+desktop-platform.workspace = true
 gemini-live.workspace = true
 live-session.workspace = true
-platform-desktop-common.workspace = true
-platform-ports.workspace = true
 serde_json.workspace = true
 session-runtime.workspace = true
 tavily-client.workspace = true
@@ -29,11 +24,4 @@ vlm-client.workspace = true
 voice-audio.workspace = true
 
 [dev-dependencies]
-image = { workspace = true, features = ["jpeg", "png"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-platform-wayland.workspace = true
-
-[target.'cfg(target_os = "windows")'.dependencies]
-platform-windows.workspace = true

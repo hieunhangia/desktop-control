@@ -990,13 +990,9 @@ dependencies = [
  "agent-tools",
  "anyhow",
  "bytes",
+ "desktop-platform",
  "gemini-live",
- "image",
  "live-session",
- "platform-desktop-common",
- "platform-ports",
- "platform-wayland",
- "platform-windows",
  "serde_json",
  "session-runtime",
  "tavily-client",
@@ -1007,15 +1003,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop-platform"
+version = "0.1.0"
+dependencies = [
+ "agent-core",
+ "agent-tools",
+ "anyhow",
+ "bytes",
+ "image",
+ "platform-desktop-common",
+ "platform-ports",
+ "platform-wayland",
+ "platform-windows",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "vlm-client",
+]
+
+[[package]]
 name = "desktop-ui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "desktop-core",
+ "desktop-platform",
  "egui",
  "egui-wgpu",
  "egui-winit",
- "live-session",
  "platform-ports",
  "platform-windows",
  "raw-window-handle",

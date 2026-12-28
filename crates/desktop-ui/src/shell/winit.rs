@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
-use desktop_core::platform::GlobalPointerProbe;
+use desktop_platform::platform::GlobalPointerProbe;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -29,7 +29,7 @@ pub fn parse_hide_from_capture_with<F>(lookup: F) -> bool
 where
     F: Fn(&str) -> Option<String>,
 {
-    desktop_core::config::parse_bool_env_or_default(HIDE_FROM_CAPTURE_ENV, false, lookup)
+    desktop_platform::env::parse_bool_env_or_default(HIDE_FROM_CAPTURE_ENV, false, lookup)
 }
 
 pub fn hide_from_capture_from_env() -> bool {

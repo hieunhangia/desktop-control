@@ -218,8 +218,8 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use agent_core::{ToolBehavior, ToolRegistry, ToolResponseScheduling};
     use anyhow::bail;
-    use live_session::tool::{LiveToolRegistryExt, ToolRegistry};
 
     use super::*;
 
@@ -336,10 +336,13 @@ mod tests {
         let mut reg = ToolRegistry::new();
         reg.register(tool).unwrap();
         assert_eq!(
-            reg.resolve_behavior(PRESS_HOTKEY_TOOL_NAME, None),
-            gemini_live::protocol::FunctionBehavior::Blocking
+            reg.preferred_behavior(PRESS_HOTKEY_TOOL_NAME),
+            ToolBehavior::Blocking
         );
-        assert_eq!(reg.resolve_scheduling(PRESS_HOTKEY_TOOL_NAME, None), None);
+        assert_eq!(
+            reg.response_scheduling(PRESS_HOTKEY_TOOL_NAME),
+            Some(ToolResponseScheduling::WhenIdle)
+        );
     }
 
     #[tokio::test]

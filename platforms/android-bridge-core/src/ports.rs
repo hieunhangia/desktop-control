@@ -184,6 +184,7 @@ pub fn build_platform_ports(host: Arc<dyn AndroidHostBridge>) -> AndroidPorts {
             pointer: Some(Arc::clone(&adapter) as Arc<dyn PointerPort>),
             snapshot: Some(Arc::clone(&adapter) as Arc<dyn ScreenSnapshotPort>),
             system_control: Some(Arc::clone(&adapter) as Arc<dyn SystemControlPort>),
+            grounder: None,
         },
         device_control: adapter as Arc<dyn DeviceControlPort>,
     }

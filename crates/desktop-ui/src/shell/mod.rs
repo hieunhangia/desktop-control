@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use desktop_core::platform::{DisplayServer, detect_display_server};
+use desktop_platform::platform::{DisplayServer, detect_display_server};
 
-pub use desktop_core::controller::WakeCallback;
+pub use desktop_platform::notice::WakeCallback;
 
 use crate::hud::{HudAction, HudOutput};
 use crate::renderer::NativeRenderer;

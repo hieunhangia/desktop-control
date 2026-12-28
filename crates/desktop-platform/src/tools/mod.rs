@@ -3,13 +3,15 @@ pub mod press_hotkey;
 
 use std::sync::Arc;
 
+use agent_core::ToolRegistry;
 use agent_tools::{
-    CommonToolEnableConfig, CommonToolPorts, CommonToolsConfig, register_common_tools,
+    CommonToolEnableConfig, CommonToolPorts, CommonToolsConfig, ScreenGrounder,
+    register_common_tools,
 };
 use anyhow::Result;
-use live_session::ToolRegistry;
+use platform_ports::ScreenSnapshotPort;
 
-use crate::platform::DesktopPlatformIdentity;
+use crate::platform::{DesktopControlPorts, DesktopPlatformIdentity};
 
 pub use policy::DesktopToolPolicy;
 pub use press_hotkey::{PRESS_HOTKEY_TOOL_NAME, PressHotkeyTool};
@@ -44,32 +46,59 @@ impl Default for CoreDesktopToolsConfig {
     }
 }
 
-/// Build the core desktop `ToolRegistry` containing all enabled common and core desktop tools.
-/// Callers may register additional variant-specific tools and log the final `registry.names()`.
-pub fn build_core_desktop_tools(
+pub struct DesktopToolsBundle {
+    pub registry: ToolRegistry,
+    pub snapshot_port: Option<Arc<dyn ScreenSnapshotPort>>,
+}
+
+/// Build the core desktop `ToolRegistry` and optional shared `ScreenSnapshotPort`.
+/// Initializes `DesktopControlPorts` at most once (never opens two portal/EIS sessions).
+pub fn build_desktop_tools_bundle(
     identity: DesktopPlatformIdentity,
     config: &CoreDesktopToolsConfig,
-) -> Result<ToolRegistry> {
+    custom_grounder: Option<Arc<dyn ScreenGrounder>>,
+    always_init_snapshot: bool,
+) -> Result<DesktopToolsBundle> {
+    build_desktop_tools_bundle_with(
+        config,
+        custom_grounder,
+        always_init_snapshot,
+        || crate::platform::create_control_ports(identity),
+        crate::platform::create_system_control,
+    )
+}
+
+fn build_desktop_tools_bundle_with<FC, FS>(
+    config: &CoreDesktopToolsConfig,
+    custom_grounder: Option<Arc<dyn ScreenGrounder>>,
+    always_init_snapshot: bool,
+    create_control: FC,
+    create_sys_control: FS,
+) -> Result<DesktopToolsBundle>
+where
+    FC: FnOnce() -> DesktopControlPorts,
+    FS: FnOnce() -> Arc<dyn platform_ports::SystemControlPort>,
+{
     let common_enabled = &config.common.enabled_tools;
-    let needs_control_ports = common_enabled.type_text
+    let has_grounder = custom_grounder.is_some() || config.common.vlm.is_some();
+    let needs_control_ports = always_init_snapshot
+        || common_enabled.type_text
         || common_enabled.clipboard
         || common_enabled.scroll_screen
         || config.press_hotkey
-        || ((common_enabled.click_screen || common_enabled.drag_screen)
-            && config.common.vlm.is_some());
+        || ((common_enabled.click_screen || common_enabled.drag_screen) && has_grounder);
 
-    let control_ports =
-        needs_control_ports.then(|| crate::platform::create_control_ports(identity));
-    let system_control = common_enabled
-        .system_control
-        .then(crate::platform::create_system_control);
+    let control_ports = needs_control_ports.then(create_control);
+    let snapshot_port = control_ports.as_ref().map(|p| Arc::clone(&p.snapshot));
+    let system_control = common_enabled.system_control.then(create_sys_control);
 
     let ports = CommonToolPorts {
         typer: control_ports.as_ref().map(|p| Arc::clone(&p.typer)),
         clipboard: control_ports.as_ref().map(|p| Arc::clone(&p.clipboard)),
         pointer: control_ports.as_ref().map(|p| Arc::clone(&p.pointer)),
-        snapshot: control_ports.as_ref().map(|p| Arc::clone(&p.snapshot)),
+        snapshot: snapshot_port.clone(),
         system_control,
+        grounder: custom_grounder,
     };
 
     let mut registry = ToolRegistry::new();
@@ -87,25 +116,58 @@ pub fn build_core_desktop_tools(
         )?;
     }
 
-    Ok(registry)
+    Ok(DesktopToolsBundle {
+        registry,
+        snapshot_port,
+    })
+}
+
+/// Build the core desktop `ToolRegistry` containing all enabled common and core desktop tools.
+/// Callers may register additional variant-specific tools and log the final `registry.names()`.
+pub fn build_core_desktop_tools(
+    identity: DesktopPlatformIdentity,
+    config: &CoreDesktopToolsConfig,
+) -> Result<ToolRegistry> {
+    build_desktop_tools_bundle(identity, config, None, false).map(|b| b.registry)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use agent_core::tool::BoxFuture;
+    use agent_core::{ToolBehavior, ToolResponseScheduling};
     use agent_tools::{
-        CLICK_SCREEN_TOOL_NAME, CLIPBOARD_TOOL_NAME, DRAG_SCREEN_TOOL_NAME,
-        SCROLL_SCREEN_TOOL_NAME, SYSTEM_CONTROL_TOOL_NAME, TYPE_TEXT_TOOL_NAME, WAIT_TOOL_NAME,
-        WEB_SEARCH_TOOL_NAME,
+        CLICK_SCREEN_TOOL_NAME, CLIPBOARD_TOOL_NAME, DRAG_SCREEN_TOOL_NAME, GroundingPoint,
+        GroundingResult, SCROLL_SCREEN_TOOL_NAME, SYSTEM_CONTROL_TOOL_NAME, TYPE_TEXT_TOOL_NAME,
+        WAIT_TOOL_NAME, WEB_SEARCH_TOOL_NAME,
     };
-    use gemini_live::protocol::ThinkingLevel;
-    use live_session::LiveToolRegistryExt;
+    use platform_ports::ScreenSnapshot;
 
     use super::*;
 
     const TEST_IDENTITY: DesktopPlatformIdentity = DesktopPlatformIdentity {
-        eis_client_name: "desktop-core-test",
-        state_dir: "desktop-core-test",
+        eis_client_name: "desktop-platform-test",
+        state_dir: "desktop-platform-test",
     };
+
+    struct StubGrounder;
+    impl ScreenGrounder for StubGrounder {
+        fn locate<'a>(
+            &'a self,
+            _target: &'a str,
+            _context: Option<&'a str>,
+            _snapshot: &'a ScreenSnapshot,
+        ) -> BoxFuture<'a, Result<GroundingResult>> {
+            Box::pin(async {
+                Ok(GroundingResult {
+                    found: true,
+                    point: Some(GroundingPoint { x: 0.5, y: 0.5 }),
+                    reason: None,
+                })
+            })
+        }
+    }
 
     #[test]
     fn desktop_tool_enable_config_defaults_all_true() {
@@ -239,6 +301,88 @@ mod tests {
     }
 
     #[test]
+    fn build_desktop_tools_bundle_always_init_snapshot_with_all_tools_disabled() {
+        let cfg = CoreDesktopToolsConfig {
+            common: CommonToolsConfig {
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    type_text: false,
+                    clipboard: false,
+                    click_screen: false,
+                    scroll_screen: false,
+                    drag_screen: false,
+                    system_control: false,
+                },
+                ..Default::default()
+            },
+            press_hotkey: false,
+        };
+
+        let init_count = AtomicUsize::new(0);
+        let bundle = build_desktop_tools_bundle_with(
+            &cfg,
+            None,
+            true,
+            || {
+                init_count.fetch_add(1, Ordering::SeqCst);
+                crate::platform::create_control_ports(TEST_IDENTITY)
+            },
+            crate::platform::create_system_control,
+        )
+        .unwrap();
+
+        assert_eq!(init_count.load(Ordering::SeqCst), 1);
+        assert!(bundle.snapshot_port.is_some());
+        assert_eq!(bundle.registry.names(), vec![WAIT_TOOL_NAME]);
+    }
+
+    #[test]
+    fn build_desktop_tools_bundle_custom_grounder_inits_control_ports_once() {
+        let cfg = CoreDesktopToolsConfig {
+            common: CommonToolsConfig {
+                vlm: None,
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    type_text: false,
+                    clipboard: false,
+                    click_screen: true,
+                    scroll_screen: true,
+                    drag_screen: true,
+                    system_control: false,
+                },
+                ..Default::default()
+            },
+            press_hotkey: true,
+        };
+
+        let init_count = AtomicUsize::new(0);
+        let bundle = build_desktop_tools_bundle_with(
+            &cfg,
+            Some(Arc::new(StubGrounder)),
+            true,
+            || {
+                init_count.fetch_add(1, Ordering::SeqCst);
+                crate::platform::create_control_ports(TEST_IDENTITY)
+            },
+            crate::platform::create_system_control,
+        )
+        .unwrap();
+
+        assert_eq!(init_count.load(Ordering::SeqCst), 1);
+        assert!(bundle.snapshot_port.is_some());
+        assert_eq!(
+            bundle.registry.names(),
+            vec![
+                CLICK_SCREEN_TOOL_NAME,
+                SCROLL_SCREEN_TOOL_NAME,
+                DRAG_SCREEN_TOOL_NAME,
+                WAIT_TOOL_NAME,
+                PRESS_HOTKEY_TOOL_NAME,
+            ]
+        );
+    }
+
+    #[test]
     fn build_desktop_tools_registers_vlm_pointer_tools_and_rejects_invalid_vlm() {
         let vlm_cfg = vlm_client::VlmClientConfig {
             profile: vlm_client::GroundingProfile::Holo3_1,
@@ -315,49 +459,20 @@ mod tests {
         )
         .unwrap();
 
-        let decls = registry.declarations_for(None);
+        let decls = registry.declarations();
         assert_eq!(decls.len(), 9);
         for decl in &decls {
-            let pure_wire = serde_json::to_value(&decl.declaration).unwrap();
-            assert!(
-                pure_wire.get("behavior").is_none(),
-                "expected pure declaration '{}' to omit behavior",
-                decl.declaration.name
-            );
-            let wire = serde_json::to_value(decl).unwrap();
             assert_eq!(
-                wire["behavior"], "BLOCKING",
+                registry.preferred_behavior(&decl.name),
+                ToolBehavior::Blocking,
                 "unexpected behavior for tool '{}'",
-                decl.declaration.name
+                decl.name
             );
             assert_eq!(
-                registry.resolve_scheduling(&decl.declaration.name, None),
-                None,
-                "unexpected scheduling for tool '{}' at thinking_level=None",
-                decl.declaration.name
-            );
-            assert_eq!(
-                registry.resolve_scheduling(&decl.declaration.name, Some(ThinkingLevel::Minimal)),
-                None,
-                "unexpected scheduling for tool '{}' at thinking_level=Minimal",
-                decl.declaration.name
-            );
-            assert_eq!(
-                registry.resolve_scheduling(&decl.declaration.name, Some(ThinkingLevel::Low)),
-                None,
-                "unexpected scheduling for tool '{}' at thinking_level=Low",
-                decl.declaration.name
-            );
-        }
-
-        let low_decls = registry.declarations_for(Some(ThinkingLevel::Low));
-        assert_eq!(low_decls.len(), 9);
-        for decl in &low_decls {
-            let wire = serde_json::to_value(decl).unwrap();
-            assert_eq!(
-                wire["behavior"], "NON_BLOCKING",
-                "expected tool '{}' to serialize as NON_BLOCKING under Low thinking",
-                decl.declaration.name
+                registry.response_scheduling(&decl.name),
+                Some(ToolResponseScheduling::WhenIdle),
+                "unexpected scheduling for tool '{}'",
+                decl.name
             );
         }
     }

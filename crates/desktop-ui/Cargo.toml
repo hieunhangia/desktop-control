@@ -5,11 +5,10 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-desktop-core.workspace = true
+desktop-platform.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
-live-session.workspace = true
 raw-window-handle.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 tracing.workspace = true

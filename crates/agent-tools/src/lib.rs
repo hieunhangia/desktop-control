@@ -67,6 +67,7 @@ pub struct CommonToolPorts {
     pub pointer: Option<Arc<dyn PointerPort>>,
     pub snapshot: Option<Arc<dyn ScreenSnapshotPort>>,
     pub system_control: Option<Arc<dyn SystemControlPort>>,
+    pub grounder: Option<Arc<dyn ScreenGrounder>>,
 }
 
 #[derive(Clone)]
@@ -116,12 +117,16 @@ pub fn register_common_tools(
         || config.enabled_tools.scroll_screen
         || config.enabled_tools.drag_screen;
     let vlm_grounder: Option<Arc<dyn ScreenGrounder>> = if needs_vlm_grounder {
-        match &config.vlm {
-            Some(vlm_cfg) => {
-                let client = vlm_client::VlmClient::new(vlm_cfg)?;
-                Some(Arc::new(VlmScreenGrounder::new(client)))
+        if let Some(custom) = ports.grounder.clone() {
+            Some(custom)
+        } else {
+            match &config.vlm {
+                Some(vlm_cfg) => {
+                    let client = vlm_client::VlmClient::new(vlm_cfg)?;
+                    Some(Arc::new(VlmScreenGrounder::new(client)))
+                }
+                None => None,
             }
-            None => None,
         }
     } else {
         None
@@ -390,6 +395,7 @@ mod tests {
             pointer: Some(Arc::new(StubPointer::new())),
             snapshot: Some(Arc::new(StubSnapshot)),
             system_control: Some(Arc::new(StubSystem)),
+            grounder: None,
         }
     }
 
@@ -564,6 +570,50 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reg.names(), vec![WAIT_TOOL_NAME]);
+    }
+
+    struct StubGrounder;
+    impl ScreenGrounder for StubGrounder {
+        fn locate<'a>(
+            &'a self,
+            _target: &'a str,
+            _context: Option<&'a str>,
+            _snapshot: &'a ScreenSnapshot,
+        ) -> agent_core::tool::BoxFuture<'a, anyhow::Result<GroundingResult>> {
+            Box::pin(async {
+                Ok(GroundingResult {
+                    found: true,
+                    point: Some(GroundingPoint { x: 0.5, y: 0.5 }),
+                    reason: None,
+                })
+            })
+        }
+    }
+
+    #[test]
+    fn register_common_tools_uses_custom_grounder_without_vlm_config() {
+        let mut ports = all_stub_ports();
+        ports.grounder = Some(Arc::new(StubGrounder));
+        let mut reg = ToolRegistry::new();
+        register_common_tools(
+            &mut reg,
+            &Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                vlm: None,
+                enabled_tools: CommonToolEnableConfig {
+                    click_screen: true,
+                    drag_screen: true,
+                    ..all_disabled()
+                },
+                ..Default::default()
+            },
+            &ports,
+        )
+        .unwrap();
+        assert_eq!(
+            reg.names(),
+            vec![CLICK_SCREEN_TOOL_NAME, DRAG_SCREEN_TOOL_NAME, WAIT_TOOL_NAME]
+        );
     }
 
     #[test]

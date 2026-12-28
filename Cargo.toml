@@ -7,6 +7,7 @@ members = [
     "crates/avatar-core",
     "crates/avatar-wgpu",
     "crates/desktop-core",
+    "crates/desktop-platform",
     "crates/desktop-ui",
     "crates/gemini-live",
     "crates/http-client",
@@ -41,6 +42,7 @@ android-bridge-core = { path = "platforms/android-bridge-core" }
 avatar-core = { path = "crates/avatar-core" }
 avatar-wgpu = { path = "crates/avatar-wgpu" }
 desktop-core = { path = "crates/desktop-core" }
+desktop-platform = { path = "crates/desktop-platform" }
 desktop-ui = { path = "crates/desktop-ui" }
 gemini-live = { path = "crates/gemini-live" }
 http-client = { path = "crates/http-client" }
