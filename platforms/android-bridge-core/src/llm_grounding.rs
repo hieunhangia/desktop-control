@@ -99,13 +99,15 @@ impl MobileGroundingConfig {
                     );
                 }
 
-                if let Some(raw_url) = self
+                if self
                     .base_url
                     .as_deref()
                     .map(str::trim)
-                    .filter(|s| !s.is_empty())
+                    .is_some_and(|s| !s.is_empty())
                 {
-                    validate_base_url(raw_url)?;
+                    bail!(
+                        "google-ai-studio grounding uses a hardcoded base_url and does not accept a custom base_url"
+                    );
                 }
 
                 let has_key = self
@@ -123,19 +125,16 @@ impl MobileGroundingConfig {
     }
 
     pub fn effective_base_url(&self) -> String {
-        let trimmed = self
-            .base_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.trim_end_matches('/'));
-
-        match (self.provider, trimmed) {
-            (_, Some(url)) => url.to_string(),
-            (GroundingProvider::GoogleAiStudio, None) => {
-                DEFAULT_GOOGLE_AI_STUDIO_BASE_URL.to_string()
-            }
-            (GroundingProvider::OpenAiCompatible, None) => String::new(),
+        match self.provider {
+            GroundingProvider::GoogleAiStudio => DEFAULT_GOOGLE_AI_STUDIO_BASE_URL.to_string(),
+            GroundingProvider::OpenAiCompatible => self
+                .base_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.trim_end_matches('/'))
+                .unwrap_or("")
+                .to_string(),
         }
     }
 }
@@ -182,6 +181,12 @@ impl MobileLlmGrounder {
             model,
             api_key,
         })
+    }
+
+    #[cfg(test)]
+    fn with_base_url_for_test(mut self, base_url: String) -> Self {
+        self.base_url = base_url;
+        self
     }
 
     async fn locate_inner(
@@ -431,16 +436,11 @@ fn build_openai_endpoint(base_url: &str) -> String {
 }
 
 fn build_google_ai_studio_endpoint(base_url: &str, model: &str) -> String {
-    let trimmed = base_url.trim_end_matches('/');
-    if trimmed.ends_with(":generateContent") {
-        return trimmed.to_string();
-    }
     let normalized_model = normalize_google_model_name(model);
-    if trimmed.ends_with("/v1beta") || trimmed.ends_with("/v1") {
-        format!("{trimmed}/models/{normalized_model}:generateContent")
-    } else {
-        format!("{trimmed}/v1beta/models/{normalized_model}:generateContent")
-    }
+    format!(
+        "{}/v1beta/models/{normalized_model}:generateContent",
+        base_url.trim_end_matches('/')
+    )
 }
 
 fn extract_openai_text(value: &Value) -> Result<String> {
@@ -846,6 +846,31 @@ mod tests {
         assert!(
             MobileGroundingConfig {
                 provider: GroundingProvider::GoogleAiStudio,
+                base_url: Some("https://proxy.example.com".to_string()),
+                model: "gemini-2.5-flash".to_string(),
+                api_key: Some("key".to_string()),
+                timeout: DEFAULT_GROUNDING_TIMEOUT,
+            }
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("does not accept a custom base_url")
+        );
+        let google_blank_url = MobileGroundingConfig {
+            provider: GroundingProvider::GoogleAiStudio,
+            base_url: Some("   ".to_string()),
+            model: "gemini-2.5-flash".to_string(),
+            api_key: Some("key".to_string()),
+            timeout: DEFAULT_GROUNDING_TIMEOUT,
+        };
+        google_blank_url.validate().unwrap();
+        assert_eq!(
+            google_blank_url.effective_base_url(),
+            DEFAULT_GOOGLE_AI_STUDIO_BASE_URL
+        );
+        assert!(
+            MobileGroundingConfig {
+                provider: GroundingProvider::GoogleAiStudio,
                 base_url: None,
                 model: "gemini-2.5-flash".to_string(),
                 api_key: None,
@@ -987,12 +1012,13 @@ mod tests {
 
         let grounder = MobileLlmGrounder::new(&MobileGroundingConfig {
             provider: GroundingProvider::GoogleAiStudio,
-            base_url: Some(base_url),
+            base_url: None,
             model: "models/gemini-2.5-flash".to_string(),
             api_key: Some("goog-secret-key".to_string()),
             timeout: DEFAULT_GROUNDING_TIMEOUT,
         })
-        .unwrap();
+        .unwrap()
+        .with_base_url_for_test(base_url);
 
         let res = grounder
             .locate("Search", Some("top right"), &test_snapshot("image/webp", b"webp"))
@@ -1023,28 +1049,17 @@ mod tests {
     }
 
     #[test]
-    fn google_endpoint_variants() {
+    fn google_endpoint_uses_hardcoded_v1beta_path() {
         assert_eq!(
             build_google_ai_studio_endpoint(DEFAULT_GOOGLE_AI_STUDIO_BASE_URL, "gemini-2.5-flash"),
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         );
         assert_eq!(
             build_google_ai_studio_endpoint(
-                "https://proxy.example.com/v1beta",
+                DEFAULT_GOOGLE_AI_STUDIO_BASE_URL,
                 "models/gemini-2.5-flash"
             ),
-            "https://proxy.example.com/v1beta/models/gemini-2.5-flash:generateContent"
-        );
-        assert_eq!(
-            build_google_ai_studio_endpoint("https://proxy.example.com/v1", "gemini-2.5-pro"),
-            "https://proxy.example.com/v1/models/gemini-2.5-pro:generateContent"
-        );
-        assert_eq!(
-            build_google_ai_studio_endpoint(
-                "https://proxy.example.com/custom:generateContent",
-                "ignored"
-            ),
-            "https://proxy.example.com/custom:generateContent"
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         );
     }
 
@@ -1123,12 +1138,13 @@ Here is the answer: {"found": true, "x": 420, "y": 690}
 
         let grounder = MobileLlmGrounder::new(&MobileGroundingConfig {
             provider: GroundingProvider::GoogleAiStudio,
-            base_url: Some(base_url),
+            base_url: None,
             model: "gemini-2.5-flash".to_string(),
             api_key: Some(secret.to_string()),
             timeout: DEFAULT_GROUNDING_TIMEOUT,
         })
-        .unwrap();
+        .unwrap()
+        .with_base_url_for_test(base_url);
 
         let err = grounder
             .locate("btn", None, &test_snapshot("image/png", b"png"))

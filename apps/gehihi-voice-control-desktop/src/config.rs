@@ -7,7 +7,7 @@ use gemini_live::client::GeminiSessionConfig;
 use crate::tools::DesktopToolsConfig;
 
 pub use desktop_core::config::{
-    DEFAULT_GEMINI_WS_URL, DEFAULT_TAVILY_API_URL, parse_bool_env_or_default, parse_bool_str,
+    DEFAULT_GEMINI_WS_URL, parse_bool_env_or_default, parse_bool_str,
 };
 
 #[derive(Clone, Debug)]
@@ -69,7 +69,11 @@ mod tests {
 
     #[test]
     fn missing_or_blank_voice_defaults_to_variant_default() {
-        let missing = AppConfig::from_lookup(map_lookup(&[("GEMINI_API_KEY", "secret")])).unwrap();
+        let missing = AppConfig::from_lookup(map_lookup(&[
+            ("GEMINI_API_KEY", "secret"),
+            ("TAVILY_API_KEY", "tvly-1"),
+        ]))
+        .unwrap();
         assert_eq!(
             missing.gemini_voice,
             variant_gehihi_voice_control::DEFAULT_VOICE
@@ -78,11 +82,27 @@ mod tests {
         let blank = AppConfig::from_lookup(map_lookup(&[
             ("GEMINI_API_KEY", "secret"),
             ("GEMINI_VOICE", "   "),
+            ("TAVILY_API_KEY", "tvly-1"),
         ]))
         .unwrap();
         assert_eq!(
             blank.gemini_voice,
             variant_gehihi_voice_control::DEFAULT_VOICE
         );
+    }
+
+    #[test]
+    fn web_search_requires_tavily_key_when_enabled() {
+        let err = AppConfig::from_lookup(map_lookup(&[("GEMINI_API_KEY", "secret")])).unwrap_err();
+        assert!(err.to_string().contains("TAVILY_API_KEY"));
+
+        let ok = AppConfig::from_lookup(map_lookup(&[
+            ("GEMINI_API_KEY", "secret"),
+            ("TOOL_WEB_SEARCH_ENABLED", "false"),
+            ("TAVILY_API_URL", "https://ignored.local/search"),
+            ("TOOL_WAIT_ENABLED", "false"),
+        ]))
+        .unwrap();
+        assert!(!ok.enabled_tools.common.web_search);
     }
 }

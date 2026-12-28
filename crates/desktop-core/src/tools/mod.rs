@@ -112,7 +112,6 @@ mod tests {
         assert!(cfg.common.web_search);
         assert!(cfg.common.type_text);
         assert!(cfg.common.clipboard);
-        assert!(cfg.common.wait);
         assert!(cfg.common.click_screen);
         assert!(cfg.common.scroll_screen);
         assert!(cfg.common.drag_screen);
@@ -121,9 +120,28 @@ mod tests {
     }
 
     #[test]
-    fn build_desktop_tools_with_and_without_tavily_key() {
-        let without_search =
-            build_core_desktop_tools(TEST_IDENTITY, &CoreDesktopToolsConfig::default()).unwrap();
+    fn build_desktop_tools_requires_tavily_key_when_web_search_enabled() {
+        let err = build_core_desktop_tools(TEST_IDENTITY, &CoreDesktopToolsConfig::default())
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("web_search tool is enabled but tavily_api_key is missing")
+        );
+
+        let without_search = build_core_desktop_tools(
+            TEST_IDENTITY,
+            &CoreDesktopToolsConfig {
+                common: CommonToolsConfig {
+                    enabled_tools: CommonToolEnableConfig {
+                        web_search: false,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(without_search.len(), 6);
         assert!(without_search.contains(TYPE_TEXT_TOOL_NAME));
         assert!(without_search.contains(CLIPBOARD_TOOL_NAME));
@@ -182,7 +200,6 @@ mod tests {
                     web_search: false,
                     type_text: false,
                     clipboard: false,
-                    wait: false,
                     click_screen: false,
                     scroll_screen: false,
                     drag_screen: false,
@@ -194,7 +211,7 @@ mod tests {
         };
 
         let registry = build_core_desktop_tools(TEST_IDENTITY, &cfg).unwrap();
-        assert!(registry.is_empty());
+        assert_eq!(registry.names(), vec![WAIT_TOOL_NAME]);
 
         let no_control = build_core_desktop_tools(
             TEST_IDENTITY,
@@ -235,6 +252,10 @@ mod tests {
             &CoreDesktopToolsConfig {
                 common: CommonToolsConfig {
                     vlm: Some(vlm_cfg),
+                    enabled_tools: CommonToolEnableConfig {
+                        web_search: false,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 ..Default::default()

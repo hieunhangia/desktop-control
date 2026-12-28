@@ -3,7 +3,7 @@
 pub mod config;
 pub mod session;
 
-pub use config::{CoreSessionConfig, DEFAULT_TAVILY_API_URL};
+pub use config::CoreSessionConfig;
 #[cfg(feature = "voice-fx")]
 pub use config::{DEFAULT_VOICE_FX_PRESET, VoiceFxSettings};
 pub use session::{

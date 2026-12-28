@@ -647,6 +647,7 @@ mod tests {
             gemini_api_key: "test-key".to_string(),
             gemini_ws_url: Some(format!("ws://{addr}")),
             voice: Some("test-voice".to_string()),
+            tavily_api_key: Some("tvly-test".to_string()),
             enable_audio: false,
             greet_on_connect: false,
             include_desktop_paste_hints: false,
@@ -731,6 +732,7 @@ mod tests {
         let cfg_vlm = CoreSessionConfig {
             gemini_api_key: "test-key".to_string(),
             voice: Some("test-voice".to_string()),
+            tavily_api_key: Some("tvly-test".to_string()),
             vlm: None,
             include_desktop_paste_hints: false,
             ..CoreSessionConfig::default()
@@ -779,6 +781,7 @@ mod tests {
         let cfg_no_vlm = CoreSessionConfig {
             gemini_api_key: "test-key".to_string(),
             voice: Some("test-voice".to_string()),
+            tavily_api_key: Some("tvly-test".to_string()),
             vlm: None,
             include_desktop_paste_hints: false,
             ..CoreSessionConfig::default()
@@ -813,5 +816,64 @@ mod tests {
         assert!(!reg_disabled_ptr.contains("click_screen"));
         assert!(!reg_disabled_ptr.contains("drag_screen"));
         assert!(reg_disabled_ptr.contains("scroll_screen"));
+    }
+
+    #[test]
+    fn android_runtime_requires_tavily_key_and_always_registers_wait() {
+        let host = Arc::new(RecordingHost::new());
+        let rt = AndroidRuntimeCore::new(
+            Arc::clone(&host) as Arc<dyn AndroidHostBridge>,
+            PlatformPromptProfile::android(TEST_PERSONA),
+        )
+        .unwrap();
+
+        let missing_key_cfg = CoreSessionConfig {
+            gemini_api_key: "test-key".to_string(),
+            voice: Some("test-voice".to_string()),
+            tavily_api_key: None,
+            include_desktop_paste_hints: false,
+            ..CoreSessionConfig::default()
+        };
+        let err = rt.start_session(missing_key_cfg, false, None).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("web_search tool is enabled but tavily_api_key is missing")
+        );
+
+        let ports = build_platform_ports(Arc::clone(&host) as Arc<dyn AndroidHostBridge>);
+        let tools_cfg = CommonToolsConfig {
+            enabled_tools: CommonToolEnableConfig {
+                web_search: true,
+                type_text: false,
+                clipboard: false,
+                click_screen: false,
+                scroll_screen: false,
+                drag_screen: false,
+                system_control: false,
+            },
+            tavily_api_key: None,
+            ..Default::default()
+        };
+        let err = build_android_tool_registry(&tools_cfg, false, None, &ports).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("web_search tool is enabled but tavily_api_key is missing")
+        );
+
+        let all_disabled_cfg = CommonToolsConfig {
+            enabled_tools: CommonToolEnableConfig {
+                web_search: false,
+                type_text: false,
+                clipboard: false,
+                click_screen: false,
+                scroll_screen: false,
+                drag_screen: false,
+                system_control: false,
+            },
+            tavily_api_key: None,
+            ..Default::default()
+        };
+        let reg = build_android_tool_registry(&all_disabled_cfg, false, None, &ports).unwrap();
+        assert_eq!(reg.names(), vec![agent_tools::WAIT_TOOL_NAME]);
     }
 }

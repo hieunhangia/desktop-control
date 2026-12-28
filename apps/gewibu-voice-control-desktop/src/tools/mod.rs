@@ -105,6 +105,13 @@ mod tests {
     #[test]
     fn build_desktop_tools_registers_set_avatar_state_with_silent_scheduling() {
         let bundle = build_desktop_tools(&DesktopToolsConfig {
+            common: CommonToolsConfig {
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
             available_animation_clips: vec!["wave".to_string()],
             ..Default::default()
         })
@@ -171,7 +178,6 @@ mod tests {
                     web_search: false,
                     type_text: false,
                     clipboard: false,
-                    wait: false,
                     click_screen: false,
                     scroll_screen: false,
                     drag_screen: false,
@@ -185,7 +191,7 @@ mod tests {
         };
 
         let bundle = build_desktop_tools(&cfg).unwrap();
-        assert!(bundle.registry.is_empty());
+        assert_eq!(bundle.registry.names(), vec![WAIT_TOOL_NAME]);
 
         let mut rx = bundle.subscribe_avatar_state();
         let cmd = AvatarStateCommand {

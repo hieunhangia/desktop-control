@@ -68,10 +68,7 @@ fn main() -> anyhow::Result<()> {
                 app_config: None,
                 avatar_config,
                 voice_fx_config,
-                startup_error: Some(
-                    "Chưa tìm thấy cấu hình kết nối (tệp .env hoặc biến GEMINI_API_KEY, GEMINI_VOICE). Bạn vui lòng kiểm tra lại cấu hình trước khi bấm Bắt đầu."
-                        .to_string(),
-                ),
+                startup_error: Some(desktop_core::config::format_startup_config_error(&err)),
                 tools: Arc::new(ToolRegistry::new()),
                 avatar_state_tx: None,
                 preloaded_vrma,

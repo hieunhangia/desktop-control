@@ -41,7 +41,6 @@ pub struct AndroidToolsEnableConfig {
     pub web_search: bool,
     pub type_text: bool,
     pub clipboard: bool,
-    pub wait: bool,
     pub click_screen: bool,
     pub scroll_screen: bool,
     pub drag_screen: bool,
@@ -55,7 +54,6 @@ impl Default for AndroidToolsEnableConfig {
             web_search: true,
             type_text: true,
             clipboard: true,
-            wait: true,
             click_screen: true,
             scroll_screen: true,
             drag_screen: true,
@@ -734,6 +732,21 @@ mod tests {
             timeout_ms: None,
         };
         assert!(missing_google_key.to_mobile_grounding_config().is_err());
+
+        let custom_google_url = AndroidGroundingConfig {
+            provider: "google-ai-studio".to_string(),
+            base_url: Some("https://proxy.example.com".to_string()),
+            model: "gemini-2.5-flash".to_string(),
+            api_key: Some("secret-key".to_string()),
+            timeout_ms: None,
+        };
+        assert!(
+            custom_google_url
+                .to_mobile_grounding_config()
+                .unwrap_err()
+                .to_string()
+                .contains("does not accept a custom base_url")
+        );
 
         let zero_timeout = AndroidGroundingConfig {
             provider: "openai-compatible".to_string(),

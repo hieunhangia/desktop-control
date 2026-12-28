@@ -57,7 +57,6 @@ pub struct AndroidSessionConfig {
     pub greet_on_connect: bool,
     pub enable_audio: bool,
     pub tavily_api_key: Option<String>,
-    pub tavily_api_url: Option<String>,
     pub grounding: Option<AndroidGroundingConfig>,
 }
 
@@ -80,7 +79,6 @@ impl fmt::Debug for AndroidSessionConfig {
                 "tavily_api_key",
                 &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
             )
-            .field("tavily_api_url", &self.tavily_api_url)
             .field("grounding", &self.grounding)
             .finish()
     }
@@ -102,7 +100,6 @@ impl Default for AndroidSessionConfig {
             greet_on_connect: true,
             enable_audio: true,
             tavily_api_key: None,
-            tavily_api_url: Some(session_runtime::DEFAULT_TAVILY_API_URL.to_string()),
             grounding: None,
         }
     }
@@ -138,7 +135,6 @@ impl AndroidSessionConfig {
                 web_search: self.enabled_tools.web_search,
                 type_text: self.enabled_tools.type_text,
                 clipboard: self.enabled_tools.clipboard,
-                wait: self.enabled_tools.wait,
                 click_screen: self.enabled_tools.click_screen,
                 scroll_screen: self.enabled_tools.scroll_screen,
                 drag_screen: self.enabled_tools.drag_screen,
@@ -149,7 +145,6 @@ impl AndroidSessionConfig {
             greet_on_connect: self.greet_on_connect,
             enable_audio: self.enable_audio,
             tavily_api_key: self.tavily_api_key.clone(),
-            tavily_api_url: self.tavily_api_url.clone(),
             vlm: None,
             include_desktop_paste_hints: false,
         })

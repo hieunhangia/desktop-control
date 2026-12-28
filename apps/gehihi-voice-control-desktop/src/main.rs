@@ -48,10 +48,7 @@ fn main() -> anyhow::Result<()> {
             tracing::warn!(error = %err, "Startup configuration missing or invalid");
             RuntimeConfig {
                 app_config: None,
-                startup_error: Some(
-                    "Chưa tìm thấy cấu hình kết nối (tệp .env hoặc biến GEMINI_API_KEY, GEMINI_VOICE). Bạn vui lòng kiểm tra lại cấu hình trước khi bấm Bắt đầu."
-                        .to_string(),
-                ),
+                startup_error: Some(desktop_core::config::format_startup_config_error(&err)),
                 tools: Arc::new(ToolRegistry::new()),
             }
         }

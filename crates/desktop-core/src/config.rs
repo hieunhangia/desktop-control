@@ -15,14 +15,12 @@ use vlm_client::{DEFAULT_VLM_TIMEOUT, GroundingProfile, VlmClientConfig};
 use crate::tools::{CoreDesktopToolEnableConfig, CoreDesktopToolsConfig};
 
 pub use gemini_live::DEFAULT_GEMINI_WS_URL;
-pub use tavily_client::DEFAULT_TAVILY_API_URL;
 
 #[derive(Clone)]
 pub struct CoreDesktopConfig {
     pub gemini_api_key: String,
     pub gemini_voice: String,
     pub tavily_api_key: Option<String>,
-    pub tavily_api_url: String,
     pub gemini_thinking_level: Option<ThinkingLevel>,
     pub gemini_media_resolution: Option<MediaResolution>,
     pub vlm: Option<VlmClientConfig>,
@@ -39,7 +37,6 @@ impl fmt::Debug for CoreDesktopConfig {
                 "tavily_api_key",
                 &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
             )
-            .field("tavily_api_url", &self.tavily_api_url)
             .field("gemini_thinking_level", &self.gemini_thinking_level)
             .field("gemini_media_resolution", &self.gemini_media_resolution)
             .field("vlm", &self.vlm)
@@ -70,8 +67,6 @@ impl CoreDesktopConfig {
         let gemini_voice = get_trimmed("GEMINI_VOICE").unwrap_or_else(|| default_voice.to_string());
 
         let tavily_api_key = get_trimmed("TAVILY_API_KEY");
-        let tavily_api_url =
-            get_trimmed("TAVILY_API_URL").unwrap_or_else(|| DEFAULT_TAVILY_API_URL.to_string());
 
         let gemini_thinking_level = match get_trimmed("GEMINI_THINKING_LEVEL") {
             Some(raw) => {
@@ -111,7 +106,6 @@ impl CoreDesktopConfig {
                     get_trimmed("TOOL_CLIPBOARD_ENABLED"),
                     true,
                 )?,
-                wait: parse_bool_var("TOOL_WAIT_ENABLED", get_trimmed("TOOL_WAIT_ENABLED"), true)?,
                 click_screen: parse_bool_var(
                     "TOOL_CLICK_SCREEN_ENABLED",
                     get_trimmed("TOOL_CLICK_SCREEN_ENABLED"),
@@ -139,6 +133,12 @@ impl CoreDesktopConfig {
                 true,
             )?,
         };
+
+        if enabled_tools.common.web_search && tavily_api_key.is_none() {
+            anyhow::bail!(
+                "missing or empty required env var TAVILY_API_KEY while TOOL_WEB_SEARCH_ENABLED is enabled"
+            );
+        }
 
         let vlm_profile_raw = get_trimmed("VLM_PROFILE");
         let vlm_base_url_raw = get_trimmed("VLM_BASE_URL");
@@ -215,7 +215,6 @@ impl CoreDesktopConfig {
             gemini_api_key,
             gemini_voice,
             tavily_api_key,
-            tavily_api_url,
             gemini_thinking_level,
             gemini_media_resolution,
             vlm,
@@ -245,7 +244,6 @@ impl CoreDesktopConfig {
             max_tool_calls_per_turn: Some(self.session_guard.max_tool_calls_per_turn),
             enabled_tools: self.enabled_tools.common.clone(),
             tavily_api_key: self.tavily_api_key.clone(),
-            tavily_api_url: Some(self.tavily_api_url.clone()),
             vlm: self.vlm.clone(),
             include_desktop_paste_hints: true,
             ..session_runtime::CoreSessionConfig::default()
@@ -270,6 +268,16 @@ impl From<&CoreDesktopConfig> for GeminiSessionConfig {
         cfg.to_core_session_config()
             .to_gemini_config()
             .expect("CoreDesktopConfig is already validated")
+    }
+}
+
+/// Format a startup configuration error into a user-facing Vietnamese message.
+pub fn format_startup_config_error(err: &anyhow::Error) -> String {
+    let text = format!("{err:#}");
+    if text.contains("TAVILY_API_KEY") {
+        "Công cụ tìm kiếm web đang bật nhưng chưa cấu hình TAVILY_API_KEY trong .env. Vui lòng thêm TAVILY_API_KEY hoặc đặt TOOL_WEB_SEARCH_ENABLED=false trước khi bấm Bắt đầu.".to_string()
+    } else {
+        format!("Cấu hình kết nối chưa hợp lệ (kiểm tra tệp .env): {err}")
     }
 }
 
@@ -361,17 +369,52 @@ mod tests {
     fn missing_or_blank_voice_defaults_to_provided_default() {
         let missing = CoreDesktopConfig::from_lookup(
             TEST_DEFAULT_VOICE,
-            map_lookup(&[("GEMINI_API_KEY", "secret")]),
+            map_lookup(&[("GEMINI_API_KEY", "secret"), ("TAVILY_API_KEY", "tvly-1")]),
         )
         .unwrap();
         assert_eq!(missing.gemini_voice, TEST_DEFAULT_VOICE);
 
         let blank = CoreDesktopConfig::from_lookup(
             TEST_DEFAULT_VOICE,
-            map_lookup(&[("GEMINI_API_KEY", "secret"), ("GEMINI_VOICE", "   ")]),
+            map_lookup(&[
+                ("GEMINI_API_KEY", "secret"),
+                ("GEMINI_VOICE", "   "),
+                ("TAVILY_API_KEY", "tvly-1"),
+            ]),
         )
         .unwrap();
         assert_eq!(blank.gemini_voice, TEST_DEFAULT_VOICE);
+    }
+
+    #[test]
+    fn web_search_requires_tavily_key_when_enabled() {
+        let missing = CoreDesktopConfig::from_lookup(
+            TEST_DEFAULT_VOICE,
+            map_lookup(&[("GEMINI_API_KEY", "secret")]),
+        )
+        .unwrap_err();
+        assert!(missing.to_string().contains("TAVILY_API_KEY"));
+        assert!(
+            format_startup_config_error(&missing)
+                .contains("chưa cấu hình TAVILY_API_KEY trong .env")
+        );
+
+        let blank = CoreDesktopConfig::from_lookup(
+            TEST_DEFAULT_VOICE,
+            map_lookup(&[
+                ("GEMINI_API_KEY", "secret"),
+                ("TAVILY_API_KEY", "\t\n"),
+                ("TOOL_WEB_SEARCH_ENABLED", "true"),
+            ]),
+        )
+        .unwrap_err();
+        assert!(blank.to_string().contains("TAVILY_API_KEY"));
+
+        let other_err = anyhow::anyhow!("missing GEMINI_API_KEY");
+        assert!(
+            format_startup_config_error(&other_err)
+                .contains("Cấu hình kết nối chưa hợp lệ (kiểm tra tệp .env)")
+        );
     }
 
     #[test]
@@ -382,7 +425,9 @@ mod tests {
                 ("GEMINI_API_KEY", "  secret-key  "),
                 ("GEMINI_VOICE", " Aoede "),
                 ("TAVILY_API_KEY", "\t\n"),
-                ("TAVILY_API_URL", " "),
+                ("TAVILY_API_URL", "https://ignored.local/search"),
+                ("TOOL_WAIT_ENABLED", "false"),
+                ("TOOL_WEB_SEARCH_ENABLED", "false"),
                 ("GEMINI_THINKING_LEVEL", "   "),
                 ("GEMINI_MEDIA_RESOLUTION", "  "),
             ]),
@@ -392,7 +437,7 @@ mod tests {
         assert_eq!(cfg.gemini_api_key, "secret-key");
         assert_eq!(cfg.gemini_voice, "Aoede");
         assert_eq!(cfg.tavily_api_key, None);
-        assert_eq!(cfg.tavily_api_url, DEFAULT_TAVILY_API_URL);
+        assert!(!cfg.enabled_tools.common.web_search);
         assert_eq!(cfg.gemini_thinking_level, None);
         assert_eq!(cfg.gemini_media_resolution, Some(MediaResolution::Medium));
     }
@@ -405,7 +450,6 @@ mod tests {
                 ("GEMINI_API_KEY", "k1"),
                 ("GEMINI_VOICE", "v1"),
                 ("TAVILY_API_KEY", "tvly-123"),
-                ("TAVILY_API_URL", "https://tavily.local/search"),
                 ("GEMINI_THINKING_LEVEL", " Medium "),
                 ("GEMINI_MEDIA_RESOLUTION", " High "),
             ]),
@@ -413,7 +457,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(cfg.tavily_api_key.as_deref(), Some("tvly-123"));
-        assert_eq!(cfg.tavily_api_url, "https://tavily.local/search");
         assert_eq!(cfg.gemini_thinking_level, Some(ThinkingLevel::Medium));
         assert_eq!(cfg.gemini_media_resolution, Some(MediaResolution::High));
 
@@ -428,6 +471,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k1"),
                 ("GEMINI_VOICE", "v1"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("GEMINI_MEDIA_RESOLUTION", "auto"),
             ]),
         )
@@ -437,7 +481,11 @@ mod tests {
 
         let default_cfg = CoreDesktopConfig::from_lookup(
             TEST_DEFAULT_VOICE,
-            map_lookup(&[("GEMINI_API_KEY", "k1"), ("GEMINI_VOICE", "v1")]),
+            map_lookup(&[
+                ("GEMINI_API_KEY", "k1"),
+                ("GEMINI_VOICE", "v1"),
+                ("TAVILY_API_KEY", "tvly-1"),
+            ]),
         )
         .unwrap();
         assert_eq!(
@@ -453,6 +501,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("GEMINI_THINKING_LEVEL", "ultra"),
             ]),
         )
@@ -464,6 +513,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("GEMINI_MEDIA_RESOLUTION", "4k"),
             ]),
         )
@@ -479,6 +529,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("GEMINI_MEDIA_RESOLUTION", " Auto "),
             ]),
         )
@@ -517,6 +568,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "my-secret-api-key"),
                 ("GEMINI_VOICE", "Aoede"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("GEMINI_THINKING_LEVEL", "high"),
                 ("GEMINI_MEDIA_RESOLUTION", "low"),
             ]),
@@ -558,6 +610,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "  "),
                 ("VLM_BASE_URL", "\t"),
                 ("VLM_MODEL", ""),
@@ -590,7 +643,6 @@ mod tests {
                 ("TOOL_TYPE_TEXT_ENABLED", "0"),
                 ("TOOL_PRESS_HOTKEY_ENABLED", "no"),
                 ("TOOL_CLIPBOARD_ENABLED", "FALSE"),
-                ("TOOL_WAIT_ENABLED", "0"),
                 ("TOOL_CLICK_SCREEN_ENABLED", "off"),
                 ("TOOL_SCROLL_SCREEN_ENABLED", "no"),
                 ("TOOL_DRAG_SCREEN_ENABLED", "false"),
@@ -606,7 +658,6 @@ mod tests {
                     web_search: false,
                     type_text: false,
                     clipboard: false,
-                    wait: false,
                     click_screen: false,
                     scroll_screen: false,
                     drag_screen: false,
@@ -635,6 +686,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "gemini-should-not-fallback"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "lfm3-vl"),
                 ("VLM_BASE_URL", "http://127.0.0.1:8080/v1"),
             ]),
@@ -656,6 +708,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "gemini-key"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "holo3.1"),
                 ("VLM_BASE_URL", "http://127.0.0.1:11434/v1"),
                 ("VLM_MODEL", "my-local-holo3.1"),
@@ -686,6 +739,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_BASE_URL", "http://127.0.0.1:8080/v1"),
             ]),
         )
@@ -697,6 +751,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "lfm3-vl"),
             ]),
         )
@@ -708,6 +763,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "qwen"),
                 ("VLM_BASE_URL", "http://127.0.0.1:8080/v1"),
             ]),
@@ -722,6 +778,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "holo3.1"),
                 ("VLM_BASE_URL", "http://127.0.0.1:8080/v1"),
                 ("VLM_TIMEOUT_MS", "0"),
@@ -735,6 +792,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "holo3.1"),
                 ("VLM_BASE_URL", "http://127.0.0.1:8080/v1"),
                 ("VLM_TIMEOUT_MS", "abc"),
@@ -748,6 +806,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("VLM_PROFILE", "holo3.1"),
                 ("VLM_BASE_URL", "not-a-url"),
             ]),
@@ -783,7 +842,11 @@ mod tests {
     fn session_guard_defaults_on_missing_or_blank() {
         let cfg_missing = CoreDesktopConfig::from_lookup(
             TEST_DEFAULT_VOICE,
-            map_lookup(&[("GEMINI_API_KEY", "k"), ("GEMINI_VOICE", "v")]),
+            map_lookup(&[
+                ("GEMINI_API_KEY", "k"),
+                ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
+            ]),
         )
         .unwrap();
         assert_eq!(cfg_missing.session_guard, SessionGuardConfig::default());
@@ -797,6 +860,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("AGENT_MAX_TOOL_CALLS_PER_TURN", ""),
             ]),
         )
@@ -808,6 +872,7 @@ mod tests {
             map_lookup(&[
                 ("GEMINI_API_KEY", "k"),
                 ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
                 ("AGENT_MAX_TOOL_CALLS_PER_TURN", "   "),
             ]),
         )
@@ -823,6 +888,7 @@ mod tests {
                 map_lookup(&[
                     ("GEMINI_API_KEY", "k"),
                     ("GEMINI_VOICE", "v"),
+                    ("TAVILY_API_KEY", "tvly-1"),
                     ("AGENT_MAX_TOOL_CALLS_PER_TURN", raw),
                 ]),
             )
@@ -839,6 +905,7 @@ mod tests {
                 map_lookup(&[
                     ("GEMINI_API_KEY", "k"),
                     ("GEMINI_VOICE", "v"),
+                    ("TAVILY_API_KEY", "tvly-1"),
                     ("AGENT_MAX_TOOL_CALLS_PER_TURN", raw),
                 ]),
             )
@@ -859,7 +926,11 @@ mod tests {
     fn default_enabled_tools_include_system_control() {
         let defaults = CoreDesktopConfig::from_lookup(
             TEST_DEFAULT_VOICE,
-            map_lookup(&[("GEMINI_API_KEY", "k"), ("GEMINI_VOICE", "v")]),
+            map_lookup(&[
+                ("GEMINI_API_KEY", "k"),
+                ("GEMINI_VOICE", "v"),
+                ("TAVILY_API_KEY", "tvly-1"),
+            ]),
         )
         .unwrap();
         assert!(defaults.enabled_tools.common.system_control);

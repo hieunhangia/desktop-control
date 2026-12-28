@@ -20,7 +20,6 @@ use voice_audio::voice_fx::{
 
 #[cfg(feature = "voice-fx")]
 pub const DEFAULT_VOICE_FX_PRESET: &str = "anime_cute";
-pub use tavily_client::DEFAULT_TAVILY_API_URL;
 
 fn default_true() -> bool {
     true
@@ -128,7 +127,6 @@ pub struct CoreSessionConfig {
     pub greet_on_connect: bool,
     pub enable_audio: bool,
     pub tavily_api_key: Option<String>,
-    pub tavily_api_url: Option<String>,
     pub vlm: Option<VlmClientConfig>,
     pub include_desktop_paste_hints: bool,
 }
@@ -153,7 +151,6 @@ impl fmt::Debug for CoreSessionConfig {
                 "tavily_api_key",
                 &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
             )
-            .field("tavily_api_url", &self.tavily_api_url)
             .field("vlm", &self.vlm)
             .field(
                 "include_desktop_paste_hints",
@@ -180,7 +177,6 @@ impl Default for CoreSessionConfig {
             greet_on_connect: default_true(),
             enable_audio: default_true(),
             tavily_api_key: None,
-            tavily_api_url: Some(tavily_client::DEFAULT_TAVILY_API_URL.to_string()),
             vlm: None,
             include_desktop_paste_hints: true,
         }
@@ -195,6 +191,9 @@ impl CoreSessionConfig {
             errors.push(err.to_string());
         }
         if let Err(err) = self.to_session_guard_config() {
+            errors.push(err.to_string());
+        }
+        if let Err(err) = self.to_common_tools_config() {
             errors.push(err.to_string());
         }
         #[cfg(feature = "voice-fx")]
@@ -296,8 +295,6 @@ impl CoreSessionConfig {
     }
 
     pub fn to_common_tools_config(&self) -> Result<CommonToolsConfig> {
-        let defaults = CommonToolsConfig::default();
-
         let tavily_api_key = self
             .tavily_api_key
             .as_deref()
@@ -305,17 +302,12 @@ impl CoreSessionConfig {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
 
-        let tavily_api_url = self
-            .tavily_api_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or(defaults.tavily_api_url);
+        if self.enabled_tools.web_search && tavily_api_key.is_none() {
+            bail!("web_search tool is enabled but tavily_api_key is missing");
+        }
 
         Ok(CommonToolsConfig {
             tavily_api_key,
-            tavily_api_url,
             vlm: self.vlm.clone(),
             enabled_tools: self.enabled_tools.clone(),
             include_desktop_paste_hints: self.include_desktop_paste_hints,
@@ -390,6 +382,7 @@ mod tests {
                 chest_cut_db: Some(-3.0),
             },
             max_tool_calls_per_turn: Some(25),
+            tavily_api_key: Some("tvly-123".to_string()),
             include_desktop_paste_hints: false,
             ..CoreSessionConfig::default()
         };
@@ -409,10 +402,56 @@ mod tests {
     }
 
     #[test]
+    fn web_search_requires_tavily_key_when_enabled() {
+        let missing = CoreSessionConfig {
+            gemini_api_key: "k".to_string(),
+            voice: Some("test-voice".to_string()),
+            tavily_api_key: None,
+            ..CoreSessionConfig::default()
+        };
+        assert!(
+            missing
+                .to_common_tools_config()
+                .unwrap_err()
+                .to_string()
+                .contains("tavily_api_key")
+        );
+        assert!(
+            missing
+                .validate()
+                .iter()
+                .any(|e| e.contains("tavily_api_key"))
+        );
+
+        let blank = CoreSessionConfig {
+            tavily_api_key: Some("   ".to_string()),
+            ..missing.clone()
+        };
+        assert!(
+            blank
+                .to_common_tools_config()
+                .unwrap_err()
+                .to_string()
+                .contains("tavily_api_key")
+        );
+
+        let disabled = CoreSessionConfig {
+            enabled_tools: CommonToolEnableConfig {
+                web_search: false,
+                ..CommonToolEnableConfig::default()
+            },
+            ..missing
+        };
+        assert!(disabled.validate().is_empty());
+        assert!(disabled.to_common_tools_config().is_ok());
+    }
+
+    #[test]
     fn rejects_out_of_range_voice_fx_and_tool_limits() {
         let cfg = CoreSessionConfig {
             gemini_api_key: "k".to_string(),
             voice: Some("test-voice".to_string()),
+            tavily_api_key: Some("tvly-123".to_string()),
             max_tool_calls_per_turn: Some(0),
             #[cfg(feature = "voice-fx")]
             voice_fx: VoiceFxSettings {

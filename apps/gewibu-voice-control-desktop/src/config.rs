@@ -7,7 +7,7 @@ use gemini_live::client::GeminiSessionConfig;
 use crate::tools::DesktopToolsConfig;
 
 pub use desktop_core::config::{
-    DEFAULT_GEMINI_WS_URL, DEFAULT_TAVILY_API_URL, parse_bool_env_or_default, parse_bool_str,
+    DEFAULT_GEMINI_WS_URL, parse_bool_env_or_default, parse_bool_str,
 };
 
 #[derive(Clone, Debug)]
@@ -90,7 +90,11 @@ mod tests {
 
     #[test]
     fn missing_or_blank_voice_defaults_to_variant_default() {
-        let missing = AppConfig::from_lookup(map_lookup(&[("GEMINI_API_KEY", "secret")])).unwrap();
+        let missing = AppConfig::from_lookup(map_lookup(&[
+            ("GEMINI_API_KEY", "secret"),
+            ("TAVILY_API_KEY", "tvly-1"),
+        ]))
+        .unwrap();
         assert_eq!(
             missing.gemini_voice,
             variant_gewibu_voice_control::DEFAULT_VOICE
@@ -99,6 +103,7 @@ mod tests {
         let blank = AppConfig::from_lookup(map_lookup(&[
             ("GEMINI_API_KEY", "secret"),
             ("GEMINI_VOICE", "   "),
+            ("TAVILY_API_KEY", "tvly-1"),
         ]))
         .unwrap();
         assert_eq!(
@@ -108,8 +113,27 @@ mod tests {
     }
 
     #[test]
+    fn web_search_requires_tavily_key_when_enabled() {
+        let err = AppConfig::from_lookup(map_lookup(&[("GEMINI_API_KEY", "secret")])).unwrap_err();
+        assert!(err.to_string().contains("TAVILY_API_KEY"));
+
+        let ok = AppConfig::from_lookup(map_lookup(&[
+            ("GEMINI_API_KEY", "secret"),
+            ("TOOL_WEB_SEARCH_ENABLED", "false"),
+            ("TAVILY_API_URL", "https://ignored.local/search"),
+            ("TOOL_WAIT_ENABLED", "false"),
+        ]))
+        .unwrap();
+        assert!(!ok.enabled_tools.common.web_search);
+    }
+
+    #[test]
     fn set_avatar_state_toggle_defaults_parses_and_rejects_invalid() {
-        let default_cfg = AppConfig::from_lookup(map_lookup(&[("GEMINI_API_KEY", "k")])).unwrap();
+        let default_cfg = AppConfig::from_lookup(map_lookup(&[
+            ("GEMINI_API_KEY", "k"),
+            ("TAVILY_API_KEY", "tvly-1"),
+        ]))
+        .unwrap();
         assert!(default_cfg.set_avatar_state_enabled);
 
         let tools = default_cfg.to_desktop_tools_config(vec!["wave".to_string()]);
@@ -118,6 +142,7 @@ mod tests {
 
         let off_cfg = AppConfig::from_lookup(map_lookup(&[
             ("GEMINI_API_KEY", "k"),
+            ("TAVILY_API_KEY", "tvly-1"),
             ("TOOL_SET_AVATAR_STATE_ENABLED", "off"),
         ]))
         .unwrap();
@@ -126,6 +151,7 @@ mod tests {
 
         let err = AppConfig::from_lookup(map_lookup(&[
             ("GEMINI_API_KEY", "k"),
+            ("TAVILY_API_KEY", "tvly-1"),
             ("TOOL_SET_AVATAR_STATE_ENABLED", "maybe"),
         ]))
         .unwrap_err();

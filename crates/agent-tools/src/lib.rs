@@ -37,7 +37,6 @@ pub struct CommonToolEnableConfig {
     pub web_search: bool,
     pub type_text: bool,
     pub clipboard: bool,
-    pub wait: bool,
     pub click_screen: bool,
     pub scroll_screen: bool,
     pub drag_screen: bool,
@@ -50,7 +49,6 @@ impl Default for CommonToolEnableConfig {
             web_search: true,
             type_text: true,
             clipboard: true,
-            wait: true,
             click_screen: true,
             scroll_screen: true,
             drag_screen: true,
@@ -71,7 +69,6 @@ pub struct CommonToolPorts {
 #[derive(Clone)]
 pub struct CommonToolsConfig {
     pub tavily_api_key: Option<String>,
-    pub tavily_api_url: String,
     pub vlm: Option<vlm_client::VlmClientConfig>,
     pub enabled_tools: CommonToolEnableConfig,
     pub include_desktop_paste_hints: bool,
@@ -84,7 +81,6 @@ impl fmt::Debug for CommonToolsConfig {
                 "tavily_api_key",
                 &self.tavily_api_key.as_deref().map(|_| "[REDACTED]"),
             )
-            .field("tavily_api_url", &self.tavily_api_url)
             .field("vlm", &self.vlm)
             .field("enabled_tools", &self.enabled_tools)
             .field(
@@ -99,7 +95,6 @@ impl Default for CommonToolsConfig {
     fn default() -> Self {
         Self {
             tavily_api_key: None,
-            tavily_api_url: tavily_client::DEFAULT_TAVILY_API_URL.to_string(),
             vlm: None,
             enabled_tools: CommonToolEnableConfig::default(),
             include_desktop_paste_hints: true,
@@ -141,10 +136,16 @@ pub fn register_common_tools(
         );
     }
 
-    if config.enabled_tools.web_search
-        && let Some(api_key) = config.tavily_api_key.as_deref()
-    {
-        let client = TavilyClient::new(api_key, &config.tavily_api_url)?;
+    if config.enabled_tools.web_search {
+        let Some(api_key) = config
+            .tavily_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            bail!("web_search tool is enabled but tavily_api_key is missing");
+        };
+        let client = TavilyClient::new(api_key, tavily_client::DEFAULT_TAVILY_API_URL)?;
         registry.register(WebSearchTool::new(client))?;
     }
 
@@ -222,9 +223,7 @@ pub fn register_common_tools(
         registry.register(SystemControlTool::new(sys_port))?;
     }
 
-    if config.enabled_tools.wait {
-        registry.register(WaitTool::new().with_exec_lock(Arc::clone(input_lock)))?;
-    }
+    registry.register(WaitTool::new().with_exec_lock(Arc::clone(input_lock)))?;
 
     Ok(())
 }
@@ -422,7 +421,6 @@ mod tests {
             web_search: false,
             type_text: false,
             clipboard: false,
-            wait: false,
             click_screen: false,
             scroll_screen: false,
             drag_screen: false,
@@ -436,7 +434,6 @@ mod tests {
         assert!(cfg.web_search);
         assert!(cfg.type_text);
         assert!(cfg.clipboard);
-        assert!(cfg.wait);
         assert!(cfg.click_screen);
         assert!(cfg.scroll_screen);
         assert!(cfg.drag_screen);
@@ -444,17 +441,52 @@ mod tests {
     }
 
     #[test]
-    fn register_common_tools_with_and_without_tavily_key() {
-        let mut without_search = ToolRegistry::new();
-        register_common_tools(
-            &mut without_search,
+    fn register_common_tools_requires_tavily_key_when_web_search_enabled() {
+        let mut missing_key = ToolRegistry::new();
+        let err = register_common_tools(
+            &mut missing_key,
             &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig::default(),
             &all_stub_ports(),
         )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("web_search tool is enabled but tavily_api_key is missing")
+        );
+
+        let mut blank_key = ToolRegistry::new();
+        let err = register_common_tools(
+            &mut blank_key,
+            &Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                tavily_api_key: Some("   ".to_string()),
+                ..Default::default()
+            },
+            &all_stub_ports(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("web_search tool is enabled but tavily_api_key is missing")
+        );
+
+        let mut search_disabled = ToolRegistry::new();
+        register_common_tools(
+            &mut search_disabled,
+            &Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            &all_stub_ports(),
+        )
         .unwrap();
         assert_eq!(
-            without_search.names(),
+            search_disabled.names(),
             vec![
                 TYPE_TEXT_TOOL_NAME,
                 CLIPBOARD_TOOL_NAME,
@@ -469,7 +501,7 @@ mod tests {
             &mut with_search,
             &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
-                tavily_api_key: Some("tvly-123".to_string()),
+                tavily_api_key: Some("  tvly-123  ".to_string()),
                 ..Default::default()
             },
             &all_stub_ports(),
@@ -489,10 +521,10 @@ mod tests {
     }
 
     #[test]
-    fn register_common_tools_respects_enable_flags_and_allows_type_text_without_snapshot() {
-        let mut empty = ToolRegistry::new();
+    fn register_common_tools_respects_enable_flags_and_always_registers_wait() {
+        let mut wait_only = ToolRegistry::new();
         register_common_tools(
-            &mut empty,
+            &mut wait_only,
             &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 tavily_api_key: Some("tvly-123".to_string()),
@@ -502,7 +534,7 @@ mod tests {
             &CommonToolPorts::default(),
         )
         .unwrap();
-        assert!(empty.is_empty());
+        assert_eq!(wait_only.names(), vec![WAIT_TOOL_NAME]);
 
         let mut type_only = ToolRegistry::new();
         register_common_tools(
@@ -522,7 +554,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(type_only.names(), vec![TYPE_TEXT_TOOL_NAME]);
+        assert_eq!(type_only.names(), vec![TYPE_TEXT_TOOL_NAME, WAIT_TOOL_NAME]);
     }
 
     #[test]
@@ -544,7 +576,7 @@ mod tests {
             &CommonToolPorts::default(),
         )
         .unwrap();
-        assert!(reg.is_empty());
+        assert_eq!(reg.names(), vec![WAIT_TOOL_NAME]);
     }
 
     #[test]
@@ -562,6 +594,10 @@ mod tests {
             &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 vlm: Some(vlm_cfg),
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             &all_stub_ports(),
@@ -596,6 +632,10 @@ mod tests {
             &Arc::new(tokio::sync::Mutex::new(())),
             &CommonToolsConfig {
                 vlm: Some(invalid_vlm.clone()),
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             &all_stub_ports(),
@@ -615,7 +655,7 @@ mod tests {
             &CommonToolPorts::default(),
         )
         .unwrap();
-        assert!(disabled_reg.is_empty());
+        assert_eq!(disabled_reg.names(), vec![WAIT_TOOL_NAME]);
     }
 
     #[test]
