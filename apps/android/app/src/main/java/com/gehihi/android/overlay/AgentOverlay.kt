@@ -8,5 +8,6 @@ interface AgentOverlay {
     fun hide()
     fun setTemporarilyHiddenSync(hidden: Boolean)
     fun updateState(state: AgentSessionUiState)
+    fun prepareBeforeSessionStart(config: AgentConfig) {}
     fun onConfigUpdated(config: AgentConfig) {}
 }

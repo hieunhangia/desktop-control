@@ -31,6 +31,7 @@ android {
         create("gewibuVoiceControlMobile") {
             dimension = "variant"
             applicationId = "com.gewibuvoicecontrolmobile.android"
+            proguardFile("src/gewibuVoiceControlMobile/proguard-rules-gewibu.pro")
         }
         create("gehihiVoiceControlMobile") {
             dimension = "variant"

@@ -26,6 +26,8 @@ class AgentConfigTest {
         assertEquals("", config.voicePitchSemitones)
         assertEquals("", config.voiceFormantBrightness)
         assertEquals("", config.voiceChestCutDb)
+        assertEquals("", config.avatarModel)
+        assertEquals("1x", config.avatarScalePreset)
     }
 
     @Test
@@ -36,6 +38,7 @@ class AgentConfigTest {
         assertFalse(AgentConfig(geminiApiKey = "k", voiceFormantBrightness = "1.5").validate().isEmpty())
         assertFalse(AgentConfig(geminiApiKey = "k", voiceChestCutDb = "-13.0").validate().isEmpty())
         assertFalse(AgentConfig(geminiApiKey = "k", voiceChestCutDb = "7.0").validate().isEmpty())
+        assertFalse(AgentConfig(geminiApiKey = "k", avatarScalePreset = "9x").validate().isEmpty())
     }
 
     @Test
@@ -67,12 +70,16 @@ class AgentConfigTest {
             voiceFxPreset = "anime_soft",
             voicePitchSemitones = "2.4",
             voiceFormantBrightness = "0.35",
-            voiceChestCutDb = "-4.5"
+            voiceChestCutDb = "-4.5",
+            avatarModel = "miku",
+            avatarScalePreset = "1.3x"
         ).toString()
         assertTrue(rendered.contains("voiceFxPreset=anime_soft"))
         assertTrue(rendered.contains("voicePitchSemitones=2.4"))
         assertTrue(rendered.contains("voiceFormantBrightness=0.35"))
         assertTrue(rendered.contains("voiceChestCutDb=-4.5"))
+        assertTrue(rendered.contains("avatarModel=miku"))
+        assertTrue(rendered.contains("avatarScalePreset=1.3x"))
         assertFalse(rendered.contains("gem-secret-123"))
     }
 
@@ -110,6 +117,15 @@ class AgentConfigTest {
 
         val changedFx = defaultWithKeys.copy(voiceFxPreset = "anime_soft")
         assertTrue(changedFx.isDifferentFromDefaults(preserveApiKeys = true))
+
+        val changedAvatar = defaultWithKeys.copy(
+            avatarModel = "  miku  ",
+            avatarScalePreset = "  1.6X  "
+        )
+        assertTrue(changedAvatar.isDifferentFromDefaults(preserveApiKeys = true))
+        val normAvatar = changedAvatar.normalized()
+        assertEquals("miku", normAvatar.avatarModel)
+        assertEquals("1.6x", normAvatar.avatarScalePreset)
 
         val allowOverlay = defaultWithKeys.copy(allowAiToSeeOverlay = true)
         assertTrue(allowOverlay.isDifferentFromDefaults(preserveApiKeys = true))

@@ -1,5 +1,6 @@
 package com.gehihi.android.config
 
+import com.gehihi.android.avatar.AvatarScalePreset
 import com.gehihi.android.uniffi.AndroidSessionConfig
 import com.gehihi.android.uniffi.AndroidVoiceFxConfig
 
@@ -12,6 +13,8 @@ data class AgentConfig(
     val voicePitchSemitones: String = "",
     val voiceFormantBrightness: String = "",
     val voiceChestCutDb: String = "",
+    val avatarModel: String = "",
+    val avatarScalePreset: String = AvatarScalePreset.DEFAULT_KEY,
     override val tavilyApiKey: String = "",
     override val maxToolCallsPerTurn: Int = CoreAgentConfig.DEFAULT_MAX_TOOL_CALLS_PER_TURN,
     override val enabledTools: EnabledToolsConfig = EnabledToolsConfig(),
@@ -32,7 +35,9 @@ data class AgentConfig(
             voiceFxPreset = normPreset,
             voicePitchSemitones = if (fxOff) "" else voicePitchSemitones.trim(),
             voiceFormantBrightness = if (fxOff) "" else voiceFormantBrightness.trim(),
-            voiceChestCutDb = if (fxOff) "" else voiceChestCutDb.trim()
+            voiceChestCutDb = if (fxOff) "" else voiceChestCutDb.trim(),
+            avatarModel = avatarModel.trim(),
+            avatarScalePreset = avatarScalePreset.trim().lowercase()
         )
     }
 
@@ -75,6 +80,9 @@ data class AgentConfig(
             max = MAX_VOICE_CHEST_CUT_DB,
             errors = this
         )
+        if (!AvatarScalePreset.isValidKey(avatarScalePreset)) {
+            add("Tỉ lệ avatar không hợp lệ (chọn: ${AvatarScalePreset.ALL_KEYS.joinToString(", ")}).")
+        }
     }
 
     fun toBridgeConfig(): AndroidSessionConfig = AndroidSessionConfig(
@@ -118,7 +126,9 @@ data class AgentConfig(
         "voiceFxPreset=$voiceFxPreset, " +
             "voicePitchSemitones=$voicePitchSemitones, " +
             "voiceFormantBrightness=$voiceFormantBrightness, " +
-            "voiceChestCutDb=$voiceChestCutDb"
+            "voiceChestCutDb=$voiceChestCutDb, " +
+            "avatarModel=$avatarModel, " +
+            "avatarScalePreset=$avatarScalePreset"
     )
 
     companion object {
@@ -141,7 +151,9 @@ data class AgentConfig(
             voiceFxPreset: String = DEFAULT_VOICE_FX_PRESET,
             voicePitchSemitones: String = "",
             voiceFormantBrightness: String = "",
-            voiceChestCutDb: String = ""
+            voiceChestCutDb: String = "",
+            avatarModel: String = "",
+            avatarScalePreset: String = AvatarScalePreset.DEFAULT_KEY
         ): AgentConfig = AgentConfig(
             geminiApiKey = core.geminiApiKey,
             voice = core.voice,
@@ -151,6 +163,8 @@ data class AgentConfig(
             voicePitchSemitones = voicePitchSemitones,
             voiceFormantBrightness = voiceFormantBrightness,
             voiceChestCutDb = voiceChestCutDb,
+            avatarModel = avatarModel,
+            avatarScalePreset = avatarScalePreset,
             tavilyApiKey = core.tavilyApiKey,
             maxToolCallsPerTurn = core.maxToolCallsPerTurn,
             enabledTools = core.enabledTools,

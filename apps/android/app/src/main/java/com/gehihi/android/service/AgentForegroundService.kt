@@ -229,6 +229,7 @@ class AgentForegroundService : Service() {
         startScreenStream()
 
         serviceScope.launch(Dispatchers.IO) {
+            overlay.prepareBeforeSessionStart(config)
             val result = AgentRuntimeHub.startSession(applicationContext, config)
             if (result.isFailure) {
                 withContext(Dispatchers.Main.immediate) {
