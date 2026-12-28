@@ -3,13 +3,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_tools::{
-    CommonToolsConfig, DragScreenTool, ScreenGrounder, ScrollScreenTool, register_common_tools,
+    CommonToolsConfig, DragScreenTool, GroundingPlatformHint, LlmScreenGrounder, ScreenGrounder,
+    ScrollScreenTool, register_common_tools,
 };
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use live_session::{
     PlatformPromptProfile, StartSessionOptions, ToolRegistry, validate_video_frame_bytes,
 };
+use llm_client::{LlmClient, LlmClientConfig};
 use session_runtime::{
     CoreSessionConfig, LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions,
 };
@@ -19,7 +21,6 @@ use tokio::task::JoinHandle;
 use crate::android_click_screen::AndroidClickScreenTool;
 use crate::device_control::DeviceControlTool;
 use crate::host::{AndroidHostBridge, CoreBridgeEvent, CoreUiStatus};
-use crate::llm_grounding::{MobileGroundingConfig, MobileLlmGrounder};
 use crate::ports::{AndroidPorts, build_platform_ports};
 use crate::ui_tree_first::{PostActionUiTreeTool, UiTreeFirstGrounder, UiTreeFreshness};
 
@@ -69,7 +70,7 @@ pub struct AndroidRuntimeCore {
 fn build_android_tool_registry(
     tools_cfg: &CommonToolsConfig,
     device_control_enabled: bool,
-    grounding_cfg: Option<&MobileGroundingConfig>,
+    grounding_cfg: Option<&LlmClientConfig>,
     android_ports: &AndroidPorts,
 ) -> Result<ToolRegistry> {
     let mut registry = ToolRegistry::new();
@@ -122,8 +123,9 @@ fn build_android_tool_registry(
         if tools_cfg.enabled_tools.click_screen || tools_cfg.enabled_tools.drag_screen {
             match grounding_cfg {
                 Some(cfg) => {
-                    let grounder = MobileLlmGrounder::new(cfg)
+                    let client = LlmClient::new(cfg)
                         .context("failed to initialize mobile LLM grounder")?;
+                    let grounder = LlmScreenGrounder::new(client, GroundingPlatformHint::Mobile);
                     Some(Arc::new(grounder) as Arc<dyn ScreenGrounder>)
                 }
                 None => {
@@ -232,7 +234,7 @@ impl AndroidRuntimeCore {
         &self,
         core_cfg: CoreSessionConfig,
         device_control_enabled: bool,
-        grounding: Option<MobileGroundingConfig>,
+        grounding: Option<LlmClientConfig>,
     ) -> Result<()> {
         let gemini_cfg = core_cfg.to_gemini_config()?;
         let tools_cfg = core_cfg.to_common_tools_config()?;
@@ -491,7 +493,7 @@ mod tests {
 
     use super::*;
     use crate::host::CoreSnapshotData;
-    use crate::llm_grounding::{DEFAULT_GROUNDING_TIMEOUT, GroundingProvider};
+    use llm_client::{DEFAULT_GROUNDING_TIMEOUT, LlmProvider};
 
     const TEST_PERSONA: PromptPersona = PromptPersona {
         initial_greeting_trigger: "Test session started.",
@@ -792,8 +794,8 @@ mod tests {
     #[test]
     fn android_tool_registry_orders_ui_tree_first_and_gates_vlm_schemas() {
         let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidHostBridge>;
-        let grounding_cfg = MobileGroundingConfig {
-            provider: GroundingProvider::OpenAiCompatible,
+        let grounding_cfg = LlmClientConfig {
+            provider: LlmProvider::OpenAiCompatible,
             base_url: Some("http://127.0.0.1:8080/v1".to_string()),
             model: "test-grounder".to_string(),
             api_key: None,

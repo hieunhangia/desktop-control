@@ -25,7 +25,10 @@ use tavily_client::TavilyClient;
 pub use click_screen::{CLICK_SCREEN_TOOL_NAME, ClickScreenTool};
 pub use clipboard::{CLIPBOARD_TOOL_NAME, ClipboardTool};
 pub use drag_screen::{DRAG_SCREEN_TOOL_NAME, DragScreenTool};
-pub use grounding::{GroundingPoint, GroundingResult, ScreenGrounder, VlmScreenGrounder};
+pub use grounding::{
+    GroundingPlatformHint, GroundingPoint, GroundingResult, LlmScreenGrounder, ScreenGrounder,
+    VlmScreenGrounder,
+};
 pub use scroll_screen::{SCROLL_SCREEN_TOOL_NAME, ScrollScreenTool};
 pub use system_control::{SYSTEM_CONTROL_TOOL_NAME, SystemControlTool};
 pub use type_text::{TYPE_TEXT_BUSY_STATUS_TEXT, TYPE_TEXT_TOOL_NAME, TypeTextTool};

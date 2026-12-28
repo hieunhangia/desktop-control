@@ -21,7 +21,10 @@ use crate::prompt::{
     PlatformPromptProfile, build_effective_system_instruction_with_profile,
 };
 use crate::state::{GoAwayDecision, ServerActivity, SessionState, ToolRunId};
-use crate::tool::{LiveToolRegistryExt, ToolObservation, ToolRegistry, ToolVisualFrame};
+use crate::tool::{
+    DEFAULT_TOOL_EXECUTION_TIMEOUT, LiveToolRegistryExt, ToolObservation, ToolRegistry,
+    ToolVisualFrame,
+};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -43,6 +46,7 @@ pub struct StartSessionOptions {
     pub guard_config: SessionGuardConfig,
     pub tool_policy: Option<Arc<dyn ToolPolicy>>,
     pub prompt_profile: PlatformPromptProfile,
+    pub tool_execution_timeout: Duration,
 }
 
 impl std::fmt::Debug for StartSessionOptions {
@@ -53,6 +57,7 @@ impl std::fmt::Debug for StartSessionOptions {
             .field("guard_config", &self.guard_config)
             .field("tool_policy", &self.tool_policy.as_ref().map(|_| "Some(ToolPolicy)"))
             .field("prompt_profile", &self.prompt_profile)
+            .field("tool_execution_timeout", &self.tool_execution_timeout)
             .finish()
     }
 }
@@ -66,6 +71,7 @@ impl StartSessionOptions {
             guard_config: SessionGuardConfig::default(),
             tool_policy: None,
             prompt_profile,
+            tool_execution_timeout: DEFAULT_TOOL_EXECUTION_TIMEOUT,
         }
     }
 }
@@ -260,6 +266,7 @@ fn spawn_tool_execution(
     scheduling: Option<FunctionResponseScheduling>,
     signature: Option<CallSignature>,
     tools: &Arc<ToolRegistry>,
+    tool_execution_timeout: Duration,
     session_state: &mut SessionState,
     tool_handles: &mut HashMap<ToolRunId, JoinHandle<()>>,
     silent_tool_handles: &mut HashMap<u64, (Option<String>, JoinHandle<()>)>,
@@ -291,7 +298,9 @@ fn spawn_tool_execution(
             },
         );
         let handle = tokio::spawn(async move {
-            let outcome = tools_clone.execute_function_call(&call).await;
+            let outcome = tools_clone
+                .execute_with_timeout(&call.name, &call.args, tool_execution_timeout)
+                .await;
             let error_notice = if outcome.failed {
                 Some(tools_clone.error_notice_text(&call.name).to_string())
             } else {
@@ -329,7 +338,9 @@ fn spawn_tool_execution(
         let silent_id = *next_silent_run_id;
         *next_silent_run_id = next_silent_run_id.wrapping_add(1).max(1);
         let handle = tokio::spawn(async move {
-            let outcome = tools_clone.execute_function_call(&call).await;
+            let outcome = tools_clone
+                .execute_with_timeout(&call.name, &call.args, tool_execution_timeout)
+                .await;
             if outcome.failed {
                 tracing::debug!(
                     tool = %call.name,
@@ -641,6 +652,7 @@ async fn run_session_inner(
                             tools,
                             &session_cfg,
                             opts.tool_policy.as_ref(),
+                            opts.tool_execution_timeout,
                             &mut session_state,
                             &mut session_guard,
                             active_tx,
@@ -992,6 +1004,7 @@ async fn handle_gemini_events(
     tools: &Arc<ToolRegistry>,
     session_cfg: &GeminiSessionConfig,
     tool_policy: Option<&Arc<dyn ToolPolicy>>,
+    tool_execution_timeout: Duration,
     session_state: &mut SessionState,
     session_guard: &mut SessionGuard,
     active_tx: &mut Option<GeminiSender>,
@@ -1132,6 +1145,7 @@ async fn handle_gemini_events(
                         scheduling,
                         signature,
                         tools,
+                        tool_execution_timeout,
                         session_state,
                         tool_handles,
                         silent_tool_handles,

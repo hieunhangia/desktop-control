@@ -44,6 +44,7 @@ dependencies = [
  "avatar-core",
  "chrono",
  "image",
+ "llm-client",
  "platform-ports",
  "serde_json",
  "tavily-client",
@@ -123,7 +124,6 @@ dependencies = [
  "agent-core",
  "agent-tools",
  "anyhow",
- "base64",
  "bytes",
  "futures-util",
  "gemini-live",
@@ -131,6 +131,7 @@ dependencies = [
  "image",
  "jni 0.21.1",
  "live-session",
+ "llm-client",
  "ndk-context",
  "platform-ports",
  "reqwest",
@@ -154,6 +155,7 @@ dependencies = [
  "anyhow",
  "jni 0.21.1",
  "live-session",
+ "llm-client",
  "platform-ports",
  "session-runtime",
  "thiserror 2.0.21",
@@ -172,6 +174,7 @@ dependencies = [
  "avatar-wgpu",
  "jni 0.21.1",
  "live-session",
+ "llm-client",
  "platform-ports",
  "raw-window-handle",
  "session-runtime",
@@ -2255,6 +2258,22 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
+name = "llm-client"
+version = "0.1.0"
+dependencies = [
+ "agent-core",
+ "anyhow",
+ "base64",
+ "bytes",
+ "http-client",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
  "tracing",
 ]
 

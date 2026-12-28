@@ -11,6 +11,7 @@ members = [
     "crates/gemini-live",
     "crates/http-client",
     "crates/live-session",
+    "crates/llm-client",
     "crates/platform-ports",
     "crates/session-runtime",
     "crates/tavily-client",
@@ -43,6 +44,7 @@ desktop-ui = { path = "crates/desktop-ui" }
 gemini-live = { path = "crates/gemini-live" }
 http-client = { path = "crates/http-client" }
 live-session = { path = "crates/live-session" }
+llm-client = { path = "crates/llm-client" }
 platform-desktop-common = { path = "platforms/desktop-common" }
 platform-ports = { path = "crates/platform-ports" }
 platform-wayland = { path = "platforms/wayland" }

@@ -1,0 +1,18 @@
+[package]
+name = "llm-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+agent-core.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+bytes.workspace = true
+http-client.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }

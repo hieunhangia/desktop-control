@@ -1,9 +1,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-use android_bridge_core::llm_grounding::MobileGroundingConfig;
 use android_bridge_core::runtime::AndroidRuntimeCore;
 use live_session::PlatformPromptProfile;
+use llm_client::LlmClientConfig;
 use session_runtime::CoreSessionConfig;
 
 uniffi::setup_scaffolding!();
@@ -73,8 +73,8 @@ impl Default for AndroidSessionConfig {
 }
 
 impl AndroidSessionConfig {
-    /// Convert the optional mobile grounding configuration into [`MobileGroundingConfig`].
-    pub fn to_grounding_config(&self) -> anyhow::Result<Option<MobileGroundingConfig>> {
+    /// Convert the optional mobile grounding configuration into [`LlmClientConfig`].
+    pub fn to_grounding_config(&self) -> anyhow::Result<Option<LlmClientConfig>> {
         self.grounding
             .as_ref()
             .map(AndroidGroundingConfig::to_mobile_grounding_config)

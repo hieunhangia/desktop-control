@@ -107,6 +107,8 @@ check_cargo_tree "agent-core" \
     'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|variant-'
 check_cargo_tree "agent-tools" \
     'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|variant-'
+check_cargo_tree "llm-client" \
+    'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|variant-'
 
 # ---------------------------------------------------------------------------
 # 2. Source-tree isolation (always runs)
@@ -130,6 +132,7 @@ CHECKS = [
             "crates/desktop-core",
             "crates/desktop-ui",
             "crates/live-session",
+            "crates/llm-client",
             "platforms/android-bridge-core",
             "platforms/wayland",
             "platforms/windows",

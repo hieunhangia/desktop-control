@@ -11,6 +11,7 @@ android-bridge-core.workspace = true
 agent-tools.workspace = true
 anyhow.workspace = true
 live-session.workspace = true
+llm-client.workspace = true
 platform-ports.workspace = true
 session-runtime.workspace = true
 thiserror.workspace = true

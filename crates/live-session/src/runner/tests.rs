@@ -2624,6 +2624,7 @@
             Some(FunctionResponseScheduling::Silent),
             None,
             &tools,
+            DEFAULT_TOOL_EXECUTION_TIMEOUT,
             &mut session_state,
             &mut tool_handles,
             &mut silent_tool_handles,
@@ -2646,6 +2647,7 @@
             &tools,
             &cfg,
             None,
+            DEFAULT_TOOL_EXECUTION_TIMEOUT,
             &mut session_state,
             &mut session_guard,
             &mut active_tx,
@@ -2716,6 +2718,7 @@
             Some(FunctionResponseScheduling::Silent),
             None,
             &tools,
+            DEFAULT_TOOL_EXECUTION_TIMEOUT,
             &mut session_state,
             &mut tool_handles,
             &mut silent_tool_handles,
@@ -2749,6 +2752,7 @@
             &tools,
             &cfg,
             None,
+            DEFAULT_TOOL_EXECUTION_TIMEOUT,
             &mut session_state,
             &mut session_guard,
             &mut active_tx,
@@ -3069,4 +3073,112 @@
         join.await.unwrap();
         server.await.unwrap();
         assert!(reconnected.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn slow_tool_exceeding_timeout_emits_tool_error_and_sends_timeout_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let ws = accept_async(stream).await.unwrap();
+            let (mut write, mut read) = ws.split();
+
+            let _setup = read.next().await.unwrap().unwrap();
+            write
+                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
+                .await
+                .unwrap();
+
+            write
+                .send(Message::text(
+                    json!({
+                        "toolCall": {
+                            "functionCalls": [{
+                                "id": "c-timeout",
+                                "name": "slow_timeout_tool",
+                                "args": {}
+                            }]
+                        }
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+
+            let resp: Value = tokio::time::timeout(Duration::from_secs(2), read.next())
+                .await
+                .expect("timed out waiting for timeout toolResponse")
+                .unwrap()
+                .unwrap()
+                .to_text()
+                .map(|t| serde_json::from_str(t).unwrap())
+                .unwrap();
+            assert_eq!(
+                resp["toolResponse"]["functionResponses"][0]["id"],
+                "c-timeout"
+            );
+            let err_msg = resp["toolResponse"]["functionResponses"][0]["response"]["error"]
+                .as_str()
+                .unwrap();
+            assert!(
+                err_msg.contains("timed out"),
+                "expected timeout error, got: {err_msg}"
+            );
+
+            while let Some(Ok(msg)) = read.next().await {
+                if matches!(msg, Message::Close(_)) {
+                    break;
+                }
+            }
+        });
+
+        let mut reg = ToolRegistry::new();
+        reg.register(MockTool {
+            name: "slow_timeout_tool",
+            busy_label: "Đang chạy chậm...",
+            err_notice: "Quá thời gian!",
+            fail: false,
+            delay: Duration::from_secs(5),
+            started_notify: None,
+            cancelled_flag: None,
+        })
+        .unwrap();
+
+        let cfg = test_session_config(format!("ws://{addr}"));
+        let (handle, mut rx, join) = spawn_session(
+            cfg,
+            Arc::new(reg),
+            StartSessionOptions {
+                greet_on_connect: false,
+                tool_execution_timeout: Duration::from_millis(50),
+                ..test_session_options()
+            },
+        );
+
+        assert!(matches!(recv_event(&mut rx).await, SessionEvent::Ready { .. }));
+        assert_eq!(
+            recv_event(&mut rx).await,
+            SessionEvent::Activity(ServerActivity::tool_running(
+                "slow_timeout_tool",
+                "Đang chạy chậm..."
+            ))
+        );
+        assert_eq!(
+            recv_event(&mut rx).await,
+            SessionEvent::ToolError {
+                tool: "slow_timeout_tool".to_string(),
+                message: "Quá thời gian!".to_string(),
+            }
+        );
+        assert_eq!(
+            recv_event(&mut rx).await,
+            SessionEvent::Activity(ServerActivity::idle())
+        );
+
+        handle.request_stop();
+        assert_eq!(recv_event(&mut rx).await, SessionEvent::Stopped);
+        join.await.unwrap();
+        server.await.unwrap();
     }

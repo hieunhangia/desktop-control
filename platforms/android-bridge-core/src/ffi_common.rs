@@ -8,9 +8,7 @@ use std::time::Duration;
 use android_bridge_core::host::{
     AndroidHostBridge, CoreBridgeEvent, CoreSnapshotData, CoreUiStatus,
 };
-use android_bridge_core::llm_grounding::{
-    DEFAULT_GROUNDING_TIMEOUT, GroundingProvider, MobileGroundingConfig,
-};
+use llm_client::{DEFAULT_GROUNDING_TIMEOUT, LlmClientConfig, LlmProvider};
 use platform_ports::{
     BatteryInfo, BrightnessInfo, ClickNodeResult, ConnectivityInfo, InstalledAppInfo,
     LaunchedAppInfo, SystemStatus, UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
@@ -85,13 +83,13 @@ impl fmt::Debug for AndroidGroundingConfig {
 }
 
 impl AndroidGroundingConfig {
-    /// Convert and eagerly validate this UniFFI grounding config into [`MobileGroundingConfig`].
-    pub fn to_mobile_grounding_config(&self) -> anyhow::Result<MobileGroundingConfig> {
+    /// Convert and eagerly validate this UniFFI grounding config into [`LlmClientConfig`].
+    pub fn to_mobile_grounding_config(&self) -> anyhow::Result<LlmClientConfig> {
         let provider_raw = self.provider.trim();
         if provider_raw.is_empty() {
             anyhow::bail!("grounding provider must not be empty");
         }
-        let provider = GroundingProvider::parse(provider_raw).ok_or_else(|| {
+        let provider = LlmProvider::parse(provider_raw).ok_or_else(|| {
             anyhow::anyhow!(
                 "invalid grounding provider '{provider_raw}': expected openai-compatible, google-ai-studio, or gemini-platform-express"
             )
@@ -119,7 +117,7 @@ impl AndroidGroundingConfig {
             None => DEFAULT_GROUNDING_TIMEOUT,
         };
 
-        let cfg = MobileGroundingConfig {
+        let cfg = LlmClientConfig {
             provider,
             base_url,
             model,
@@ -657,7 +655,7 @@ mod tests {
             timeout_ms: None,
         };
         let converted = cfg.to_mobile_grounding_config().unwrap();
-        assert_eq!(converted.provider, GroundingProvider::OpenAiCompatible);
+        assert_eq!(converted.provider, LlmProvider::OpenAiCompatible);
         assert_eq!(
             converted.base_url.as_deref(),
             Some("http://127.0.0.1:8080/v1")
@@ -677,7 +675,7 @@ mod tests {
             timeout_ms: Some(2500),
         };
         let converted = cfg.to_mobile_grounding_config().unwrap();
-        assert_eq!(converted.provider, GroundingProvider::GoogleAiStudio);
+        assert_eq!(converted.provider, LlmProvider::GoogleAiStudio);
         assert_eq!(converted.base_url, None);
         assert_eq!(converted.model, "gemini-2.5-flash");
         assert_eq!(converted.api_key.as_deref(), Some("secret-key"));
@@ -799,7 +797,7 @@ mod tests {
             timeout_ms: Some(3000),
         };
         let converted = cfg.to_mobile_grounding_config().unwrap();
-        assert_eq!(converted.provider, GroundingProvider::GeminiPlatformExpress);
+        assert_eq!(converted.provider, LlmProvider::GeminiPlatformExpress);
         assert_eq!(converted.base_url, None);
         assert_eq!(converted.model, "publishers/google/models/gemini-2.5-flash");
         assert_eq!(converted.api_key.as_deref(), Some("secret-express-key"));

@@ -12,6 +12,7 @@ agent-tools = { workspace = true, features = ["avatar"] }
 anyhow.workspace = true
 avatar-core.workspace = true
 live-session.workspace = true
+llm-client.workspace = true
 platform-ports.workspace = true
 session-runtime = { workspace = true, features = ["voice-fx", "playback-reference"] }
 thiserror.workspace = true
