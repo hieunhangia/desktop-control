@@ -12,6 +12,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
@@ -19,6 +20,27 @@ import com.gehihi.android.R
 import com.gehihi.android.service.AgentSessionUiState
 import com.gehihi.android.service.SessionPhase
 import kotlin.math.abs
+
+internal object FloatingPillMath {
+    fun clampToSafeBounds(
+        x: Int,
+        y: Int,
+        overlayWidth: Int,
+        overlayHeight: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+        insetLeft: Int,
+        insetTop: Int,
+        insetRight: Int,
+        insetBottom: Int
+    ): Pair<Int, Int> {
+        val minX = insetLeft.coerceAtLeast(0)
+        val maxX = (screenWidth - overlayWidth - insetRight).coerceAtLeast(minX)
+        val minY = insetTop.coerceAtLeast(0)
+        val maxY = (screenHeight - overlayHeight - insetBottom).coerceAtLeast(minY)
+        return x.coerceIn(minX, maxX) to y.coerceIn(minY, maxY)
+    }
+}
 
 class FloatingPillOverlay(
     context: Context,
@@ -99,10 +121,29 @@ class FloatingPillOverlay(
         btnCancel.setOnClickListener { onCancelTools() }
         btnStop.setOnClickListener { onStop() }
 
-        val bounds = windowManager.currentWindowMetrics.bounds
+        val metrics = windowManager.currentWindowMetrics
+        val bounds = metrics.bounds
+        val safeInsets = metrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        )
         val density = appContext.resources.displayMetrics.density
-        val initialX = (16f * density).toInt()
-        val initialY = (bounds.height() * 0.14f).toInt()
+        val rawInitialX = safeInsets.left + (16f * density).toInt()
+        val rawInitialY = maxOf(
+            (bounds.height() * 0.14f).toInt(),
+            safeInsets.top + (8f * density).toInt()
+        )
+        val (initialX, initialY) = FloatingPillMath.clampToSafeBounds(
+            x = rawInitialX,
+            y = rawInitialY,
+            overlayWidth = 0,
+            overlayHeight = 0,
+            screenWidth = bounds.width(),
+            screenHeight = bounds.height(),
+            insetLeft = safeInsets.left,
+            insetTop = safeInsets.top,
+            insetRight = safeInsets.right,
+            insetBottom = safeInsets.bottom
+        )
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -114,6 +155,38 @@ class FloatingPillOverlay(
             gravity = Gravity.TOP or Gravity.START
             x = initialX
             y = initialY
+        }
+
+        fun clampAndUpdate(targetView: View) {
+            if (!attached) return
+            val currentMetrics = windowManager.currentWindowMetrics
+            val screen = currentMetrics.bounds
+            val insets = currentMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            val (clampedX, clampedY) = FloatingPillMath.clampToSafeBounds(
+                x = params.x,
+                y = params.y,
+                overlayWidth = targetView.width,
+                overlayHeight = targetView.height,
+                screenWidth = screen.width(),
+                screenHeight = screen.height(),
+                insetLeft = insets.left,
+                insetTop = insets.top,
+                insetRight = insets.right,
+                insetBottom = insets.bottom
+            )
+            if (clampedX != params.x || clampedY != params.y) {
+                params.x = clampedX
+                params.y = clampedY
+                try {
+                    windowManager.updateViewLayout(targetView, params)
+                } catch (_: IllegalArgumentException) {
+                    // View was detached concurrently.
+                } catch (_: SecurityException) {
+                    hideInternal()
+                }
+            }
         }
 
         var downRawX = 0f
@@ -140,15 +213,31 @@ class FloatingPillOverlay(
                         dragging = true
                     }
                     if (dragging && attached) {
-                        val screen = windowManager.currentWindowMetrics.bounds
-                        val maxX = (screen.width() - (rootView?.width ?: 0)).coerceAtLeast(0)
-                        val maxY = (screen.height() - (rootView?.height ?: 0)).coerceAtLeast(0)
-                        params.x = (startX + dx.toInt()).coerceIn(0, maxX)
-                        params.y = (startY + dy.toInt()).coerceIn(0, maxY)
+                        val currentMetrics = windowManager.currentWindowMetrics
+                        val screen = currentMetrics.bounds
+                        val insets = currentMetrics.windowInsets.getInsetsIgnoringVisibility(
+                            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                        )
+                        val (clampedX, clampedY) = FloatingPillMath.clampToSafeBounds(
+                            x = startX + dx.toInt(),
+                            y = startY + dy.toInt(),
+                            overlayWidth = rootView?.width ?: 0,
+                            overlayHeight = rootView?.height ?: 0,
+                            screenWidth = screen.width(),
+                            screenHeight = screen.height(),
+                            insetLeft = insets.left,
+                            insetTop = insets.top,
+                            insetRight = insets.right,
+                            insetBottom = insets.bottom
+                        )
+                        params.x = clampedX
+                        params.y = clampedY
                         try {
                             windowManager.updateViewLayout(v, params)
                         } catch (_: IllegalArgumentException) {
                             // View was detached concurrently.
+                        } catch (_: SecurityException) {
+                            hideInternal()
                         }
                     }
                     true
@@ -163,6 +252,10 @@ class FloatingPillOverlay(
             }
         }
         view.setOnTouchListener(dragListener)
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            mainHandler.post { clampAndUpdate(v) }
+            insets
+        }
 
         view.visibility = if (temporarilyHidden) View.INVISIBLE else View.VISIBLE
 

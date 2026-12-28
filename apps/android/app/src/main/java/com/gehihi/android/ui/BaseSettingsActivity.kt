@@ -3,6 +3,7 @@ package com.gehihi.android.ui
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.gehihi.android.R
@@ -24,8 +25,10 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyScaffoldInsets(binding.root, binding.toolbarContainerSettings, binding.scrollSettings)
 
         configStore = AgentConfigStore(this)
 
@@ -33,8 +36,18 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
 
         setupVariantSection()
         setupDropdowns()
-        loadConfigIntoForm(configStore.load())
+        if (savedInstanceState == null) {
+            loadConfigIntoForm(configStore.load())
+        }
         bindControls()
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        updateGroundingFieldsState(
+            binding.inputGroundingProvider.text?.toString().orEmpty()
+        )
+        syncVariantConditionalSections()
     }
 
     protected open fun setupVariantSection() {}
@@ -42,6 +55,8 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
     protected open fun setupVariantDropdowns() {}
 
     protected open fun bindVariantConfig(config: AgentConfig) {}
+
+    protected open fun syncVariantConditionalSections() {}
 
     protected abstract fun buildCandidateConfig(core: CoreAgentConfigData): AgentConfig
 

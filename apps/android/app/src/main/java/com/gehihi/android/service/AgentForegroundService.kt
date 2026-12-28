@@ -68,31 +68,61 @@ class AgentForegroundService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, AgentForegroundService::class.java).setAction(ACTION_START)
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Không thể khởi động foreground service (SecurityException)", e)
+                AgentRuntimeHub.reportError(context.getString(R.string.err_start_service_failed))
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "Không thể khởi động foreground service (IllegalStateException)", e)
+                AgentRuntimeHub.reportError(context.getString(R.string.err_start_service_failed))
+            }
         }
 
         fun stop(context: Context) {
             val intent = Intent(context, AgentForegroundService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "startService(ACTION_STOP) thất bại, dừng trực tiếp runtime", e)
+                shutdownExecutor.execute {
+                    AgentRuntimeHub.stopSession(preserveErrorState = false)
+                }
+            } catch (e: SecurityException) {
+                Log.w(TAG, "startService(ACTION_STOP) bị từ chối, dừng trực tiếp runtime", e)
+                shutdownExecutor.execute {
+                    AgentRuntimeHub.stopSession(preserveErrorState = false)
+                }
+            }
         }
 
         fun toggleMic(context: Context) {
             val intent =
                 Intent(context, AgentForegroundService::class.java).setAction(ACTION_TOGGLE_MIC)
-            context.startService(intent)
+            startActionSafely(context, intent, "ACTION_TOGGLE_MIC")
         }
 
         fun setScreenActive(context: Context, active: Boolean) {
             val intent = Intent(context, AgentForegroundService::class.java)
                 .setAction(ACTION_SET_SCREEN_ACTIVE)
                 .putExtra(EXTRA_SCREEN_ACTIVE, active)
-            context.startService(intent)
+            startActionSafely(context, intent, "ACTION_SET_SCREEN_ACTIVE")
         }
 
         fun cancelActiveTools(context: Context) {
             val intent =
                 Intent(context, AgentForegroundService::class.java).setAction(ACTION_CANCEL_TOOLS)
-            context.startService(intent)
+            startActionSafely(context, intent, "ACTION_CANCEL_TOOLS")
+        }
+
+        private fun startActionSafely(context: Context, intent: Intent, label: String) {
+            try {
+                context.startService(intent)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "Bỏ qua $label do không thể gọi startService: ${e.javaClass.simpleName}")
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Bỏ qua $label do bị từ chối quyền: ${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -146,6 +176,11 @@ class AgentForegroundService : Service() {
             )
         } catch (_: SecurityException) {
             AgentRuntimeHub.reportError(getString(R.string.err_missing_mic_permission))
+            stopSelf()
+            return
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "startForeground bị hệ thống từ chối: ${e.javaClass.simpleName}", e)
+            AgentRuntimeHub.reportError(getString(R.string.err_start_service_failed))
             stopSelf()
             return
         }

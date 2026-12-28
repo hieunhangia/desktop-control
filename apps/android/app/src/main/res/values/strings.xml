@@ -39,18 +39,18 @@
     <string name="hint_grounding_api_key_openai">API Key (tuỳ chọn)</string>
     <string name="hint_grounding_api_key_google">Google AI Studio API Key (bắt buộc, dùng riêng)</string>
     <string name="hint_grounding_timeout_ms">Timeout ms (mặc định: 20000)</string>
-    <string name="hint_max_tool_calls_per_turn">Giới hạn tool mỗi lượt (1..500)</string>
+    <string name="hint_max_tool_calls_per_turn">Giới hạn số lần gọi tool mỗi lượt (1..500)</string>
 
-    <string name="label_tool_web_search">Tìm kiếm web (web_search)</string>
-    <string name="label_tool_type_text">Nhập văn bản (type_text)</string>
-    <string name="label_tool_clipboard">Bảng nhớ tạm (clipboard)</string>
-    <string name="label_tool_wait">Chờ (wait)</string>
-    <string name="label_tool_click_screen">Chạm màn hình LLM fallback (click_screen)</string>
-    <string name="label_tool_scroll_screen">Cuộn màn hình (scroll_screen)</string>
-    <string name="label_tool_drag_screen">Kéo thả màn hình (drag_screen)</string>
-    <string name="label_tool_system_control">Điều khiển hệ thống (system_control)</string>
-    <string name="label_tool_device_control">Điều khiển thiết bị (device_control)</string>
-    <string name="label_show_tap_indicator">Hiện vòng tròn đỏ vị trí AI chạm (debug)</string>
+    <string name="label_tool_web_search">Tìm kiếm web</string>
+    <string name="label_tool_type_text">Nhập văn bản</string>
+    <string name="label_tool_clipboard">Bảng nhớ tạm</string>
+    <string name="label_tool_wait">Chờ</string>
+    <string name="label_tool_click_screen">Chạm màn hình LLM fallback</string>
+    <string name="label_tool_scroll_screen">Cuộn màn hình</string>
+    <string name="label_tool_drag_screen">Kéo thả màn hình</string>
+    <string name="label_tool_system_control">Điều khiển hệ thống</string>
+    <string name="label_tool_device_control">Điều khiển thiết bị</string>
+    <string name="label_show_tap_indicator">Hiện vòng tròn đỏ vị trí AI chạm</string>
 
     <string name="btn_save_settings">Lưu cài đặt</string>
     <string name="btn_reset_defaults">Khôi phục mặc định</string>
@@ -76,6 +76,8 @@
 
     <string name="notification_channel_desc">Giữ trợ lý giọng nói hoạt động trong nền</string>
     <string name="err_missing_mic_permission">Thiếu quyền Micro để khởi động dịch vụ trợ lý.</string>
+    <string name="err_start_service_failed">Không thể khởi động dịch vụ nền trợ lý (hệ thống từ chối hoặc thiếu quyền).</string>
+    <string name="err_open_permission_settings">Không thể mở màn hình cài đặt quyền trên thiết bị này.</string>
 
     <string name="pill_mic">Mic</string>
     <string name="pill_mic_muted">Tắt</string>

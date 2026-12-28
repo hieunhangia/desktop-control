@@ -42,6 +42,12 @@ class SettingsActivity : BaseSettingsActivity() {
         updateVoiceFxOverridesVisibility(config.voiceFxPreset)
     }
 
+    override fun syncVariantConditionalSections() {
+        updateVoiceFxOverridesVisibility(
+            voiceFxBinding.inputVoiceFxPreset.text?.toString().orEmpty()
+        )
+    }
+
     override fun buildCandidateConfig(core: CoreAgentConfigData): AgentConfig {
         val voiceFxPreset = voiceFxBinding.inputVoiceFxPreset.text?.toString().orEmpty().trim()
             .ifEmpty { AgentConfig.DEFAULT_VOICE_FX_PRESET }

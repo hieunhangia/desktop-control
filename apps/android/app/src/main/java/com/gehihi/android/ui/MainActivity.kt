@@ -1,14 +1,18 @@
 package com.gehihi.android.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.widget.TextView
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -23,6 +27,7 @@ import com.gehihi.android.service.AgentRuntimeHub
 import com.gehihi.android.service.AgentSessionUiState
 import com.gehihi.android.service.SessionPhase
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -50,8 +55,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyScaffoldInsets(binding.root, binding.toolbarContainerMain, binding.scrollMain)
 
         configStore = AgentConfigStore(this)
         currentConfig = configStore.load()
@@ -98,13 +105,43 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.btnGrantOverlay.setOnClickListener {
-            startActivity(PermissionChecker.buildOverlaySettingsIntent(packageName))
+            launchPermissionSettings(
+                PermissionChecker.buildOverlaySettingsIntent(packageName),
+                fallbackToAppDetails = true
+            )
         }
         binding.btnGrantWriteSettings.setOnClickListener {
-            startActivity(PermissionChecker.buildWriteSettingsIntent(packageName))
+            launchPermissionSettings(
+                PermissionChecker.buildWriteSettingsIntent(packageName),
+                fallbackToAppDetails = true
+            )
         }
         binding.btnGrantAccessibility.setOnClickListener {
-            startActivity(PermissionChecker.buildAccessibilitySettingsIntent())
+            launchPermissionSettings(
+                PermissionChecker.buildAccessibilitySettingsIntent(),
+                fallbackToAppDetails = false
+            )
+        }
+    }
+
+    private fun launchPermissionSettings(intent: Intent, fallbackToAppDetails: Boolean) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            if (fallbackToAppDetails) {
+                try {
+                    val fallback = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        "package:$packageName".toUri()
+                    )
+                    startActivity(fallback)
+                    return
+                } catch (_: ActivityNotFoundException) {
+                    // Fall through to user feedback below.
+                }
+            }
+            Snackbar.make(binding.root, R.string.err_open_permission_settings, Snackbar.LENGTH_LONG)
+                .show()
         }
     }
 
