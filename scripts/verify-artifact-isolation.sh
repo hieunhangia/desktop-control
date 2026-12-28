@@ -154,7 +154,7 @@ CHECKS = [
             "apps/android/app/src/gehihiVoiceControlMobile",
             "apps/android/uniffi-bindings-gehihi-voice-control-mobile",
         ],
-        r"gewibu|wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides",
+        r"gewibu|wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides|FloatingAvatarOverlay|AvatarNativeBridge|AvatarStorageManager|AvatarScalePreset|section_settings_avatar|view_floating_avatar",
     ),
     (
         "android gewibuVoiceControlMobile flavor & bindings",
@@ -508,6 +508,11 @@ APK_RULES = {
             "section_settings_voice_fx",
             "inputVoiceFxPreset",
             "containerVoiceFxOverrides",
+            "FloatingAvatarOverlay",
+            "AvatarStorageManager",
+            "AvatarScalePreset",
+            "section_settings_avatar",
+            "view_floating_avatar",
         ],
     },
     "gewibu-voice-control-mobile": {
@@ -522,6 +527,7 @@ APK_RULES = {
             "ja-jp-assistant-7",
             "cô gái anime",
             "anime_cute",
+            "set_avatar_state",
         ],
         "required_dex_arsc": [
             "gewibu_voice_control_mobile_config",
@@ -531,6 +537,8 @@ APK_RULES = {
             "gewibu-voice-control-mobile",
             "gewibu voice control mobile",
             "AndroidVoiceFxConfig",
+            "FloatingAvatarOverlay",
+            "AvatarNativeBridge",
         ],
         "forbidden": [
             "gehihi-voice-control-mobile",

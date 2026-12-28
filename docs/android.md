@@ -4,8 +4,8 @@
 
 | Flavor | `applicationId` | Nhãn ứng dụng | Native library | Binding module | Tính năng riêng |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`gewibuVoiceControlMobile`** | `com.gewibuvoicecontrolmobile.android` | `gewibu voice control mobile` | `libandroid_bridge_gewibu_voice_control_mobile.so` | `:uniffi-bindings-gewibu-voice-control-mobile` | Persona anime (`ja-jp-assistant-7`), **Voice FX** (`session-runtime/voice-fx`) |
-| **`gehihiVoiceControlMobile`** | `com.gehihivoicecontrolmobile.android` | `gehihi voice control mobile` | `libandroid_bridge_gehihi_voice_control_mobile.so` | `:uniffi-bindings-gehihi-voice-control-mobile` | Persona trung lập (`Aoede`), không có Voice FX |
+| **`gewibuVoiceControlMobile`** | `com.gewibuvoicecontrolmobile.android` | `gewibu voice control mobile` | `libandroid_bridge_gewibu_voice_control_mobile.so` | `:uniffi-bindings-gewibu-voice-control-mobile` | Persona anime (`ja-jp-assistant-7`), **Voice FX** (`session-runtime/voice-fx`), **Nhân vật 3D** (`avatar-core`, `avatar-wgpu`, `playback-reference`, `set_avatar_state`) |
+| **`gehihiVoiceControlMobile`** | `com.gehihivoicecontrolmobile.android` | `gehihi voice control mobile` | `libandroid_bridge_gehihi_voice_control_mobile.so` | `:uniffi-bindings-gehihi-voice-control-mobile` | Persona trung lập (`Aoede`), chỉ hiển thị dạng pill, không có Voice FX / không có dependency `avatar-*` |
 
 ## Yêu cầu hệ thống
 
@@ -84,13 +84,13 @@ bash scripts/verify-artifact-isolation.sh --release --skip-desktop
 ## Kiến trúc cầu nối UniFFI & Gradle multi-flavor
 
 - **`platforms/android-bridge-core`**: Lõi dùng chung không chứa `uniffi` hay nhận diện biến thể (`ffi_common.rs`, `host.rs`, `ports.rs`, `runtime.rs` dùng `session-runtime::LiveVoiceSession` + `PlatformPromptProfile::android()`, `jni_init.rs` giữ đúng 1 hàm JNI mỏng `nativeInitAndroidContext` cho `ndk_context`/`tracing-android`, cùng `llm_grounding.rs`, `device_control.rs`, `ui_tree_first.rs`, `android_click_screen.rs` và bin `uniffi-bindgen` sau feature `bindgen-cli`).
-- **`platforms/android-bridge-gewibu-voice-control-mobile`**: Gắn `variant-gewibu-voice-control`, bật `session-runtime/voice-fx`, export UniFFI `libandroid_bridge_gewibu_voice_control_mobile.so` (kèm `AndroidVoiceFxConfig`).
-- **`platforms/android-bridge-gehihi-voice-control-mobile`**: Gắn `variant-gehihi-voice-control`, **không** bật `voice-fx`, export UniFFI `libandroid_bridge_gehihi_voice_control_mobile.so`.
+- **`platforms/android-bridge-gewibu-voice-control-mobile`**: Gắn `variant-gewibu-voice-control`, bật `session-runtime/voice-fx`, `avatar-core`, `avatar-wgpu`, `playback-reference` và `agent-tools/avatar` (`set_avatar_state`), export UniFFI `libandroid_bridge_gewibu_voice_control_mobile.so` (kèm `AndroidVoiceFxConfig`) và cầu nối native `AvatarNativeBridge`.
+- **`platforms/android-bridge-gehihi-voice-control-mobile`**: Gắn `variant-gehihi-voice-control`, **không** bật `voice-fx` hay bất kỳ `avatar-*` nào, export UniFFI `libandroid_bridge_gehihi_voice_control_mobile.so` (chỉ dạng pill).
 - **`apps/android/uniffi-bindings-gewibu-voice-control-mobile`** & **`apps/android/uniffi-bindings-gehihi-voice-control-mobile`**: Hai Gradle library module độc lập chứa Kotlin binding sinh tự động + `net.java.dev.jna:jna:5.17.0@aar`.
 - **`apps/android/app`**:
   - `namespace = "com.gehihi.android"` dùng chung cho mã nguồn Kotlin/resources nền tảng dưới `src/main/`.
   - `productFlavors` đặt `applicationId` riêng cho từng biến thể (`com.gewibuvoicecontrolmobile.android` vs `com.gehihivoicecontrolmobile.android`) và nối dependency cô lập (`"gewibuVoiceControlMobileImplementation"(project(":uniffi-bindings-gewibu-voice-control-mobile"))`, `"gehihiVoiceControlMobileImplementation"(project(":uniffi-bindings-gehihi-voice-control-mobile"))`).
-  - Mã nguồn, layout và strings riêng đặt tại `src/gewibuVoiceControlMobile/` và `src/gehihiVoiceControlMobile/` (bao gồm `gewibu_voice_control_mobile_{config|agent}`, `gehihi_voice_control_mobile_{config|agent}`, và các trường Voice FX chỉ tồn tại ở `src/gewibuVoiceControlMobile/`).
+  - Mã nguồn, layout và strings riêng đặt tại `src/gewibuVoiceControlMobile/` và `src/gehihiVoiceControlMobile/` (bao gồm `gewibu_voice_control_mobile_{config|agent}`, `gehihi_voice_control_mobile_{config|agent}`, và các trường Voice FX / `FloatingAvatarOverlay` / `AvatarStorageManager` chỉ tồn tại ở `src/gewibuVoiceControlMobile/`).
   - Giữ nguyên kiểm tra nghiêm ngặt `allWarningsAsErrors = true` và `lint.warningsAsErrors = true`.
 
 ## Cài đặt sideload qua `adb`
@@ -102,7 +102,14 @@ adb install -r apps/android/app/build/outputs/apk/gehihiVoiceControlMobile/debug
 
 ## Cấu hình & 5 quyền cần cấp
 
-Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Tavily Search, **LLM Grounding** cho định vị tọa độ màn hình (`platforms/android-bridge-core/src/llm_grounding.rs`, `AndroidGroundingConfig`) và các nhóm công cụ. Riêng flavor **`gewibuVoiceControlMobile`** có thêm mục **Hiệu ứng giọng nói (Voice FX)**.
+Nhấn biểu tượng bánh răng (**⚙**) trên màn hình chính để mở **Cài đặt** (`SettingsActivity`), cấu hình Gemini Live, Tavily Search, **LLM Grounding** cho định vị tọa độ màn hình (`platforms/android-bridge-core/src/llm_grounding.rs`, `AndroidGroundingConfig`), tùy chọn chung **`allowAiToSeeOverlay`** (mặc định tắt: ẩn overlay nổi khi tool chụp màn hình) và các nhóm công cụ. Riêng flavor **`gewibuVoiceControlMobile`** có thêm mục **Hiệu ứng giọng nói (Voice FX)** và **Nhân vật 3D (Avatar)**.
+
+### Nhân vật 3D nổi (chỉ `gewibuVoiceControlMobile`)
+
+- **`FloatingAvatarOverlay`** dùng `TextureView` kết hợp bề mặt trong suốt `avatar-wgpu`; kích thước `1x` thích ứng ~30% chiều rộng màn hình theo tỷ lệ `13:16`, hỗ trợ preset tỷ lệ `1x` / `1.3x` / `1.6x` / `2x` / `0.5x`.
+- Thu gọn overlay sẽ tạm dừng render GPU để tiết kiệm pin. Nếu thiếu model, thiếu `idle.vrma` hoặc GPU không sẵn sàng, overlay tự động fallback về dạng pill gọn nhẹ.
+- Quản lý tài nguyên trong **Cài đặt** (`AvatarStorageManager` qua SAF picker): nhập file `.vrm`, gói `.zip` (PMX), thư mục PMX, và các clip `.vrma` (`idle.vrma` + action clips) vào thư mục riêng tư `filesDir/avatars/`.
+- Flavor **`gehihiVoiceControlMobile`** luôn chỉ chạy dạng pill và hoàn toàn không chứa code hay native dependency `avatar-*`.
 
 Tùy chọn nhà cung cấp **LLM Grounding** (dropdown):
 - **`off`**: Tắt fallback trực quan, chỉ dùng UI tree của `AccessibilityService`.

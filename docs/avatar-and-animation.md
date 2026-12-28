@@ -1,6 +1,6 @@
-# Nhân vật 3D VRM / PMX & Hệ thống Hoạt ảnh VRMA *(chỉ `gewibu-voice-control-desktop`)*
+# Nhân vật 3D VRM / PMX & Hệ thống Hoạt ảnh VRMA *(chỉ `gewibu`)*
 
-> **Phạm vi:** Toàn bộ tính năng nhân vật 3D (`crates/avatar-core`, `crates/avatar-wgpu`, `agent-tools/avatar`, `cursor-tracking`) chỉ thuộc về biến thể **`gewibu-voice-control-desktop`**. Biến thể **`gehihi voice control desktop`** (`gehihi-voice-control-desktop`) sử dụng thanh công cụ gọn nhẹ và loại bỏ hoàn toàn các dependency/module 3D.
+> **Phạm vi:** Toàn bộ tính năng nhân vật 3D (`crates/avatar-core`, `crates/avatar-wgpu`, `agent-tools/avatar`, `playback-reference`) chỉ thuộc về biến thể **`gewibu`** (`gewibu-voice-control-desktop` và `gewibuVoiceControlMobile`). Biến thể **`gehihi`** (`gehihi-voice-control-desktop` và `gehihiVoiceControlMobile`) sử dụng thanh công cụ/pill gọn nhẹ và loại bỏ hoàn toàn các dependency/module 3D.
 
 Ứng dụng `gewibu-voice-control-desktop` hiển thị trợ lý dưới dạng nhân vật 3D nổi trong suốt kích thước cơ sở `260×320` (phóng/thu linh hoạt `0.5x`, `1x`, `1.3x`, `1.6x`, `2x`) từ thư mục `avatars/` nằm cùng cấp với tệp chạy ứng dụng (tự động tạo thư mục này khi khởi động nếu chưa có):
 
@@ -55,6 +55,13 @@
 - Khi khởi động, ứng dụng tự quét toàn bộ file `.vrma` trong `<avatar_dir>/animations/`, chuẩn hóa tên file (bỏ phân biệt hoa/thường, đổi khoảng trắng và `-` thành `_`), loại trừ 4 clip vòng lặp nền (`idle`, `listening`, `thinking`, `speaking`).
 - Danh sách clip hành động còn lại được nạp thẳng vào `enum` của tham số `animation_clip` và `system_instruction` của tool `set_avatar_state` (lịch phản hồi `Silent`, không ngắt lời nói).
 - Chỉ cần thả thêm file `.vrma` vào thư mục `animations/` rồi khởi động lại là Gemini Live tự biết gọi qua `animation_clip` mà không cần sửa mã nguồn Rust.
+
+## Sử dụng trên Android (`gewibuVoiceControlMobile`)
+
+- Dùng chung pipeline model (`.vrm`, thư mục PMX, gói PMX `.zip`), bắt buộc `animations/idle.vrma`, lip-sync (`playback-reference`) và tool `set_avatar_state` như bản Desktop (render qua `TextureView` + `avatar-wgpu` trên `FloatingAvatarOverlay`).
+- Nhập file `.vrm`, `.zip` (PMX), thư mục PMX và các file `.vrma` (`idle.vrma` + action clips) trong **Cài đặt** thông qua SAF picker; ứng dụng lưu vào thư mục riêng tư `filesDir/avatars/`.
+- Kích thước `1x` tự thích ứng ~30% chiều rộng màn hình (tỷ lệ `13:16`), hỗ trợ preset `1x` / `1.3x` / `1.6x` / `2x` / `0.5x`, tạm dừng GPU khi thu gọn và tự động fallback về dạng pill nếu thiếu model/`idle.vrma` hoặc GPU không sẵn sàng.
+- Chi tiết build và kiểm tra cô lập xem tại [android.md](./android.md).
 
 ## Tối ưu Hiệu năng CPU / GPU
 
