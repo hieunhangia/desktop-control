@@ -61,12 +61,12 @@ Dự án dùng một nhánh **`main`** duy nhất dưới dạng **Virtual Works
 
 > Luôn build/clippy từng biến thể bằng lệnh `-p` riêng rẽ (không gộp nhiều app vào một lệnh `cargo build` chung) để tránh Cargo feature unification. Script `scripts/verify-artifact-isolation.sh` tự động kiểm chứng Cargo dep-tree, source-tree, Desktop binaries (Linux ELF & Windows PE `.exe`), và Android APKs/`.so`.
 
-## Sẵn sàng cho nhân vật 3D trên Android (`gewibuVoiceControlMobile`)
+## Hỗ trợ nhân vật 3D trên Android (`gewibuVoiceControlMobile`)
 
-Kiến trúc đã chuẩn bị sẵn 3 móc nối sạch để tích hợp Avatar 3D lên flavor `gewibuVoiceControlMobile` mà không ảnh hưởng `gehihiVoiceControlMobile`:
-1. `crates/avatar-core` và `crates/avatar-wgpu` hoàn toàn độc lập `egui`/`winit` và đã có sẵn `select_transparent_alpha_mode` / `select_surface_format`.
-2. `crates/agent-tools` có sẵn feature `avatar` chứa `SetAvatarStateTool` (Android hiện chưa bật).
-3. `crates/session-runtime::LiveVoiceSession` hỗ trợ `playback-reference` + `emit_playback_reference: bool` để cấp dữ liệu cho `LipSyncAnalyzer`.
+Flavor `gewibuVoiceControlMobile` **đã bật** hỗ trợ nhân vật 3D thông qua `platforms/android-bridge-gewibu-voice-control-mobile` (tích hợp `avatar-core`, `avatar-wgpu`, `agent-tools` feature `avatar` chứa `SetAvatarStateTool`, và `session-runtime` features `voice-fx` + `playback-reference`), hoàn toàn cô lập khỏi `gehihiVoiceControlMobile` và `promptControlMobile`:
+1. `crates/avatar-core` và `crates/avatar-wgpu` hoàn toàn độc lập `egui`/`winit` và cung cấp sẵn `select_transparent_alpha_mode` / `select_surface_format`.
+2. `crates/agent-tools` bật feature `avatar` chứa `SetAvatarStateTool` trên cả `gewibu-voice-control-desktop` và `android-bridge-gewibu-voice-control-mobile`.
+3. `crates/session-runtime::LiveVoiceSession` bật `playback-reference` + `emit_playback_reference: bool` để cấp dữ liệu cho `LipSyncAnalyzer` ở cả Desktop và Android `gewibuVoiceControlMobile`.
 
 ## Hướng dẫn 2 bước thêm Plugin Tool mới
 

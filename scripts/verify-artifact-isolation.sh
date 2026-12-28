@@ -727,6 +727,8 @@ APK_RULES = {
 repo_root_posix = (repo_root + "/").encode("utf-8")
 repo_root_win = (repo_root + "\\").encode("utf-8")
 repo_root_nul = (repo_root + "\x00").encode("utf-8")
+repo_target_posix = (repo_root + "/target/").encode("utf-8")
+repo_target_win = (repo_root + "\\target\\").encode("utf-8")
 
 def contains_utf8_or_utf16(data, text):
     if text.encode("utf-8") in data:
@@ -830,12 +832,20 @@ for variant, rule in APK_RULES.items():
         # Forbidden markers across entire APK payload (UTF-8 and UTF-16LE)
         for entry_name, raw in all_blobs.items():
             scan_data = raw
-            if profile == "debug" and entry_name.endswith(".so"):
-                for pat, repl in (
-                    (repo_root_posix, b"<REPO_ROOT>/"),
-                    (repo_root_win, b"<REPO_ROOT>\\"),
-                    (repo_root_nul, b"<REPO_ROOT>\x00"),
-                ):
+            if entry_name.endswith(".so"):
+                patterns = (
+                    (
+                        (repo_root_posix, b"<REPO_ROOT>/"),
+                        (repo_root_win, b"<REPO_ROOT>\\"),
+                        (repo_root_nul, b"<REPO_ROOT>\x00"),
+                    )
+                    if profile == "debug"
+                    else (
+                        (repo_target_posix, b"<REPO_ROOT>/target/"),
+                        (repo_target_win, b"<REPO_ROOT>\\target\\"),
+                    )
+                )
+                for pat, repl in patterns:
                     c = scan_data.count(pat)
                     if c:
                         scan_data = scan_data.replace(pat, repl)
@@ -858,7 +868,7 @@ for variant, rule in APK_RULES.items():
         failed = True
     else:
         meta_src = "aapt2" if aapt2_bin else "manifest-bytes"
-        note = f", masked {masked_count} exact <REPO_ROOT>/ debug .so path prefix(es)" if masked_count else ""
+        note = f", masked {masked_count} exact <REPO_ROOT> .so path prefix(es)" if masked_count else ""
         print(f"  PASS: {apk_path} ({variant}, abis={','.join(abis)}, metadata={meta_src}{note})")
 
 if failed:

@@ -4,8 +4,8 @@ import android.content.Context
 import com.gehihi.android.config.VariantIdentity
 
 /**
- * Minimal JNI initializer exclusively for registering Android Context with Rust's `ndk_context`
- * (required by `cpal`/Oboe audio) and Android logcat tracing.
+ * Minimal JNI initializer for native tracing/TLS setup (all flavors) and registering Android
+ * Context with Rust's `ndk_context` (voice variants requiring `cpal`/Oboe audio).
  * All application calls go through typed UniFFI bindings (`com.gehihi.android.uniffi`).
  */
 object NativeBridge {

@@ -1,6 +1,6 @@
 package com.gehihi.android.config
 
-import com.gehihi.android.uniffi.AndroidGroundingConfig
+import com.gehihi.android.uniffi.AndroidLlmConfig
 
 interface CoreAgentConfig {
     val geminiApiKey: String
@@ -34,10 +34,10 @@ interface CoreAgentConfig {
         return errors.isEmpty()
     }
 
-    fun toGroundingBridgeConfig(): AndroidGroundingConfig? {
+    fun toGroundingBridgeConfig(): AndroidLlmConfig? {
         if (!hasAnyGroundingConfig()) return null
         val provider = normalizeGroundingProvider(groundingProvider)
-        return AndroidGroundingConfig(
+        return AndroidLlmConfig(
             provider = provider,
             baseUrl = if (usesHardcodedGroundingBaseUrl(provider)) {
                 null

@@ -17,7 +17,6 @@ cp .env.example .env
 | `GEMINI_THINKING_LEVEL` | Không | *(trống)* | Mức độ suy luận: `minimal`, `low`, `medium`, hoặc `high`. |
 | `GEMINI_MEDIA_RESOLUTION` | Không | `medium` | Độ phân giải media gửi lên Gemini Live (`low`, `medium`, `high`, hoặc `auto` để bỏ qua `mediaResolution` trong `setup`). Ánh xạ sang ngân sách token thị giác; ảnh chụp màn hình phía client luôn thu phóng tối đa `768 px`. |
 | `TAVILY_API_KEY` | Không | *(trống)* | API key Tavily; khi cấu hình sẽ tự động kích hoạt tool `web_search`. |
-| `TAVILY_API_URL` | Không | `https://api.tavily.com/search` | Endpoint của Tavily Search API. |
 | `VLM_PROFILE` | Tùy chọn* | *(trống)* | *(Chỉ Desktop)* Hồ sơ grounding VLM: `lfm3-vl` hoặc `holo3.1`. Bắt buộc nếu bất kỳ biến `VLM_*` nào được đặt; cần thiết để kích hoạt `click_screen` và `drag_screen` trên Desktop. |
 | `VLM_BASE_URL` | Tùy chọn* | *(trống)* | *(Chỉ Desktop)* Endpoint OpenAI-compatible của server VLM (ví dụ `http://127.0.0.1:8080/v1`). Bắt buộc nếu bất kỳ biến `VLM_*` nào được đặt; cần thiết để kích hoạt `click_screen` và `drag_screen` trên Desktop. |
 | `VLM_MODEL` | Không | *(theo profile)* | *(Chỉ Desktop)* Ghi đè tên model gửi tới endpoint VLM. |
@@ -27,7 +26,6 @@ cp .env.example .env
 | `TOOL_TYPE_TEXT_ENABLED` | Không | `true` | Bật/tắt tool `type_text`. |
 | `TOOL_PRESS_HOTKEY_ENABLED` | Không | `true` | Bật/tắt tool `press_hotkey`. |
 | `TOOL_CLIPBOARD_ENABLED` | Không | `true` | Bật/tắt tool `clipboard`. |
-| `TOOL_WAIT_ENABLED` | Không | `true` | Bật/tắt tool `wait`. |
 | `TOOL_CLICK_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `click_screen` (vẫn yêu cầu `VLM_PROFILE` + `VLM_BASE_URL`). |
 | `TOOL_SCROLL_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `scroll_screen`. |
 | `TOOL_DRAG_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `drag_screen` (vẫn yêu cầu `VLM_PROFILE` + `VLM_BASE_URL`). |
@@ -92,4 +90,4 @@ Khi bật Cargo feature `voice-fx` (trong `gewibu-voice-control-desktop` và `an
 | `PROMPT_ENABLE_REFLECTION` | Không | `true` | Bật/tắt bước tự suy ngẫm & kiểm tra sau mỗi hành động. |
 | `PROMPT_TOOL_TIMEOUT_MS` | Không | `45000` | Timeout thực thi tối đa cho mỗi lượt gọi tool (mili-giây, số nguyên dương). |
 
-`prompt-control-desktop` vẫn dùng chung các biến `TAVILY_API_KEY`, `AGENT_MAX_TOOL_CALLS_PER_TURN` (`50`), `TOOL_*_ENABLED` (`web_search` mặc định bật khi có `TAVILY_API_KEY`; các tool còn lại mặc định `true`).
+`prompt-control-desktop` vẫn dùng chung các biến `TAVILY_API_KEY`, `AGENT_MAX_TOOL_CALLS_PER_TURN` (`50`), `TOOL_*_ENABLED` (`web_search` mặc định theo `tavily_api_key.is_some()`; các tool còn lại mặc định `true`), các biến hiển thị/cửa sổ `GEHIHI_GPU_MODE`, `GEHIHI_CLICK_THROUGH`, `GEHIHI_HIDE_FROM_CAPTURE`, và `RUST_LOG` (`DEFAULT_LOG_FILTER` trong `apps/prompt-control-desktop/src/main.rs`).

@@ -116,7 +116,8 @@ for tgt in "${TARGETS[@]}"; do
                 echo "  cargo install --locked cargo-xwin" >&2
                 exit 1
             fi
-            if ! rustup target list --installed | grep -qx "x86_64-pc-windows-msvc"; then
+            INSTALLED_TARGETS="$(rustup target list --installed)"
+            if ! grep -qx "x86_64-pc-windows-msvc" <<< "${INSTALLED_TARGETS}"; then
                 echo "Error: Rust target 'x86_64-pc-windows-msvc' is not installed." >&2
                 echo "Install it with: rustup target add x86_64-pc-windows-msvc" >&2
                 exit 1

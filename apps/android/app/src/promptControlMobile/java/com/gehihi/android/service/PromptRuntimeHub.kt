@@ -19,6 +19,8 @@ object PromptRuntimeHub {
     val state: StateFlow<PromptUiState> = _state.asStateFlow()
 
     private val lifecycleLock = Any()
+    private var launchSeq: Long = 0L
+    private var cancelledSeq: Long = 0L
 
     @Volatile
     private var runtime: PromptAndroidRuntime? = null
@@ -106,11 +108,55 @@ object PromptRuntimeHub {
         }
     }
 
+    fun prepareTaskLaunch(): Long = synchronized(lifecycleLock) {
+        launchSeq += 1
+        launchSeq
+    }
+
+    fun isLaunchCancelled(token: Long): Boolean = synchronized(lifecycleLock) {
+        token <= cancelledSeq
+    }
+
+    fun isNativeRunning(): Boolean = try {
+        runtime?.isRunning() == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun resetActiveStateToCancelled() {
+        _state.update { current ->
+            if (current.isActive) {
+                current.copy(
+                    phase = PromptPhase.IDLE,
+                    statusText = "Đã hủy.",
+                    activeTool = null
+                )
+            } else {
+                current
+            }
+        }
+    }
+
+    fun forceIdleOnCancelTimeout() {
+        _state.update { current ->
+            if (current.phase == PromptPhase.CANCELLING) {
+                current.copy(
+                    phase = PromptPhase.IDLE,
+                    statusText = "Đã hủy.",
+                    activeTool = null
+                )
+            } else {
+                current
+            }
+        }
+    }
+
     fun runTask(
         appContext: Context,
         instruction: String,
-        config: PromptAgentConfig
-    ): Result<Unit> = synchronized(lifecycleLock) {
+        config: PromptAgentConfig,
+        launchToken: Long? = null
+    ): Result<Unit> {
         val trimmedInstruction = instruction.trim()
         if (trimmedInstruction.isEmpty()) {
             val message = "Vui lòng nhập lệnh cần thực hiện."
@@ -125,6 +171,11 @@ object PromptRuntimeHub {
             return Result.failure(IllegalArgumentException(message))
         }
 
+        if (launchToken != null && isLaunchCancelled(launchToken)) {
+            resetActiveStateToCancelled()
+            return Result.failure(IllegalStateException("Cancelled before start"))
+        }
+
         setTapIndicatorEnabled(config.showTapIndicator)
         setAllowAiToSeeOverlay(config.allowAiToSeeOverlay)
 
@@ -134,68 +185,62 @@ object PromptRuntimeHub {
             return Result.failure(IllegalStateException(message))
         }
 
-        val rt = runtime ?: run {
-            val message = "Runtime chưa sẵn sàng."
-            reportError(message)
-            return Result.failure(IllegalStateException(message))
-        }
+        return synchronized(lifecycleLock) {
+            if (launchToken != null && launchToken <= cancelledSeq) {
+                resetActiveStateToCancelled()
+                return@synchronized Result.failure(IllegalStateException("Cancelled before start"))
+            }
 
-        _state.update {
-            it.copy(
-                phase = PromptPhase.RUNNING,
-                statusText = "Đang khởi chạy lệnh...",
-                currentStep = 0,
-                maxSteps = config.maxSteps,
-                activeTool = null,
-                lastError = null
-            )
-        }
+            val rt = runtime ?: run {
+                val message = "Runtime chưa sẵn sàng."
+                reportError(message)
+                return@synchronized Result.failure(IllegalStateException(message))
+            }
 
-        return try {
-            rt.runTask(trimmedInstruction, config.toBridgeConfig())
-            Result.success(Unit)
-        } catch (t: Throwable) {
-            val msg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
-            reportError(msg)
-            Result.failure(t)
+            _state.update {
+                it.copy(
+                    phase = PromptPhase.RUNNING,
+                    statusText = "Đang khởi chạy lệnh...",
+                    currentStep = 0,
+                    maxSteps = config.maxSteps,
+                    activeTool = null,
+                    lastError = null
+                )
+            }
+
+            try {
+                rt.runTask(trimmedInstruction, config.toBridgeConfig())
+                Result.success(Unit)
+            } catch (t: Throwable) {
+                val msg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                reportError(msg)
+                Result.failure(t)
+            }
         }
     }
 
     fun cancelTask() {
-        val rt = runtime
-        val nativeRunning = try {
-            rt?.isRunning() == true
-        } catch (_: Throwable) {
-            false
-        }
-        if (!nativeRunning) {
+        synchronized(lifecycleLock) {
+            cancelledSeq = maxOf(cancelledSeq, launchSeq)
+            if (!isNativeRunning()) {
+                resetActiveStateToCancelled()
+                return
+            }
             _state.update { current ->
-                if (current.isActive) {
+                if (current.phase == PromptPhase.RUNNING) {
                     current.copy(
-                        phase = PromptPhase.IDLE,
-                        statusText = "Đã hủy.",
-                        activeTool = null
+                        phase = PromptPhase.CANCELLING,
+                        statusText = "Đang hủy lệnh..."
                     )
                 } else {
                     current
                 }
             }
-            return
-        }
-        _state.update { current ->
-            if (current.phase == PromptPhase.RUNNING) {
-                current.copy(
-                    phase = PromptPhase.CANCELLING,
-                    statusText = "Đang hủy lệnh..."
-                )
-            } else {
-                current
+            try {
+                runtime?.cancelTask()
+            } catch (_: Throwable) {
+                // Best-effort cancellation.
             }
-        }
-        try {
-            rt?.cancelTask()
-        } catch (_: Throwable) {
-            // Best-effort cancellation.
         }
     }
 
@@ -207,19 +252,12 @@ object PromptRuntimeHub {
 
     fun reportError(message: String) {
         _state.update { current ->
-            val nextLogs = (current.logs + PromptLogEntry(PromptLogKind.ERROR, message)).let { list ->
-                if (list.size > MAX_PROMPT_LOG_ENTRIES) {
-                    list.subList(list.size - MAX_PROMPT_LOG_ENTRIES, list.size)
-                } else {
-                    list
-                }
-            }
             current.copy(
                 phase = PromptPhase.ERROR,
                 statusText = message,
                 activeTool = null,
                 lastError = message,
-                logs = nextLogs
+                logs = current.logs.appendCapped(PromptLogEntry(PromptLogKind.ERROR, message))
             )
         }
     }

@@ -42,6 +42,8 @@ class PromptForegroundService : Service() {
     private var taskActiveInService: Boolean = false
     private var sawActivePhase: Boolean = false
     private var shuttingDown: Boolean = false
+    private var lastNotifiedPhase: PromptPhase? = null
+    private var lastNotifiedStatusText: String? = null
 
     companion object {
         private const val TAG = "PromptForegroundService"
@@ -135,6 +137,8 @@ class PromptForegroundService : Service() {
 
         taskActiveInService = true
         sawActivePhase = false
+        lastNotifiedPhase = initialState.phase
+        lastNotifiedStatusText = initialState.statusText
         cancelFallbackJob?.cancel()
         cancelFallbackJob = null
         shuttingDown = false
@@ -166,9 +170,15 @@ class PromptForegroundService : Service() {
 
         observeState()
 
+        val token = PromptRuntimeHub.prepareTaskLaunch()
         taskJob?.cancel()
         taskJob = serviceScope.launch(Dispatchers.IO) {
-            val result = PromptRuntimeHub.runTask(applicationContext, instruction, config)
+            val result = PromptRuntimeHub.runTask(
+                appContext = applicationContext,
+                instruction = instruction,
+                config = config,
+                launchToken = token
+            )
             withContext(Dispatchers.Main.immediate) {
                 if (result.isFailure) {
                     shutdownService()
@@ -191,6 +201,8 @@ class PromptForegroundService : Service() {
             cancelFallbackJob = serviceScope.launch {
                 delay(CANCEL_FALLBACK_TIMEOUT_MS)
                 if (!shuttingDown) {
+                    PromptRuntimeHub.cancelTask()
+                    PromptRuntimeHub.forceIdleOnCancelTimeout()
                     shutdownService()
                 }
             }
@@ -204,7 +216,11 @@ class PromptForegroundService : Service() {
                 if (state.isActive) {
                     sawActivePhase = true
                 }
-                notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
+                if (state.phase != lastNotifiedPhase || state.statusText != lastNotifiedStatusText) {
+                    lastNotifiedPhase = state.phase
+                    lastNotifiedStatusText = state.statusText
+                    notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
+                }
                 pillOverlay?.updateState(state)
                 if (shouldShutdownPromptService(sawActivePhase, shuttingDown, state)) {
                     shutdownService()
@@ -220,8 +236,12 @@ class PromptForegroundService : Service() {
         shuttingDown = true
         taskActiveInService = false
         sawActivePhase = false
+        lastNotifiedPhase = null
+        lastNotifiedStatusText = null
         cancelFallbackJob?.cancel()
         cancelFallbackJob = null
+        taskJob?.cancel()
+        taskJob = null
         stateObserverJob?.cancel()
         stateObserverJob = null
 

@@ -270,19 +270,33 @@ with zipfile.ZipFile(apk) as z:
         so_failed=0
         while IFS= read -r so_file; do
             [[ -z "${so_file}" ]] && continue
+            rel_so="${so_file#"${tmp_so_dir}/"}"
             load_lines="$("${READELF_BIN}" -lW "${so_file}" | awk '$1 == "LOAD"')"
+            if [[ -z "${load_lines}" ]]; then
+                echo "Error: no LOAD segments found in APK library ${rel_so}" >&2
+                so_failed=1
+                continue
+            fi
+            file_failed=0
             while IFS= read -r line; do
                 [[ -z "${line}" ]] && continue
                 align_hex="$(awk '{print $NF}' <<< "${line}")"
-                if [[ "${align_hex}" =~ ^0x[0-9a-fA-F]+$ ]]; then
-                    align_dec=$((align_hex))
-                    if (( align_dec < 0x4000 )); then
-                        echo "Error: APK library ${so_file#"${tmp_so_dir}/"} has LOAD alignment ${align_hex} (< 0x4000)!" >&2
-                        so_failed=1
-                    fi
+                if [[ ! "${align_hex}" =~ ^0x[0-9a-fA-F]+$ ]]; then
+                    echo "Error: unable to parse LOAD alignment from '${line}' in APK library ${rel_so}" >&2
+                    file_failed=1
+                    continue
+                fi
+                align_dec=$((align_hex))
+                if (( align_dec < 0x4000 )); then
+                    echo "Error: APK library ${rel_so} has LOAD alignment ${align_hex} (< 0x4000)!" >&2
+                    file_failed=1
                 fi
             done <<< "${load_lines}"
-            echo "  Verified 16KB alignment: ${so_file#"${tmp_so_dir}/"}"
+            if (( file_failed != 0 )); then
+                so_failed=1
+            else
+                echo "  Verified 16KB alignment: ${rel_so}"
+            fi
         done < <(find "${tmp_so_dir}" -name '*.so' | sort)
         if (( so_failed != 0 )); then
             exit 1

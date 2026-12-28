@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -157,6 +158,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
+            hideKeyboard()
             PromptForegroundService.runTask(this, prompt)
         }
 
@@ -167,6 +169,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnClearLogs.setOnClickListener {
             PromptRuntimeHub.clearLogs()
         }
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(InputMethodManager::class.java) ?: return
+        val token = currentFocus?.windowToken ?: binding.inputPrompt.windowToken ?: return
+        imm.hideSoftInputFromWindow(token, 0)
+        binding.inputPrompt.clearFocus()
     }
 
     private fun observeState() {

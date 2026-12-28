@@ -26,7 +26,7 @@ pub struct AndroidSessionConfig {
     pub greet_on_connect: bool,
     pub enable_audio: bool,
     pub tavily_api_key: Option<String>,
-    pub grounding: Option<AndroidGroundingConfig>,
+    pub grounding: Option<AndroidLlmConfig>,
 }
 
 impl fmt::Debug for AndroidSessionConfig {
@@ -77,7 +77,7 @@ impl AndroidSessionConfig {
     pub fn to_grounding_config(&self) -> anyhow::Result<Option<LlmClientConfig>> {
         self.grounding
             .as_ref()
-            .map(AndroidGroundingConfig::to_mobile_grounding_config)
+            .map(|c| c.to_llm_client_config(llm_client::DEFAULT_GROUNDING_TIMEOUT))
             .transpose()
     }
 
@@ -241,7 +241,7 @@ mod tests {
         let with_keys = AndroidSessionConfig {
             gemini_api_key: "super-secret-android-gemini-key".to_string(),
             tavily_api_key: Some("super-secret-android-tavily-key".to_string()),
-            grounding: Some(AndroidGroundingConfig {
+            grounding: Some(AndroidLlmConfig {
                 provider: "google-ai-studio".to_string(),
                 base_url: None,
                 model: "gemini-2.5-flash".to_string(),

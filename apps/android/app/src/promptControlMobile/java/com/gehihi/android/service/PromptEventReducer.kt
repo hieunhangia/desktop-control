@@ -42,7 +42,7 @@ data class PromptUiState(
         get() = phase == PromptPhase.RUNNING || phase == PromptPhase.CANCELLING
 }
 
-private fun List<PromptLogEntry>.appendCapped(entry: PromptLogEntry): List<PromptLogEntry> {
+internal fun List<PromptLogEntry>.appendCapped(entry: PromptLogEntry): List<PromptLogEntry> {
     val next = this + entry
     return if (next.size > MAX_PROMPT_LOG_ENTRIES) {
         next.subList(next.size - MAX_PROMPT_LOG_ENTRIES, next.size)
@@ -62,7 +62,11 @@ fun reducePromptState(
             } else {
                 PromptPhase.RUNNING
             },
-            statusText = "Đang khởi chạy lệnh...",
+            statusText = if (current.phase == PromptPhase.CANCELLING) {
+                current.statusText
+            } else {
+                "Đang khởi chạy lệnh..."
+            },
             currentStep = 0,
             activeTool = null,
             lastError = null,
@@ -80,7 +84,11 @@ fun reducePromptState(
                 } else {
                     PromptPhase.RUNNING
                 },
-                statusText = "Bước $step/$max",
+                statusText = if (current.phase == PromptPhase.CANCELLING) {
+                    current.statusText
+                } else {
+                    "Bước $step/$max"
+                },
                 currentStep = step,
                 maxSteps = max,
                 logs = current.logs.appendCapped(
@@ -102,7 +110,11 @@ fun reducePromptState(
         )
 
         is PromptBridgeEvent.ToolStarted -> current.copy(
-            statusText = event.statusText.ifBlank { "Đang chạy ${event.tool}..." },
+            statusText = if (current.phase == PromptPhase.CANCELLING) {
+                current.statusText
+            } else {
+                event.statusText.ifBlank { "Đang chạy ${event.tool}..." }
+            },
             activeTool = event.tool,
             logs = current.logs.appendCapped(
                 PromptLogEntry(

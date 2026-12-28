@@ -373,3 +373,169 @@ impl From<AndroidClickNodeResult> for ClickNodeResult {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_llm_config_openai_defaults_and_whitespace_normalization() {
+        let cfg = AndroidLlmConfig {
+            provider: "  openai-compatible  ".to_string(),
+            base_url: Some("  http://127.0.0.1:8080/v1  ".to_string()),
+            model: "  gpt-4o-mini  ".to_string(),
+            api_key: Some("\t\n".to_string()),
+            timeout_ms: None,
+        };
+        let converted = cfg
+            .to_llm_client_config(llm_client::DEFAULT_GROUNDING_TIMEOUT)
+            .unwrap();
+        assert_eq!(converted.provider, LlmProvider::OpenAiCompatible);
+        assert_eq!(
+            converted.base_url.as_deref(),
+            Some("http://127.0.0.1:8080/v1")
+        );
+        assert_eq!(converted.model, "gpt-4o-mini");
+        assert_eq!(converted.api_key, None);
+        assert_eq!(converted.timeout, llm_client::DEFAULT_GROUNDING_TIMEOUT);
+    }
+
+    #[test]
+    fn android_llm_config_google_ai_studio_and_express_custom_fields() {
+        let google = AndroidLlmConfig {
+            provider: "google-ai-studio".to_string(),
+            base_url: Some("   ".to_string()),
+            model: "  gemini-2.5-flash  ".to_string(),
+            api_key: Some("  secret-key  ".to_string()),
+            timeout_ms: Some(2500),
+        };
+        let converted = google
+            .to_llm_client_config(llm_client::DEFAULT_GROUNDING_TIMEOUT)
+            .unwrap();
+        assert_eq!(converted.provider, LlmProvider::GoogleAiStudio);
+        assert_eq!(converted.base_url, None);
+        assert_eq!(converted.model, "gemini-2.5-flash");
+        assert_eq!(converted.api_key.as_deref(), Some("secret-key"));
+        assert_eq!(converted.timeout, Duration::from_millis(2500));
+
+        let express = AndroidLlmConfig {
+            provider: "  Gemini-Platform-Express  ".to_string(),
+            base_url: Some("   ".to_string()),
+            model: "  publishers/google/models/gemini-2.5-flash  ".to_string(),
+            api_key: Some("  secret-express-key  ".to_string()),
+            timeout_ms: Some(3000),
+        };
+        let converted = express
+            .to_llm_client_config(llm_client::DEFAULT_GROUNDING_TIMEOUT)
+            .unwrap();
+        assert_eq!(converted.provider, LlmProvider::GeminiPlatformExpress);
+        assert_eq!(converted.base_url, None);
+        assert_eq!(converted.model, "publishers/google/models/gemini-2.5-flash");
+        assert_eq!(converted.api_key.as_deref(), Some("secret-express-key"));
+        assert_eq!(converted.timeout, Duration::from_millis(3000));
+    }
+
+    #[test]
+    fn android_llm_config_rejects_invalid_inputs() {
+        let default_timeout = llm_client::DEFAULT_GROUNDING_TIMEOUT;
+        let empty_provider = AndroidLlmConfig {
+            provider: "   ".to_string(),
+            base_url: Some("http://127.0.0.1:8080/v1".to_string()),
+            model: "m".to_string(),
+            api_key: None,
+            timeout_ms: None,
+        };
+        assert!(
+            empty_provider
+                .to_llm_client_config(default_timeout)
+                .unwrap_err()
+                .to_string()
+                .contains("LLM provider")
+        );
+
+        let bad_provider = AndroidLlmConfig {
+            provider: "lfm3-vl".to_string(),
+            base_url: Some("http://127.0.0.1:8080/v1".to_string()),
+            model: "m".to_string(),
+            api_key: None,
+            timeout_ms: None,
+        };
+        let msg = bad_provider
+            .to_llm_client_config(default_timeout)
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("openai-compatible"));
+        assert!(msg.contains("google-ai-studio"));
+        assert!(msg.contains("gemini-platform-express"));
+
+        let missing_openai_url = AndroidLlmConfig {
+            provider: "openai-compatible".to_string(),
+            base_url: None,
+            model: "m".to_string(),
+            api_key: None,
+            timeout_ms: None,
+        };
+        assert!(missing_openai_url.to_llm_client_config(default_timeout).is_err());
+
+        for provider in ["google-ai-studio", "gemini-platform-express"] {
+            let missing_key = AndroidLlmConfig {
+                provider: provider.to_string(),
+                base_url: None,
+                model: "gemini-2.5-flash".to_string(),
+                api_key: None,
+                timeout_ms: None,
+            };
+            assert!(missing_key.to_llm_client_config(default_timeout).is_err());
+
+            let custom_url = AndroidLlmConfig {
+                provider: provider.to_string(),
+                base_url: Some("https://proxy.example.com".to_string()),
+                model: "gemini-2.5-flash".to_string(),
+                api_key: Some("secret-key".to_string()),
+                timeout_ms: None,
+            };
+            assert!(
+                custom_url
+                    .to_llm_client_config(default_timeout)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("does not accept a custom base_url")
+            );
+        }
+
+        let zero_timeout = AndroidLlmConfig {
+            provider: "openai-compatible".to_string(),
+            base_url: Some("http://127.0.0.1:8080/v1".to_string()),
+            model: "m".to_string(),
+            api_key: None,
+            timeout_ms: Some(0),
+        };
+        assert!(
+            zero_timeout
+                .to_llm_client_config(default_timeout)
+                .unwrap_err()
+                .to_string()
+                .contains("must be greater than zero")
+        );
+    }
+
+    #[test]
+    fn android_llm_config_debug_redacts_api_key() {
+        let with_key = AndroidLlmConfig {
+            provider: "google-ai-studio".to_string(),
+            base_url: None,
+            model: "gemini-2.5-flash".to_string(),
+            api_key: Some("super-secret-android-llm-key".to_string()),
+            timeout_ms: None,
+        };
+        let dbg = format!("{with_key:?}");
+        assert!(!dbg.contains("super-secret-android-llm-key"));
+        assert!(dbg.contains("Some(\"[REDACTED]\")"));
+
+        let without_key = AndroidLlmConfig {
+            api_key: None,
+            ..with_key
+        };
+        assert!(format!("{without_key:?}").contains("api_key: None"));
+    }
+}

@@ -14,7 +14,7 @@ Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằ
 ## Khởi động nhanh
 
 1. Cài đặt thư viện hệ thống theo hướng dẫn tại [Cài đặt, Phát triển & Build](docs/setup-and-build.md).
-2. Tạo file cấu hình và điền `GEMINI_API_KEY` (tùy chọn đặt `GEMINI_VOICE`):
+2. Tạo file cấu hình và điền khóa API theo biến thể: `GEMINI_API_KEY` (tùy chọn `GEMINI_VOICE`) cho nhánh `voice-control`, hoặc `PROMPT_LLM_*` (`PROMPT_LLM_PROVIDER`, `PROMPT_LLM_MODEL`, cùng `PROMPT_LLM_BASE_URL`/`PROMPT_LLM_API_KEY` tùy provider) cho `prompt-control-desktop`:
    ```bash
    cp .env.example .env
    ```

@@ -5,6 +5,7 @@ import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import com.gehihi.android.R
 import com.gehihi.android.config.EnabledToolsConfig
@@ -69,11 +70,36 @@ class SettingsActivity : AppCompatActivity() {
         updateToolbarActionStates()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(
+            KEY_FEEDBACK_VISIBLE,
+            binding.textSettingsFeedback.isVisible
+        )
+        outState.putString(
+            KEY_FEEDBACK_TEXT,
+            binding.textSettingsFeedback.text?.toString().orEmpty()
+        )
+        outState.putBoolean(KEY_FEEDBACK_IS_ERROR, !showingSuccessFeedback)
+    }
+
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
         updateWorkerFieldsState(readWorkerProviderKey())
         updateReflectionFieldsState(binding.switchEnableReflection.isChecked, readReflectionProviderKey())
         updateGroundingFieldsState(readGroundingProviderKey())
+        val feedbackVisible = savedInstanceState.getBoolean(KEY_FEEDBACK_VISIBLE, false)
+        val feedbackText = savedInstanceState.getString(KEY_FEEDBACK_TEXT).orEmpty()
+        if (feedbackVisible && feedbackText.isNotEmpty()) {
+            showFeedback(
+                feedbackText,
+                isError = savedInstanceState.getBoolean(KEY_FEEDBACK_IS_ERROR, false)
+            )
+        } else {
+            showingSuccessFeedback = false
+            binding.textSettingsFeedback.visibility = View.GONE
+            binding.textSettingsFeedback.text = ""
+        }
         updateToolbarActionStates()
     }
 
@@ -439,5 +465,11 @@ class SettingsActivity : AppCompatActivity() {
             )
         )
         binding.textSettingsFeedback.text = message
+    }
+
+    companion object {
+        private const val KEY_FEEDBACK_VISIBLE = "settings_feedback_visible"
+        private const val KEY_FEEDBACK_TEXT = "settings_feedback_text"
+        private const val KEY_FEEDBACK_IS_ERROR = "settings_feedback_is_error"
     }
 }

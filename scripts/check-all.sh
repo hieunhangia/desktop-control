@@ -33,40 +33,42 @@ echo "==> [1/6] Static Artifact & Source Isolation (--tree-only)"
 bash "${SCRIPT_DIR}/verify-artifact-isolation.sh" --tree-only
 
 echo "==> [2/6] Isolated Feature-OFF Checks (--no-default-features)"
-cargo clippy -p agent-core -p http-client -p vlm-client -p llm-client -p prompt-agent -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-platform -p desktop-ui -p platform-desktop-common -p platform-wayland -p android-device-core --no-default-features --all-targets -- -D warnings
-cargo test -p agent-core -p http-client -p vlm-client -p llm-client -p prompt-agent -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-platform -p desktop-ui -p platform-desktop-common -p platform-wayland -p android-device-core --no-default-features
+cargo clippy --locked -p agent-core -p http-client -p vlm-client -p llm-client -p prompt-agent -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-platform -p desktop-ui -p platform-desktop-common -p platform-wayland -p android-device-core --no-default-features --all-targets -- -D warnings
+cargo test --locked -p agent-core -p http-client -p vlm-client -p llm-client -p prompt-agent -p voice-audio -p session-runtime -p agent-tools -p desktop-core -p desktop-platform -p desktop-ui -p platform-desktop-common -p platform-wayland -p android-device-core --no-default-features
 
 echo "==> [3/6] Isolated Per-Variant Clippy & Tests"
-cargo clippy -p gehihi-voice-control-desktop --all-targets -- -D warnings
-cargo clippy -p gewibu-voice-control-desktop --all-targets -- -D warnings
-cargo clippy -p prompt-control-desktop --all-targets -- -D warnings
-cargo clippy -p android-device-core --all-targets -- -D warnings
-cargo clippy -p android-bridge-core --all-targets -- -D warnings
-cargo clippy -p android-bridge-core --features bindgen-cli --all-targets -- -D warnings
-cargo clippy -p android-bridge-gehihi-voice-control-mobile --all-targets -- -D warnings
-cargo clippy -p android-bridge-gewibu-voice-control-mobile --all-targets -- -D warnings
-cargo clippy -p android-bridge-prompt-control-mobile --all-targets -- -D warnings
-cargo test -p gehihi-voice-control-desktop
-cargo test -p gewibu-voice-control-desktop
-cargo test -p prompt-control-desktop
-cargo test -p android-device-core
-cargo test -p android-bridge-core
-cargo test -p android-bridge-gehihi-voice-control-mobile
-cargo test -p android-bridge-gewibu-voice-control-mobile
-cargo test -p android-bridge-prompt-control-mobile
+cargo clippy --locked -p gehihi-voice-control-desktop --all-targets -- -D warnings
+cargo clippy --locked -p gewibu-voice-control-desktop --all-targets -- -D warnings
+cargo clippy --locked -p prompt-control-desktop --all-targets -- -D warnings
+cargo clippy --locked -p android-device-core --all-targets -- -D warnings
+cargo clippy --locked -p android-bridge-core --all-targets -- -D warnings
+cargo clippy --locked -p android-bridge-core --features bindgen-cli --all-targets -- -D warnings
+cargo clippy --locked -p android-bridge-gehihi-voice-control-mobile --all-targets -- -D warnings
+cargo clippy --locked -p android-bridge-gewibu-voice-control-mobile --all-targets -- -D warnings
+cargo clippy --locked -p android-bridge-prompt-control-mobile --all-targets -- -D warnings
+cargo test --locked -p gehihi-voice-control-desktop
+cargo test --locked -p gewibu-voice-control-desktop
+cargo test --locked -p prompt-control-desktop
+cargo test --locked -p android-device-core
+cargo test --locked -p android-bridge-core
+cargo test --locked -p android-bridge-gehihi-voice-control-mobile
+cargo test --locked -p android-bridge-gewibu-voice-control-mobile
+cargo test --locked -p android-bridge-prompt-control-mobile
 
 echo "==> [4/6] Full Workspace Clippy & Tests"
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 
 if [[ "${SKIP_WINDOWS}" -eq 0 ]]; then
     echo "==> [5/6] Windows Platform Cross-Check (x86_64-pc-windows-msvc)"
-    cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --no-default-features
-    cargo check --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --features platform-windows/cursor-tracking
+    cargo check --locked --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --no-default-features
+    cargo check --locked --target x86_64-pc-windows-msvc -p platform-windows -p platform-desktop-common --features platform-windows/cursor-tracking
     if cargo xwin --version >/dev/null 2>&1; then
-        cargo xwin check --target x86_64-pc-windows-msvc -p gehihi-voice-control-desktop
-        cargo xwin check --target x86_64-pc-windows-msvc -p gewibu-voice-control-desktop
-        cargo xwin check --target x86_64-pc-windows-msvc -p prompt-control-desktop
+        cargo xwin check --locked --target x86_64-pc-windows-msvc -p gehihi-voice-control-desktop
+        cargo xwin check --locked --target x86_64-pc-windows-msvc -p gewibu-voice-control-desktop
+        cargo xwin check --locked --target x86_64-pc-windows-msvc -p prompt-control-desktop
+    else
+        echo "Warning: cargo-xwin is not installed; skipping Windows desktop binary cross-check." >&2
     fi
 else
     echo "==> [5/6] Skipping Windows cross-check (--skip-windows)"

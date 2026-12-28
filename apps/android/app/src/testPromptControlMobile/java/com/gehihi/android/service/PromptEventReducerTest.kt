@@ -95,10 +95,31 @@ class PromptEventReducerTest {
     }
 
     @Test
-    fun reducePromptState_taskStartedPreservesCancelling() {
+    fun reducePromptState_activeEventsPreserveCancellingPhaseAndStatusText() {
         val cancelling = PromptUiState(phase = PromptPhase.CANCELLING, statusText = "Đang hủy lệnh...")
-        val next = reducePromptState(cancelling, PromptBridgeEvent.TaskStarted("Mở Wi-Fi"))
-        assertEquals(PromptPhase.CANCELLING, next.phase)
+
+        val started = reducePromptState(cancelling, PromptBridgeEvent.TaskStarted("Mở Wi-Fi"))
+        assertEquals(PromptPhase.CANCELLING, started.phase)
+        assertEquals("Đang hủy lệnh...", started.statusText)
+
+        val stepped = reducePromptState(cancelling, PromptBridgeEvent.StepStarted(2u, 10u))
+        assertEquals(PromptPhase.CANCELLING, stepped.phase)
+        assertEquals("Đang hủy lệnh...", stepped.statusText)
+
+        val toolStarted = reducePromptState(
+            cancelling,
+            PromptBridgeEvent.ToolStarted(2u, "click_screen", "Đang chạm nút...")
+        )
+        assertEquals(PromptPhase.CANCELLING, toolStarted.phase)
+        assertEquals("Đang hủy lệnh...", toolStarted.statusText)
+    }
+
+    @Test
+    fun promptRuntimeHub_cancelTaskMarksLaunchTokenCancelled() {
+        val token = PromptRuntimeHub.prepareTaskLaunch()
+        assertFalse(PromptRuntimeHub.isLaunchCancelled(token))
+        PromptRuntimeHub.cancelTask()
+        assertTrue(PromptRuntimeHub.isLaunchCancelled(token))
     }
 
     @Test
