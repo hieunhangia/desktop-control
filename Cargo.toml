@@ -13,6 +13,7 @@ members = [
     "crates/live-session",
     "crates/llm-client",
     "crates/platform-ports",
+    "crates/prompt-agent",
     "crates/session-runtime",
     "crates/tavily-client",
     "crates/variant-gehihi-voice-control",
@@ -49,6 +50,7 @@ platform-desktop-common = { path = "platforms/desktop-common" }
 platform-ports = { path = "crates/platform-ports" }
 platform-wayland = { path = "platforms/wayland" }
 platform-windows = { path = "platforms/windows" }
+prompt-agent = { path = "crates/prompt-agent" }
 session-runtime = { path = "crates/session-runtime" }
 tavily-client = { path = "crates/tavily-client" }
 variant-gehihi-voice-control = { path = "crates/variant-gehihi-voice-control" }
