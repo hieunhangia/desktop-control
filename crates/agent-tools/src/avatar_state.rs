@@ -6,8 +6,7 @@ use avatar_core::{
     DEFAULT_EMOTION_INTENSITY, MAX_EMOTION_DURATION_SEC, MIN_EMOTION_DURATION_SEC,
     normalize_clip_key,
 };
-use gemini_live::protocol::{FunctionDeclaration, FunctionResponseScheduling};
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome, ToolResponseScheduling};
 
 pub const SET_AVATAR_STATE_TOOL_NAME: &str = "set_avatar_state";
 
@@ -162,7 +161,7 @@ impl Tool for SetAvatarStateTool {
         SET_AVATAR_STATE_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
         let emotion_values: Vec<&'static str> =
             AvatarEmotion::ALL.iter().map(|e| e.as_str()).collect();
         let gesture_values: Vec<&'static str> = AvatarGesture::ALL
@@ -185,7 +184,7 @@ impl Tool for SetAvatarStateTool {
             })
         };
 
-        FunctionDeclaration {
+        ToolDeclaration {
             name: SET_AVATAR_STATE_TOOL_NAME.to_string(),
             description: "Update the avatar's facial expression and optional one-shot gesture silently without interrupting speech.".to_string(),
             parameters: json!({
@@ -228,8 +227,8 @@ impl Tool for SetAvatarStateTool {
         ""
     }
 
-    fn response_scheduling(&self) -> FunctionResponseScheduling {
-        FunctionResponseScheduling::Silent
+    fn response_scheduling(&self) -> ToolResponseScheduling {
+        ToolResponseScheduling::Silent
     }
 
     fn reports_busy_activity(&self) -> bool {
@@ -292,7 +291,7 @@ mod tests {
         assert_eq!(decl.name, SET_AVATAR_STATE_TOOL_NAME);
         assert_eq!(
             tool.response_scheduling(),
-            FunctionResponseScheduling::Silent
+            ToolResponseScheduling::Silent
         );
         assert_eq!(tool.busy_status_text(), "");
         assert!(!tool.reports_busy_activity());

@@ -10,8 +10,7 @@ use crate::verification::{
 use platform_ports::{
     PasteShortcut, ScreenSnapshotPort, TextTyper, TypeTextResult, validate_printable_text,
 };
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolObservation, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolObservation, ToolOutcome};
 
 pub const TYPE_TEXT_TOOL_NAME: &str = "type_text";
 pub const TYPE_TEXT_BUSY_STATUS_TEXT: &str = "Đang gõ chữ...";
@@ -93,7 +92,7 @@ impl Tool for TypeTextTool {
         TYPE_TEXT_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
         let mut properties = json!({
             "text": {
                 "type": "string",
@@ -108,7 +107,7 @@ impl Tool for TypeTextTool {
             });
         }
 
-        FunctionDeclaration {
+        ToolDeclaration {
             name: TYPE_TEXT_TOOL_NAME.to_string(),
             description: "Type exact printable text at the user's current cursor position. Use only when it helps fulfill the user's request. When the text is clear, execute immediately without asking for confirmation again. Printable characters only (letters, numbers, spaces, punctuation, symbols); NEVER include Enter/newlines, Tab, control characters, or hotkeys. This tool never submits or presses Enter.".to_string(),
             parameters: json!({
@@ -231,7 +230,7 @@ mod tests {
     use anyhow::bail;
 
     use super::*;
-    use live_session::tool::ToolRegistry;
+    use agent_core::tool::{ToolBehavior, ToolRegistry, ToolResponseScheduling};
     use platform_ports::MAX_TYPE_TEXT_CHARS;
 
     struct MockTyper {
@@ -341,10 +340,13 @@ mod tests {
         let mut reg = ToolRegistry::new();
         reg.register(tool).unwrap();
         assert_eq!(
-            reg.resolve_behavior(TYPE_TEXT_TOOL_NAME, None),
-            gemini_live::protocol::FunctionBehavior::Blocking
+            reg.preferred_behavior(TYPE_TEXT_TOOL_NAME),
+            ToolBehavior::Blocking
         );
-        assert_eq!(reg.resolve_scheduling(TYPE_TEXT_TOOL_NAME, None), None);
+        assert_eq!(
+            reg.response_scheduling(TYPE_TEXT_TOOL_NAME),
+            Some(ToolResponseScheduling::WhenIdle)
+        );
     }
 
     #[test]

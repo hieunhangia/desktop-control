@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use platform_ports::{MouseButton, ScreenSnapshot};
-use live_session::tool::BoxFuture;
+use agent_core::tool::BoxFuture;
 use vlm_client::{GroundingRequest, VlmClient};
 pub use vlm_client::{GroundingPoint, GroundingResult};
 

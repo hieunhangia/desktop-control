@@ -3,8 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 
 pub const WAIT_TOOL_NAME: &str = "wait";
 pub const WAIT_BUSY_STATUS_TEXT: &str = "Đang chờ...";
@@ -45,8 +44,8 @@ impl Tool for WaitTool {
         WAIT_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: WAIT_TOOL_NAME.to_string(),
             description: "Wait briefly (50..=10000 ms) while an application or webpage loads before taking the next step.".to_string(),
             parameters: json!({
@@ -105,7 +104,7 @@ impl Tool for WaitTool {
 mod tests {
     use std::time::Instant;
 
-    use live_session::tool::ToolRegistry;
+    use agent_core::tool::{ToolBehavior, ToolRegistry, ToolResponseScheduling};
 
     use super::*;
 
@@ -133,10 +132,13 @@ mod tests {
         let mut reg = ToolRegistry::new();
         reg.register(tool).unwrap();
         assert_eq!(
-            reg.resolve_behavior(WAIT_TOOL_NAME, None),
-            gemini_live::protocol::FunctionBehavior::Blocking
+            reg.preferred_behavior(WAIT_TOOL_NAME),
+            ToolBehavior::Blocking
         );
-        assert_eq!(reg.resolve_scheduling(WAIT_TOOL_NAME, None), None);
+        assert_eq!(
+            reg.response_scheduling(WAIT_TOOL_NAME),
+            Some(ToolResponseScheduling::WhenIdle)
+        );
     }
 
     #[tokio::test]

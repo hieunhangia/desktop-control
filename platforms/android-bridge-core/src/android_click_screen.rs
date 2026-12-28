@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 use agent_tools::CLICK_SCREEN_TOOL_NAME;
 use agent_tools::grounding::{
     MAX_GROUNDING_CONTEXT_CHARS, MAX_GROUNDING_TARGET_CHARS, ScreenGrounder,
@@ -9,8 +10,6 @@ use agent_tools::verification::{
     DEFAULT_INPUT_SETTLE_DELAY, POST_ACTION_FRAME_JPEG_QUALITY, POST_ACTION_FRAME_MAX_DIMENSION,
     apply_verification, capture_snapshot_best_effort, verify_post_action,
 };
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
 use platform_ports::{
     ClickNodeTarget, DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, DeviceControlPort,
     MouseButton, NormalizedPoint, PointerPort, ScreenSnapshotPort,
@@ -126,8 +125,8 @@ impl Tool for AndroidClickScreenTool {
         CLICK_SCREEN_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: CLICK_SCREEN_TOOL_NAME.to_string(),
             description: "SLOW VISUAL FALLBACK ONLY. Tap an on-screen element that does NOT exist in the Accessibility UI tree (Canvas, WebView, Game, or unlabeled icon). Always prefer device_control(action='inspect_ui' / 'click_node') first. By default this tool checks the UI tree before invoking VLM grounding; set force_vlm=true ONLY after checking ui_tree and confirming the target is absent.".to_string(),
             parameters: json!({

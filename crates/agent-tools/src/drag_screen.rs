@@ -7,8 +7,7 @@ use platform_ports::{
     DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, NormalizedPoint, PointerPort,
     ScreenSnapshotPort,
 };
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 use vlm_client::GroundingPoint;
 
 use crate::grounding::{
@@ -76,8 +75,8 @@ impl Tool for DragScreenTool {
         DRAG_SCREEN_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: DRAG_SCREEN_TOOL_NAME.to_string(),
             description: "Locate a starting element and destination element on screen and drag from start to destination.".to_string(),
             parameters: json!({

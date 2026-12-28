@@ -686,6 +686,7 @@ mod tests {
 
     #[test]
     fn register_extra_tools_gates_on_ready_and_includes_action_clips() {
+        use live_session::LiveToolRegistryExt;
         let engine = MobileAvatarEngine::new();
         let mut reg_empty = ToolRegistry::new();
         engine.register_extra_tools(&mut reg_empty).unwrap();

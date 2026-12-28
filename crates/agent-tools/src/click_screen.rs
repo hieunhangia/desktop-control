@@ -7,8 +7,7 @@ use platform_ports::{
     DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, NormalizedPoint, PointerPort,
     ScreenSnapshotPort,
 };
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 use vlm_client::GroundingPoint;
 
 use crate::grounding::{
@@ -78,8 +77,8 @@ impl Tool for ClickScreenTool {
         CLICK_SCREEN_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: CLICK_SCREEN_TOOL_NAME.to_string(),
             description: "Locate a visible UI element on screen by visual description and click it with the mouse.".to_string(),
             parameters: json!({
@@ -251,7 +250,7 @@ mod tests {
 
     use anyhow::bail;
     use platform_ports::{MouseButton, ScreenSnapshot, ScrollDirection};
-    use live_session::tool::ToolRegistry;
+    use agent_core::tool::{ToolBehavior, ToolRegistry, ToolResponseScheduling};
     use vlm_client::{GroundingPoint, GroundingResult};
 
     use super::*;
@@ -483,10 +482,13 @@ mod tests {
         let mut reg = ToolRegistry::new();
         reg.register(tool).unwrap();
         assert_eq!(
-            reg.resolve_behavior(CLICK_SCREEN_TOOL_NAME, None),
-            gemini_live::protocol::FunctionBehavior::Blocking
+            reg.preferred_behavior(CLICK_SCREEN_TOOL_NAME),
+            ToolBehavior::Blocking
         );
-        assert_eq!(reg.resolve_scheduling(CLICK_SCREEN_TOOL_NAME, None), None);
+        assert_eq!(
+            reg.response_scheduling(CLICK_SCREEN_TOOL_NAME),
+            Some(ToolResponseScheduling::WhenIdle)
+        );
     }
 
     #[tokio::test]

@@ -7,8 +7,7 @@ use platform_ports::{
     DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, MAX_SCROLL_TICKS, NormalizedPoint,
     PointerPort, ScreenSnapshotPort, ScrollDirection,
 };
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 use vlm_client::GroundingPoint;
 
 use crate::grounding::{
@@ -79,7 +78,7 @@ impl Tool for ScrollScreenTool {
         SCROLL_SCREEN_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
         let mut properties = serde_json::Map::new();
         properties.insert(
             "direction".to_string(),
@@ -116,7 +115,7 @@ impl Tool for ScrollScreenTool {
             );
         }
 
-        FunctionDeclaration {
+        ToolDeclaration {
             name: SCROLL_SCREEN_TOOL_NAME.to_string(),
             description: "Scroll the screen or a specific scrollable region up, down, left, or right.".to_string(),
             parameters: json!({

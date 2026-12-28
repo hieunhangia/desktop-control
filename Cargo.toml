@@ -2,6 +2,7 @@
 members = [
     "apps/gehihi-voice-control-desktop",
     "apps/gewibu-voice-control-desktop",
+    "crates/agent-core",
     "crates/agent-tools",
     "crates/avatar-core",
     "crates/avatar-wgpu",
@@ -32,6 +33,7 @@ edition = "2024"
 
 [workspace.dependencies]
 # Workspace crates
+agent-core = { path = "crates/agent-core" }
 agent-tools = { path = "crates/agent-tools" }
 android-bridge-core = { path = "platforms/android-bridge-core" }
 avatar-core = { path = "crates/avatar-core" }

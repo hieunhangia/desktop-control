@@ -1,11 +1,11 @@
 use std::fmt;
 use std::time::Duration;
 
+use agent_core::tool::BoxFuture;
 use agent_tools::{GroundingPoint, GroundingResult, ScreenGrounder};
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use live_session::tool::BoxFuture;
 use platform_ports::ScreenSnapshot;
 use serde_json::{Value, json};
 use tracing::debug;

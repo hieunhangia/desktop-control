@@ -479,7 +479,7 @@ mod tests {
 
     use agent_tools::CommonToolEnableConfig;
     use futures_util::{SinkExt, StreamExt};
-    use live_session::PromptPersona;
+    use live_session::{LiveToolRegistryExt, PromptPersona};
     use platform_ports::{
         BrightnessInfo, ClickNodeResult, InstalledAppInfo, LaunchedAppInfo, SystemStatus,
         UiTreeSnapshot, VolumeInfo,

@@ -3,12 +3,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolObservation, ToolOutcome};
 use agent_tools::verification::{
     DEFAULT_INPUT_SETTLE_DELAY, POST_ACTION_FRAME_JPEG_QUALITY, POST_ACTION_FRAME_MAX_DIMENSION,
     apply_verification, capture_snapshot_best_effort, verify_post_action,
 };
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolObservation, ToolOutcome};
 use platform_ports::{
     ClickNodeTarget, DeviceControlPort, DeviceNavAction, ScreenSnapshotPort, SettingsTarget,
 };
@@ -279,8 +278,8 @@ impl Tool for DeviceControlTool {
         DEVICE_CONTROL_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: DEVICE_CONTROL_TOOL_NAME.to_string(),
             description: "Control device navigation, launch or list installed apps, open system settings panels, inspect the Accessibility UI tree, and click UI nodes.".to_string(),
             parameters: json!({
@@ -542,7 +541,7 @@ mod tests {
 
     use anyhow::bail;
     use gemini_live::protocol::FunctionBehavior;
-    use live_session::tool::ToolRegistry;
+    use live_session::tool::{LiveToolRegistryExt, ToolRegistry};
     use platform_ports::{
         ClickNodeResult, InstalledAppInfo, LaunchedAppInfo, ScreenSnapshot, UiBounds, UiNodeInfo,
         UiTreeSnapshot,

@@ -1,7 +1,14 @@
+pub mod retry;
+
 use std::sync::{Once, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+
+pub use retry::{
+    DEFAULT_HTTP_RETRY_POLICY, HttpResponseText, RetryPolicy, is_retryable_reqwest_error,
+    is_retryable_status, send_with_retry,
+};
 
 static RUSTLS_PROVIDER_INIT: Once = Once::new();
 static WEBPKI_ROOT_CERTS: OnceLock<Vec<reqwest::Certificate>> = OnceLock::new();

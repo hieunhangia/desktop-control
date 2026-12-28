@@ -1,10 +1,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use agent_core::tool::{
+    BoxFuture, Tool, ToolBehavior, ToolDeclaration, ToolOutcome, ToolResponseScheduling,
+};
 use agent_tools::{GroundingResult, ScreenGrounder};
 use anyhow::Result;
-use gemini_live::protocol::{FunctionBehavior, FunctionDeclaration, FunctionResponseScheduling};
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
 use platform_ports::{DeviceControlPort, NormalizedPoint, ScreenSnapshot, UiNodeInfo, UiTreeSnapshot};
 use serde_json::{Map, Value, json};
 
@@ -456,7 +457,7 @@ impl<T: Tool> Tool for PostActionUiTreeTool<T> {
         self.inner.name()
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
         self.inner.declaration()
     }
 
@@ -472,11 +473,11 @@ impl<T: Tool> Tool for PostActionUiTreeTool<T> {
         self.inner.error_notice_text()
     }
 
-    fn response_scheduling(&self) -> FunctionResponseScheduling {
+    fn response_scheduling(&self) -> ToolResponseScheduling {
         self.inner.response_scheduling()
     }
 
-    fn preferred_behavior(&self) -> FunctionBehavior {
+    fn preferred_behavior(&self) -> ToolBehavior {
         self.inner.preferred_behavior()
     }
 
@@ -677,8 +678,8 @@ mod tests {
         fn name(&self) -> &'static str {
             "dummy"
         }
-        fn declaration(&self) -> FunctionDeclaration {
-            FunctionDeclaration {
+        fn declaration(&self) -> ToolDeclaration {
+            ToolDeclaration {
                 name: "dummy".to_string(),
                 description: "dummy".to_string(),
                 parameters: json!({ "type": "object", "properties": {} }),

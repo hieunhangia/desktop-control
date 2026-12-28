@@ -25,15 +25,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "agent-tools"
+name = "agent-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bytes",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "agent-tools"
+version = "0.1.0"
+dependencies = [
+ "agent-core",
+ "anyhow",
  "avatar-core",
  "chrono",
- "gemini-live",
  "image",
- "live-session",
  "platform-ports",
  "serde_json",
  "tavily-client",
@@ -110,6 +120,7 @@ dependencies = [
 name = "android-bridge-core"
 version = "0.1.0"
 dependencies = [
+ "agent-core",
  "agent-tools",
  "anyhow",
  "base64",
@@ -972,6 +983,7 @@ dependencies = [
 name = "desktop-core"
 version = "0.1.0"
 dependencies = [
+ "agent-core",
  "agent-tools",
  "anyhow",
  "bytes",
@@ -1761,6 +1773,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "tokio",
+ "tracing",
  "webpki-root-certs",
 ]
 
@@ -2231,6 +2244,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 name = "live-session"
 version = "0.1.0"
 dependencies = [
+ "agent-core",
  "anyhow",
  "base64",
  "bytes",

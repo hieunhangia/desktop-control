@@ -12,9 +12,9 @@
     use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
     use super::*;
-    use gemini_live::protocol::{FunctionDeclaration, ThinkingLevel};
+    use gemini_live::protocol::ThinkingLevel;
     use crate::prompt::PromptPersona;
-    use crate::tool::{BoxFuture, Tool, ToolOutcome};
+    use crate::tool::{BoxFuture, Tool, ToolBehavior, ToolDeclaration, ToolOutcome, ToolResponseScheduling};
 
     const TEST_PERSONA: PromptPersona = PromptPersona {
         initial_greeting_trigger: "TEST_GREETING_TRIGGER",
@@ -85,8 +85,8 @@
             self.name
         }
 
-        fn declaration(&self) -> FunctionDeclaration {
-            FunctionDeclaration {
+        fn declaration(&self) -> ToolDeclaration {
+            ToolDeclaration {
                 name: self.name.to_string(),
                 description: "mock tool".to_string(),
                 parameters: json!({ "type": "object", "properties": {} }),
@@ -1006,8 +1006,8 @@
                 SILENT_STATE_TOOL_NAME
             }
 
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: SILENT_STATE_TOOL_NAME.to_string(),
                     description: "mock silent state tool".to_string(),
                     parameters: json!({
@@ -1020,8 +1020,8 @@
                 }
             }
 
-            fn response_scheduling(&self) -> FunctionResponseScheduling {
-                FunctionResponseScheduling::Silent
+            fn response_scheduling(&self) -> ToolResponseScheduling {
+                ToolResponseScheduling::Silent
             }
 
             fn reports_busy_activity(&self) -> bool {
@@ -1180,8 +1180,8 @@
                 self.name
             }
 
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: self.name.to_string(),
                     description: "visual tool".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
@@ -1444,8 +1444,8 @@
                 self.name
             }
 
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: self.name.to_string(),
                     description: "counting tool".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
@@ -1697,8 +1697,8 @@
             fn name(&self) -> &'static str {
                 "gated_tool"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "gated_tool".to_string(),
                     description: "gated".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
@@ -1804,8 +1804,8 @@
             fn name(&self) -> &'static str {
                 "slow_tool"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "slow_tool".to_string(),
                     description: "slow".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
@@ -1897,15 +1897,15 @@
             fn name(&self) -> &'static str {
                 "fast_nb"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "fast_nb".to_string(),
                     description: "fast non-blocking".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
                 }
             }
-            fn preferred_behavior(&self) -> gemini_live::protocol::FunctionBehavior {
-                gemini_live::protocol::FunctionBehavior::NonBlocking
+            fn preferred_behavior(&self) -> ToolBehavior {
+                ToolBehavior::NonBlocking
             }
             fn execute<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, ToolOutcome> {
                 Box::pin(async move {
@@ -2110,15 +2110,15 @@
             fn name(&self) -> &'static str {
                 "slow_silent"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "slow_silent".to_string(),
                     description: "slow silent".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
                 }
             }
-            fn response_scheduling(&self) -> FunctionResponseScheduling {
-                FunctionResponseScheduling::Silent
+            fn response_scheduling(&self) -> ToolResponseScheduling {
+                ToolResponseScheduling::Silent
             }
             fn reports_busy_activity(&self) -> bool {
                 false
@@ -2225,8 +2225,8 @@
             fn name(&self) -> &'static str {
                 self.name
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: self.name.to_string(),
                     description: "verify tool".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
@@ -2421,8 +2421,8 @@
             fn name(&self) -> &'static str {
                 "gated_visual"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "gated_visual".to_string(),
                     description: "gated visual tool".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
@@ -2582,15 +2582,15 @@
             fn name(&self) -> &'static str {
                 "instant_silent"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "instant_silent".to_string(),
                     description: "instant silent".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
                 }
             }
-            fn response_scheduling(&self) -> FunctionResponseScheduling {
-                FunctionResponseScheduling::Silent
+            fn response_scheduling(&self) -> ToolResponseScheduling {
+                ToolResponseScheduling::Silent
             }
             fn reports_busy_activity(&self) -> bool {
                 false
@@ -2674,15 +2674,15 @@
             fn name(&self) -> &'static str {
                 "instant_silent"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "instant_silent".to_string(),
                     description: "instant silent".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
                 }
             }
-            fn response_scheduling(&self) -> FunctionResponseScheduling {
-                FunctionResponseScheduling::Silent
+            fn response_scheduling(&self) -> ToolResponseScheduling {
+                ToolResponseScheduling::Silent
             }
             fn reports_busy_activity(&self) -> bool {
                 false
@@ -2775,8 +2775,8 @@
             fn name(&self) -> &'static str {
                 "quick_blocking"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "quick_blocking".to_string(),
                     description: "quick blocking".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
@@ -2936,15 +2936,15 @@
             fn name(&self) -> &'static str {
                 "set_avatar_state"
             }
-            fn declaration(&self) -> FunctionDeclaration {
-                FunctionDeclaration {
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
                     name: "set_avatar_state".to_string(),
                     description: "silent tool".to_string(),
                     parameters: json!({ "type": "object", "properties": {} }),
                 }
             }
-            fn response_scheduling(&self) -> FunctionResponseScheduling {
-                FunctionResponseScheduling::Silent
+            fn response_scheduling(&self) -> ToolResponseScheduling {
+                ToolResponseScheduling::Silent
             }
             fn reports_busy_activity(&self) -> bool {
                 false

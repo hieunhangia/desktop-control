@@ -198,11 +198,10 @@ pub fn build_effective_system_instruction(
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
-    use gemini_live::protocol::FunctionDeclaration;
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::tool::{BoxFuture, Tool, ToolOutcome};
+    use crate::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 
     struct MockPromptTool {
         name: &'static str,
@@ -214,8 +213,8 @@ mod tests {
             self.name
         }
 
-        fn declaration(&self) -> FunctionDeclaration {
-            FunctionDeclaration {
+        fn declaration(&self) -> ToolDeclaration {
+            ToolDeclaration {
                 name: self.name.to_string(),
                 description: "mock prompt tool".to_string(),
                 parameters: json!({ "type": "object", "properties": {} }),

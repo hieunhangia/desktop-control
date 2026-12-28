@@ -3,12 +3,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolObservation, ToolOutcome};
 use agent_tools::verification::{
     DEFAULT_INPUT_SETTLE_DELAY, POST_ACTION_FRAME_JPEG_QUALITY, POST_ACTION_FRAME_MAX_DIMENSION,
     apply_verification, capture_snapshot_best_effort, verify_post_action,
 };
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolObservation, ToolOutcome};
 use platform_ports::{KeyCombo, KeyboardPort, ScreenSnapshotPort};
 
 pub const PRESS_HOTKEY_TOOL_NAME: &str = "press_hotkey";
@@ -86,8 +85,8 @@ impl Tool for PressHotkeyTool {
         PRESS_HOTKEY_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: PRESS_HOTKEY_TOOL_NAME.to_string(),
             description: "Press a single key or keyboard shortcut chord (e.g. 'Enter', 'Tab', 'Escape', 'Ctrl+C', 'Ctrl+Shift+V', 'Alt+Tab', 'Super'). Use only when it helps fulfill the user's request; avoid destructive actions unless explicitly requested.".to_string(),
             parameters: json!({
@@ -220,7 +219,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use anyhow::bail;
-    use live_session::tool::ToolRegistry;
+    use live_session::tool::{LiveToolRegistryExt, ToolRegistry};
 
     use super::*;
 

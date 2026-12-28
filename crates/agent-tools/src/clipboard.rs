@@ -3,8 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use platform_ports::ClipboardPort;
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 
 pub const CLIPBOARD_TOOL_NAME: &str = "clipboard";
 pub const CLIPBOARD_BUSY_STATUS_TEXT: &str = "Đang thao tác clipboard...";
@@ -63,8 +62,8 @@ impl Tool for ClipboardTool {
         CLIPBOARD_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: CLIPBOARD_TOOL_NAME.to_string(),
             description: "Read, write, or clear plain text in the system clipboard.".to_string(),
             parameters: json!({
@@ -211,7 +210,7 @@ mod tests {
     use std::sync::Mutex;
 
     use anyhow::bail;
-    use live_session::tool::ToolRegistry;
+    use agent_core::tool::{ToolBehavior, ToolRegistry, ToolResponseScheduling};
 
     use super::*;
 
@@ -295,10 +294,13 @@ mod tests {
         let mut reg = ToolRegistry::new();
         reg.register(tool).unwrap();
         assert_eq!(
-            reg.resolve_behavior(CLIPBOARD_TOOL_NAME, None),
-            gemini_live::protocol::FunctionBehavior::Blocking
+            reg.preferred_behavior(CLIPBOARD_TOOL_NAME),
+            ToolBehavior::Blocking
         );
-        assert_eq!(reg.resolve_scheduling(CLIPBOARD_TOOL_NAME, None), None);
+        assert_eq!(
+            reg.response_scheduling(CLIPBOARD_TOOL_NAME),
+            Some(ToolResponseScheduling::WhenIdle)
+        );
     }
 
     #[tokio::test]

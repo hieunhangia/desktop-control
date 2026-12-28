@@ -77,6 +77,7 @@ pub struct VlmClient {
     base_url: String,
     model: String,
     api_key: Option<String>,
+    retry_policy: http_client::RetryPolicy,
 }
 
 impl fmt::Debug for VlmClient {
@@ -119,7 +120,13 @@ impl VlmClient {
             base_url,
             model,
             api_key,
+            retry_policy: http_client::DEFAULT_HTTP_RETRY_POLICY,
         })
+    }
+
+    pub fn with_retry_policy(mut self, policy: http_client::RetryPolicy) -> Self {
+        self.retry_policy = policy;
+        self
     }
 
     pub async fn locate(&self, req: &GroundingRequest<'_>) -> Result<GroundingResult> {
@@ -152,31 +159,25 @@ impl VlmClient {
             "sending VLM grounding request"
         );
 
-        let mut request = self.http.post(&url).json(&body);
-        if let Some(api_key) = self.api_key.as_deref() {
-            request = request.bearer_auth(api_key);
-        }
+        let resp = http_client::send_with_retry(self.retry_policy, "VLM", || {
+            let mut request = self.http.post(&url).json(&body);
+            if let Some(api_key) = self.api_key.as_deref() {
+                request = request.bearer_auth(api_key);
+            }
+            request
+        })
+        .await?;
 
-        let response = request
-            .send()
-            .await
-            .context("VLM HTTP request failed")?;
-
-        let status = response.status();
-        let text = response
-            .text()
-            .await
-            .context("failed to read VLM response body")?;
-
-        if !status.is_success() {
+        if !resp.status.is_success() {
             bail!(
-                "VLM request failed with HTTP status {status}: {}",
-                format_error_body(&text, self.api_key.as_deref())
+                "VLM request failed with HTTP status {}: {}",
+                resp.status,
+                format_error_body(&resp.body, self.api_key.as_deref())
             );
         }
 
-        let value: Value =
-            serde_json::from_str(&text).context("failed to parse VLM JSON response envelope")?;
+        let value: Value = serde_json::from_str(&resp.body)
+            .context("failed to parse VLM JSON response envelope")?;
         let raw_text = extract_openai_text(&value)?;
         self.adapter.parse_response(&raw_text)
     }
@@ -588,7 +589,11 @@ mod tests {
             api_key: None,
             timeout: Duration::from_millis(50),
         })
-        .unwrap();
+        .unwrap()
+        .with_retry_policy(http_client::RetryPolicy {
+            max_retries: 0,
+            ..http_client::DEFAULT_HTTP_RETRY_POLICY
+        });
 
         let err = fast_client
             .locate(&GroundingRequest {
@@ -601,5 +606,145 @@ mod tests {
             .unwrap_err();
         let _ = slow_handle.await;
         assert!(err.to_string().contains("VLM HTTP request failed"));
+    }
+
+    #[tokio::test]
+    async fn locate_retries_503_to_200_and_does_not_retry_401() {
+        use std::collections::VecDeque;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        async fn spawn_multi_server(
+            responses: Vec<(&'static str, String)>,
+        ) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let queue = Arc::new(Mutex::new(VecDeque::from(responses)));
+            let hits = Arc::new(AtomicUsize::new(0));
+            let hits_clone = Arc::clone(&hits);
+            let handle = tokio::spawn(async move {
+                loop {
+                    let next = queue.lock().await.pop_front();
+                    let Some((status_line, body)) = next else {
+                        break;
+                    };
+                    let Ok((mut socket, _)) = listener.accept().await else {
+                        break;
+                    };
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let header_end = loop {
+                        let Ok(n) = socket.read(&mut chunk).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break pos + 4;
+                        }
+                    };
+                    let header_str = std::str::from_utf8(&buf[..header_end]).unwrap();
+                    let mut content_length = 0usize;
+                    for line in header_str.lines() {
+                        if let Some((name, val)) = line.split_once(':')
+                            && name.trim().eq_ignore_ascii_case("content-length")
+                        {
+                            content_length = val.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    while buf.len() < header_end + content_length {
+                        let Ok(n) = socket.read(&mut chunk).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                    }
+                    hits_clone.fetch_add(1, Ordering::SeqCst);
+                    let raw = format!(
+                        "{status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = socket.write_all(raw.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                }
+            });
+            (format!("http://{addr}"), hits, handle)
+        }
+
+        let ok_body = json!({
+            "choices": [{
+                "message": {
+                    "content": r#"{"x":250,"y":750}"#
+                }
+            }]
+        })
+        .to_string();
+        let (url_503, hits_503, h_503) = spawn_multi_server(vec![
+            ("HTTP/1.1 503 Service Unavailable", r#"{"error":"busy"}"#.to_string()),
+            ("HTTP/1.1 200 OK", ok_body),
+        ])
+        .await;
+
+        let client_503 = VlmClient::new(&VlmClientConfig {
+            profile: GroundingProfile::Holo3_1,
+            base_url: url_503,
+            model: None,
+            api_key: None,
+            timeout: DEFAULT_VLM_TIMEOUT,
+        })
+        .unwrap()
+        .with_retry_policy(http_client::RetryPolicy {
+            max_retries: 2,
+            initial_backoff: Duration::from_millis(5),
+            max_backoff: Duration::from_millis(20),
+        });
+        let res = client_503
+            .locate(&GroundingRequest {
+                target: "OK",
+                context: None,
+                image_bytes: b"img",
+                mime_type: "image/png",
+            })
+            .await
+            .unwrap();
+        h_503.await.unwrap();
+        assert!(res.found);
+        assert_eq!(res.point, Some(GroundingPoint { x: 0.25, y: 0.75 }));
+        assert_eq!(hits_503.load(Ordering::SeqCst), 2);
+
+        let (url_401, hits_401, h_401) = spawn_multi_server(vec![
+            ("HTTP/1.1 401 Unauthorized", r#"{"error":"bad key"}"#.to_string()),
+            ("HTTP/1.1 200 OK", r#"{"choices":[]}"#.to_string()),
+        ])
+        .await;
+        let client_401 = VlmClient::new(&VlmClientConfig {
+            profile: GroundingProfile::Holo3_1,
+            base_url: url_401,
+            model: None,
+            api_key: Some("secret-key".to_string()),
+            timeout: DEFAULT_VLM_TIMEOUT,
+        })
+        .unwrap()
+        .with_retry_policy(http_client::RetryPolicy {
+            max_retries: 2,
+            initial_backoff: Duration::from_millis(5),
+            max_backoff: Duration::from_millis(20),
+        });
+        let err = client_401
+            .locate(&GroundingRequest {
+                target: "OK",
+                context: None,
+                image_bytes: b"img",
+                mime_type: "image/png",
+            })
+            .await
+            .unwrap_err();
+        h_401.abort();
+        assert!(err.to_string().contains("401"));
+        assert_eq!(hits_401.load(Ordering::SeqCst), 1);
     }
 }

@@ -21,7 +21,7 @@ use crate::prompt::{
     PlatformPromptProfile, build_effective_system_instruction_with_profile,
 };
 use crate::state::{GoAwayDecision, ServerActivity, SessionState, ToolRunId};
-use crate::tool::{ToolObservation, ToolRegistry, ToolVisualFrame};
+use crate::tool::{LiveToolRegistryExt, ToolObservation, ToolRegistry, ToolVisualFrame};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -291,7 +291,7 @@ fn spawn_tool_execution(
             },
         );
         let handle = tokio::spawn(async move {
-            let outcome = tools_clone.execute(&call).await;
+            let outcome = tools_clone.execute_function_call(&call).await;
             let error_notice = if outcome.failed {
                 Some(tools_clone.error_notice_text(&call.name).to_string())
             } else {
@@ -329,7 +329,7 @@ fn spawn_tool_execution(
         let silent_id = *next_silent_run_id;
         *next_silent_run_id = next_silent_run_id.wrapping_add(1).max(1);
         let handle = tokio::spawn(async move {
-            let outcome = tools_clone.execute(&call).await;
+            let outcome = tools_clone.execute_function_call(&call).await;
             if outcome.failed {
                 tracing::debug!(
                     tool = %call.name,

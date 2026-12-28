@@ -1,8 +1,7 @@
 use serde_json::{Value, json};
 
-use gemini_live::protocol::FunctionDeclaration;
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 use tavily_client::TavilyClient;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
 
 pub const WEB_SEARCH_TOOL_NAME: &str = "web_search";
 
@@ -26,8 +25,8 @@ impl Tool for WebSearchTool {
         WEB_SEARCH_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: WEB_SEARCH_TOOL_NAME.to_string(),
             description: "Search the web for up-to-date information."
                 .to_string(),

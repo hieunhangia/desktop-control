@@ -103,6 +103,10 @@ check_cargo_tree "android-bridge-gewibu-voice-control-mobile" \
     'variant-gehihi-voice-control|uniffi feature "cli"'
 check_cargo_tree "android-bridge-core" \
     'variant-gewibu-voice-control|variant-gehihi-voice-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|\buniffi\b'
+check_cargo_tree "agent-core" \
+    'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|variant-'
+check_cargo_tree "agent-tools" \
+    'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|variant-'
 
 # ---------------------------------------------------------------------------
 # 2. Source-tree isolation (always runs)
@@ -122,6 +126,7 @@ CHECKS = [
     (
         "shared core crates",
         [
+            "crates/agent-core",
             "crates/desktop-core",
             "crates/desktop-ui",
             "crates/live-session",

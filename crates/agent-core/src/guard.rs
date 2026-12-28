@@ -179,9 +179,12 @@ impl SessionGuard {
         self.tool_calls_used
     }
 
-    #[cfg(test)]
     pub fn is_hard_stopped(&self) -> bool {
         self.hard_stopped
+    }
+
+    pub fn hard_stop_reason(&self) -> Option<GuardBlockReason> {
+        self.hard_stop_reason
     }
 
     pub fn before_call(&mut self, tool: &str, args: &Value) -> PreCallDecision {
@@ -507,6 +510,10 @@ mod tests {
         assert_eq!(blk.reason, GuardBlockReason::BudgetExhausted);
         assert!(blk.hard_stop);
         assert!(guard.is_hard_stopped());
+        assert_eq!(
+            guard.hard_stop_reason(),
+            Some(GuardBlockReason::BudgetExhausted)
+        );
         let val = blk.to_response_value();
         assert_eq!(val["guardrail"]["action"], "stop");
         assert_eq!(val["guardrail"]["reason"], "budget_exhausted");
@@ -639,11 +646,16 @@ mod tests {
         assert_eq!(blk1.reason, GuardBlockReason::CycleDetected);
         assert!(!blk1.hard_stop);
         assert!(!guard.is_hard_stopped());
+        assert_eq!(guard.hard_stop_reason(), None);
 
         let blk2 = block(&mut guard, "b", &json!({}));
         assert_eq!(blk2.reason, GuardBlockReason::CycleDetected);
         assert!(blk2.hard_stop);
         assert!(guard.is_hard_stopped());
+        assert_eq!(
+            guard.hard_stop_reason(),
+            Some(GuardBlockReason::CycleDetected)
+        );
     }
 
     #[test]
@@ -673,12 +685,17 @@ mod tests {
         // TurnComplete does NOT unlock hard stop
         guard.on_turn_complete(0);
         assert!(guard.is_hard_stopped());
+        assert_eq!(
+            guard.hard_stop_reason(),
+            Some(GuardBlockReason::BudgetExhausted)
+        );
         let blk_still = block(&mut guard, "work", &json!({}));
         assert!(blk_still.hard_stop);
 
         // User input DOES unlock hard stop
         guard.on_user_input();
         assert!(!guard.is_hard_stopped());
+        assert_eq!(guard.hard_stop_reason(), None);
         assert_eq!(guard.tool_calls_used(), 0);
         let _ = allow(&mut guard, "work", &json!({}));
     }

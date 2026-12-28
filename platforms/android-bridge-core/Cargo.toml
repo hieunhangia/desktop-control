@@ -13,6 +13,7 @@ path = "src/bin/uniffi_bindgen.rs"
 required-features = ["bindgen-cli"]
 
 [dependencies]
+agent-core.workspace = true
 agent-tools.workspace = true
 anyhow.workspace = true
 base64.workspace = true

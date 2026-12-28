@@ -3,11 +3,12 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
+use agent_core::tool::{ToolObservation, ToolOutcome, ToolVisualFrame};
 use crate::visual_diff::{compare_snapshots, compute_snapshot_fingerprint};
 use platform_ports::{NormalizedPoint, ScreenSnapshot, ScreenSnapshotPort};
-use live_session::tool::{ToolObservation, ToolOutcome, ToolVisualFrame};
 
 pub const DEFAULT_INPUT_SETTLE_DELAY: Duration = Duration::from_millis(450);
+pub const DEFAULT_SECONDARY_SETTLE_DELAY: Duration = Duration::from_millis(550);
 pub const POST_ACTION_FRAME_MAX_DIMENSION: u32 = 768;
 pub const POST_ACTION_FRAME_JPEG_QUALITY: u8 = 78;
 
@@ -67,27 +68,11 @@ pub async fn capture_snapshot_best_effort(
     }
 }
 
-/// Waits for `settle_delay`, captures an after-action snapshot, and compares it against `before`.
-pub async fn verify_post_action(
-    snapshot: &Arc<dyn ScreenSnapshotPort>,
-    before: Option<ScreenSnapshot>,
+async fn compare_post_action_snapshot(
+    before: Option<Arc<ScreenSnapshot>>,
+    after: ScreenSnapshot,
     focus_point: Option<NormalizedPoint>,
-    settle_delay: Duration,
 ) -> PostActionVerification {
-    if !settle_delay.is_zero() {
-        tokio::time::sleep(settle_delay).await;
-    }
-
-    let Some(after) = capture_snapshot_best_effort(
-        snapshot,
-        POST_ACTION_FRAME_MAX_DIMENSION,
-        POST_ACTION_FRAME_JPEG_QUALITY,
-    )
-    .await
-    else {
-        return unavailable_verification(None, None);
-    };
-
     let post_action_frame = Some(ToolVisualFrame {
         mime_type: after.mime_type,
         data: after.data.clone(),
@@ -175,6 +160,81 @@ pub async fn verify_post_action(
             unavailable_verification(post_action_frame, None)
         }
     }
+}
+
+/// Waits for `settle_delay`, captures an after-action snapshot, compares it against `before`,
+/// and if unchanged retries once after `secondary_settle_delay` (when non-zero).
+pub async fn verify_post_action_with_retry_delay(
+    snapshot: &Arc<dyn ScreenSnapshotPort>,
+    before: Option<ScreenSnapshot>,
+    focus_point: Option<NormalizedPoint>,
+    settle_delay: Duration,
+    secondary_settle_delay: Duration,
+) -> PostActionVerification {
+    if !settle_delay.is_zero() {
+        tokio::time::sleep(settle_delay).await;
+    }
+
+    let Some(after1) = capture_snapshot_best_effort(
+        snapshot,
+        POST_ACTION_FRAME_MAX_DIMENSION,
+        POST_ACTION_FRAME_JPEG_QUALITY,
+    )
+    .await
+    else {
+        return unavailable_verification(None, None);
+    };
+
+    let before_arc = before.map(Arc::new);
+    let has_before = before_arc.is_some();
+    let stage1 = compare_post_action_snapshot(before_arc.clone(), after1, focus_point).await;
+
+    if has_before
+        && stage1.observation.screen_changed == Some(false)
+        && !secondary_settle_delay.is_zero()
+    {
+        tokio::time::sleep(secondary_settle_delay).await;
+        if let Some(after2) = capture_snapshot_best_effort(
+            snapshot,
+            POST_ACTION_FRAME_MAX_DIMENSION,
+            POST_ACTION_FRAME_JPEG_QUALITY,
+        )
+        .await
+        {
+            let mut stage2 =
+                compare_post_action_snapshot(before_arc, after2, focus_point).await;
+            if stage2.observation.screen_changed.is_some() {
+                if let Value::Object(map) = &mut stage2.json {
+                    map.insert("settle_attempts".to_string(), json!(2));
+                }
+                return stage2;
+            }
+        }
+    }
+
+    stage1
+}
+
+/// Waits for `settle_delay`, captures an after-action snapshot, and compares it against `before`.
+pub async fn verify_post_action(
+    snapshot: &Arc<dyn ScreenSnapshotPort>,
+    before: Option<ScreenSnapshot>,
+    focus_point: Option<NormalizedPoint>,
+    settle_delay: Duration,
+) -> PostActionVerification {
+    let secondary_settle_delay = if settle_delay.is_zero() {
+        Duration::ZERO
+    } else {
+        DEFAULT_SECONDARY_SETTLE_DELAY
+    };
+    verify_post_action_with_retry_delay(
+        snapshot,
+        before,
+        focus_point,
+        settle_delay,
+        secondary_settle_delay,
+    )
+    .await
 }
 
 /// Inserts the `verification` payload into `outcome.response` and attaches observation & frame.
@@ -465,5 +525,113 @@ mod tests {
         assert_eq!(unavailable.response["verification"]["status"], "unavailable");
         assert_eq!(unavailable.observation.unwrap().screen_changed, None);
         assert!(unavailable.post_action_frame.is_none());
+    }
+
+    struct SequenceSnapshot {
+        items: Mutex<std::collections::VecDeque<Result<ScreenSnapshot, String>>>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl SequenceSnapshot {
+        fn new(items: Vec<Result<ScreenSnapshot, String>>) -> Arc<Self> {
+            Arc::new(Self {
+                items: Mutex::new(items.into()),
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            })
+        }
+
+        fn call_count(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl ScreenSnapshotPort for SequenceSnapshot {
+        fn capture_snapshot(
+            &self,
+            _max_dimension: u32,
+            _jpeg_quality: u8,
+        ) -> anyhow::Result<ScreenSnapshot> {
+            self.calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            match self.items.lock().unwrap().pop_front() {
+                Some(Ok(snap)) => Ok(snap),
+                Some(Err(msg)) => bail!("{msg}"),
+                None => bail!("no snapshot queued"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn two_stage_settle_skips_retry_when_stage1_changed() {
+        let before = make_test_jpeg_snapshot(160, 90, [20, 30, 40], None);
+        let after_changed = make_test_jpeg_snapshot(160, 90, [220, 200, 180], None);
+        let snap = SequenceSnapshot::new(vec![Ok(after_changed.clone())]);
+
+        let v = verify_post_action_with_retry_delay(
+            &(Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>),
+            Some(before),
+            None,
+            Duration::ZERO,
+            Duration::from_millis(5),
+        )
+        .await;
+
+        assert_eq!(snap.call_count(), 1);
+        assert_eq!(v.json["status"], "changed");
+        assert_eq!(v.observation.screen_changed, Some(true));
+        assert!(v.json.get("settle_attempts").is_none());
+    }
+
+    #[tokio::test]
+    async fn two_stage_settle_returns_stage2_changed_with_frame() {
+        let before = make_test_jpeg_snapshot(160, 90, [20, 30, 40], None);
+        let after1 = before.clone();
+        let after2 = make_test_jpeg_snapshot(160, 90, [220, 200, 180], None);
+        let expected_after2_bytes = after2.data.clone();
+        let snap = SequenceSnapshot::new(vec![Ok(after1), Ok(after2)]);
+
+        let v = verify_post_action_with_retry_delay(
+            &(Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>),
+            Some(before),
+            None,
+            Duration::ZERO,
+            Duration::from_millis(5),
+        )
+        .await;
+
+        assert_eq!(snap.call_count(), 2);
+        assert_eq!(v.json["status"], "changed");
+        assert_eq!(v.json["settle_attempts"], 2);
+        assert_eq!(v.observation.screen_changed, Some(true));
+        assert_eq!(
+            v.post_action_frame.unwrap().data.as_ref(),
+            expected_after2_bytes.as_ref()
+        );
+    }
+
+    #[tokio::test]
+    async fn two_stage_settle_preserves_stage1_when_stage2_capture_fails() {
+        let before = make_test_jpeg_snapshot(160, 90, [20, 30, 40], None);
+        let after1 = before.clone();
+        let expected_after1_bytes = after1.data.clone();
+        let snap = SequenceSnapshot::new(vec![Ok(after1), Err("stage2 failed".to_string())]);
+
+        let v = verify_post_action_with_retry_delay(
+            &(Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>),
+            Some(before),
+            None,
+            Duration::ZERO,
+            Duration::from_millis(5),
+        )
+        .await;
+
+        assert_eq!(snap.call_count(), 2);
+        assert_eq!(v.json["status"], "unchanged");
+        assert_eq!(v.observation.screen_changed, Some(false));
+        assert!(v.json.get("settle_attempts").is_none());
+        assert_eq!(
+            v.post_action_frame.unwrap().data.as_ref(),
+            expected_after1_bytes.as_ref()
+        );
     }
 }

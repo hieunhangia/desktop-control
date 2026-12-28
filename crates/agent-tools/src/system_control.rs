@@ -3,8 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use platform_ports::{MediaAction, SystemControlPort};
-use gemini_live::protocol::FunctionDeclaration;
-use live_session::tool::{BoxFuture, Tool, ToolOutcome};
+use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 
 pub const SYSTEM_CONTROL_TOOL_NAME: &str = "system_control";
 const SYSTEM_CONTROL_BUSY_STATUS_TEXT: &str = "Đang điều chỉnh hệ thống...";
@@ -81,8 +80,8 @@ impl Tool for SystemControlTool {
         SYSTEM_CONTROL_TOOL_NAME
     }
 
-    fn declaration(&self) -> FunctionDeclaration {
-        FunctionDeclaration {
+    fn declaration(&self) -> ToolDeclaration {
+        ToolDeclaration {
             name: SYSTEM_CONTROL_TOOL_NAME.to_string(),
             description: "Control screen brightness, audio volume/mute, media playback, and query system/battery/connectivity status (Wi-Fi/Bluetooth when available on the platform).".to_string(),
             parameters: json!({
@@ -377,9 +376,8 @@ mod tests {
     }
 
     #[test]
-    fn declaration_behavior_matches_thinking_level() {
-        use gemini_live::protocol::{FunctionBehavior, ThinkingLevel};
-        use live_session::ToolRegistry;
+    fn declaration_behavior_and_scheduling_defaults() {
+        use agent_core::tool::{ToolBehavior, ToolRegistry, ToolResponseScheduling};
 
         let tool = SystemControlTool::new(Arc::new(MockSystemControl::new()));
         let decl = tool.declaration();
@@ -390,19 +388,12 @@ mod tests {
         let mut reg = ToolRegistry::new();
         reg.register(tool).unwrap();
         assert_eq!(
-            reg.resolve_behavior(SYSTEM_CONTROL_TOOL_NAME, None),
-            FunctionBehavior::Blocking
+            reg.preferred_behavior(SYSTEM_CONTROL_TOOL_NAME),
+            ToolBehavior::Blocking
         );
-        assert_eq!(reg.resolve_scheduling(SYSTEM_CONTROL_TOOL_NAME, None), None);
-        let fast_decls = reg.declarations_for(None);
         assert_eq!(
-            serde_json::to_value(&fast_decls[0]).unwrap()["behavior"],
-            "BLOCKING"
-        );
-        let low_decls = reg.declarations_for(Some(ThinkingLevel::Low));
-        assert_eq!(
-            serde_json::to_value(&low_decls[0]).unwrap()["behavior"],
-            "NON_BLOCKING"
+            reg.response_scheduling(SYSTEM_CONTROL_TOOL_NAME),
+            Some(ToolResponseScheduling::WhenIdle)
         );
     }
 

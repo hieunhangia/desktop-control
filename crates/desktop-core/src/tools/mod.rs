@@ -98,6 +98,7 @@ mod tests {
         WEB_SEARCH_TOOL_NAME,
     };
     use gemini_live::protocol::ThinkingLevel;
+    use live_session::LiveToolRegistryExt;
 
     use super::*;
 
