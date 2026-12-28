@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,16 +25,43 @@ use crate::ui_tree_first::{PostActionUiTreeTool, UiTreeFirstGrounder, UiTreeFres
 
 const STOP_TIMEOUT: Duration = Duration::from_millis(1500);
 
+pub trait AndroidSessionHooks: Send + Sync {
+    fn register_extra_tools(&self, _registry: &mut ToolRegistry) -> Result<()> {
+        Ok(())
+    }
+
+    fn customize_session_options(&self, _options: &mut LiveVoiceSessionOptions) {}
+
+    fn on_session_event(&self, _event: &LiveVoiceSessionEvent) {}
+
+    fn on_ui_status_changed(&self, _ui: &CoreUiStatus) {}
+
+    fn on_session_stopped(&self) {}
+}
+
 struct ActiveSession {
     session_gen: u64,
     session: Option<LiveVoiceSession>,
     forward_task: JoinHandle<()>,
+    stopped_fired: Arc<AtomicBool>,
+}
+
+fn fire_session_stopped(
+    hooks: Option<&Arc<dyn AndroidSessionHooks>>,
+    stopped_fired: &AtomicBool,
+) {
+    if !stopped_fired.swap(true, Ordering::SeqCst)
+        && let Some(hooks) = hooks
+    {
+        hooks.on_session_stopped();
+    }
 }
 
 pub struct AndroidRuntimeCore {
     rt: Runtime,
     host: Arc<dyn AndroidHostBridge>,
     prompt_profile: PlatformPromptProfile,
+    hooks: Option<Arc<dyn AndroidSessionHooks>>,
     active: Arc<Mutex<Option<ActiveSession>>>,
     next_gen: AtomicU64,
 }
@@ -167,6 +194,22 @@ impl AndroidRuntimeCore {
         host: Arc<dyn AndroidHostBridge>,
         prompt_profile: PlatformPromptProfile,
     ) -> Result<Self> {
+        Self::new_inner(host, prompt_profile, None)
+    }
+
+    pub fn with_hooks(
+        host: Arc<dyn AndroidHostBridge>,
+        prompt_profile: PlatformPromptProfile,
+        hooks: Arc<dyn AndroidSessionHooks>,
+    ) -> Result<Self> {
+        Self::new_inner(host, prompt_profile, Some(hooks))
+    }
+
+    fn new_inner(
+        host: Arc<dyn AndroidHostBridge>,
+        prompt_profile: PlatformPromptProfile,
+        hooks: Option<Arc<dyn AndroidSessionHooks>>,
+    ) -> Result<Self> {
         http_client::ensure_rustls_crypto_provider();
         let rt = Builder::new_multi_thread()
             .worker_threads(2)
@@ -179,6 +222,7 @@ impl AndroidRuntimeCore {
             rt,
             host,
             prompt_profile,
+            hooks,
             active: Arc::new(Mutex::new(None)),
             next_gen: AtomicU64::new(1),
         })
@@ -204,12 +248,16 @@ impl AndroidRuntimeCore {
         }
 
         let android_ports = build_platform_ports(Arc::clone(&self.host));
-        let tools = Arc::new(build_android_tool_registry(
+        let mut registry = build_android_tool_registry(
             &tools_cfg,
             device_control_enabled,
             grounding.as_ref(),
             &android_ports,
-        )?);
+        )?;
+        if let Some(hooks) = self.hooks.as_ref() {
+            hooks.register_extra_tools(&mut registry)?;
+        }
+        let tools = Arc::new(registry);
 
         let _rt_guard = self.rt.enter();
         let mut session_options = StartSessionOptions::new(self.prompt_profile.clone());
@@ -217,22 +265,32 @@ impl AndroidRuntimeCore {
         session_options.greet_on_connect = core_cfg.greet_on_connect;
         session_options.guard_config = guard_config;
         session_options.tool_policy = None;
-        let (session, mut event_rx) = LiveVoiceSession::start(LiveVoiceSessionOptions::new(
+        let mut live_opts = LiveVoiceSessionOptions::new(
             gemini_cfg,
             audio_cfg,
             core_cfg.enable_audio,
             false,
             session_options,
             tools,
-        ))?;
+        );
+        if let Some(hooks) = self.hooks.as_ref() {
+            hooks.customize_session_options(&mut live_opts);
+        }
+        let (session, mut event_rx) = LiveVoiceSession::start(live_opts)?;
 
         let session_gen = self.next_gen.fetch_add(1, Ordering::Relaxed);
         let fwd_host = Arc::clone(&self.host);
         let fwd_active = Arc::clone(&self.active);
+        let fwd_hooks = self.hooks.as_ref().map(Arc::clone);
+        let stopped_fired = Arc::new(AtomicBool::new(false));
+        let fwd_stopped_fired = Arc::clone(&stopped_fired);
 
         let forward_task = self.rt.spawn(async move {
             let mut emitted_stopped = false;
             while let Some(event) = event_rx.recv().await {
+                if let Some(hooks) = fwd_hooks.as_ref() {
+                    hooks.on_session_event(&event);
+                }
                 match event {
                     LiveVoiceSessionEvent::Ready {
                         model,
@@ -244,9 +302,11 @@ impl AndroidRuntimeCore {
                         web_search_enabled,
                     }),
                     LiveVoiceSessionEvent::UiStateChanged(snap) => {
-                        fwd_host.on_event(CoreBridgeEvent::UiStateChanged {
-                            ui: CoreUiStatus::from(snap),
-                        });
+                        let ui = CoreUiStatus::from(snap);
+                        if let Some(hooks) = fwd_hooks.as_ref() {
+                            hooks.on_ui_status_changed(&ui);
+                        }
+                        fwd_host.on_event(CoreBridgeEvent::UiStateChanged { ui });
                     }
                     LiveVoiceSessionEvent::ToolError { tool, message } => {
                         fwd_host.on_event(CoreBridgeEvent::ToolError { tool, message });
@@ -270,6 +330,7 @@ impl AndroidRuntimeCore {
             if !emitted_stopped {
                 fwd_host.on_event(CoreBridgeEvent::Stopped);
             }
+            fire_session_stopped(fwd_hooks.as_ref(), &fwd_stopped_fired);
 
             if let Ok(mut guard) = fwd_active.lock()
                 && guard.as_ref().is_some_and(|s| s.session_gen == session_gen)
@@ -282,6 +343,7 @@ impl AndroidRuntimeCore {
             session_gen,
             session: Some(session),
             forward_task,
+            stopped_fired,
         });
 
         Ok(())
@@ -299,12 +361,15 @@ impl AndroidRuntimeCore {
         }
 
         if tokio::runtime::Handle::try_current().is_err() {
+            let stopped_fired = Arc::clone(&active.stopped_fired);
+            let hooks = self.hooks.as_ref().map(Arc::clone);
             self.rt.block_on(async move {
                 if let Some(s) = session {
                     s.stop(STOP_TIMEOUT).await;
                 }
                 let _ = tokio::time::timeout(STOP_TIMEOUT, &mut active.forward_task).await;
                 active.forward_task.abort();
+                fire_session_stopped(hooks.as_ref(), &stopped_fired);
             });
         } else {
             active.forward_task.abort();
@@ -312,6 +377,7 @@ impl AndroidRuntimeCore {
                 drop(self.rt.spawn(async move { s.stop(STOP_TIMEOUT).await }));
             }
             self.host.on_event(CoreBridgeEvent::Stopped);
+            fire_session_stopped(self.hooks.as_ref(), &active.stopped_fired);
         }
     }
 
@@ -333,6 +399,9 @@ impl AndroidRuntimeCore {
             };
             CoreUiStatus::from(session.set_mic_muted(muted)?)
         };
+        if let Some(hooks) = self.hooks.as_ref() {
+            hooks.on_ui_status_changed(&ui);
+        }
         self.host.on_event(CoreBridgeEvent::UiStateChanged { ui });
         Ok(())
     }
@@ -353,6 +422,9 @@ impl AndroidRuntimeCore {
             };
             CoreUiStatus::from(session.set_screen_active_state(active))
         };
+        if let Some(hooks) = self.hooks.as_ref() {
+            hooks.on_ui_status_changed(&ui);
+        }
         self.host.on_event(CoreBridgeEvent::UiStateChanged { ui });
         Ok(())
     }
@@ -875,5 +947,159 @@ mod tests {
         };
         let reg = build_android_tool_registry(&all_disabled_cfg, false, None, &ports).unwrap();
         assert_eq!(reg.names(), vec![agent_tools::WAIT_TOOL_NAME]);
+    }
+
+    #[derive(Default)]
+    struct RecordingHooks {
+        fail_register: bool,
+        register_calls: AtomicU64,
+        customize_calls: AtomicU64,
+        event_calls: AtomicU64,
+        ui_calls: AtomicU64,
+        stopped_calls: AtomicU64,
+        saw_ready_event: AtomicBool,
+        saw_screen_off_ui: AtomicBool,
+    }
+
+    impl AndroidSessionHooks for RecordingHooks {
+        fn register_extra_tools(&self, _registry: &mut ToolRegistry) -> Result<()> {
+            self.register_calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail_register {
+                bail!("extra tool registration failed");
+            }
+            Ok(())
+        }
+
+        fn customize_session_options(&self, _options: &mut LiveVoiceSessionOptions) {
+            self.customize_calls.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn on_session_event(&self, event: &LiveVoiceSessionEvent) {
+            self.event_calls.fetch_add(1, Ordering::SeqCst);
+            if matches!(event, LiveVoiceSessionEvent::Ready { .. }) {
+                self.saw_ready_event.store(true, Ordering::SeqCst);
+            }
+        }
+
+        fn on_ui_status_changed(&self, ui: &CoreUiStatus) {
+            self.ui_calls.fetch_add(1, Ordering::SeqCst);
+            if !ui.screen_active {
+                self.saw_screen_off_ui.store(true, Ordering::SeqCst);
+            }
+        }
+
+        fn on_session_stopped(&self) {
+            self.stopped_calls.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn with_hooks_invokes_lifecycle_callbacks_and_stopped_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let Ok(ws) = accept_async(stream).await else {
+                return;
+            };
+            let (mut write, mut read) = ws.split();
+            let _ = read.next().await;
+            let _ = write
+                .send(Message::text(json!({ "setupComplete": {} }).to_string()))
+                .await;
+            let _ = read.next().await;
+        });
+
+        let host = Arc::new(RecordingHost::new());
+        let hooks = Arc::new(RecordingHooks::default());
+        let rt = Arc::new(
+            AndroidRuntimeCore::with_hooks(
+                Arc::clone(&host) as Arc<dyn AndroidHostBridge>,
+                PlatformPromptProfile::android(TEST_PERSONA),
+                Arc::clone(&hooks) as Arc<dyn AndroidSessionHooks>,
+            )
+            .unwrap(),
+        );
+
+        // Stopping when no session is active must NOT fire on_session_stopped.
+        rt.stop_session();
+        assert_eq!(hooks.stopped_calls.load(Ordering::SeqCst), 0);
+
+        let cfg = CoreSessionConfig {
+            gemini_api_key: "test-key".to_string(),
+            gemini_ws_url: Some(format!("ws://{addr}")),
+            voice: Some("test-voice".to_string()),
+            tavily_api_key: Some("tvly-test".to_string()),
+            enable_audio: false,
+            greet_on_connect: false,
+            include_desktop_paste_hints: false,
+            ..CoreSessionConfig::default()
+        };
+
+        let mut ready_rx = host.ready_tx.subscribe();
+        let mut stopped_rx = host.stopped_tx.subscribe();
+        rt.start_session(cfg, false, None).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), ready_rx.wait_for(|v| *v))
+            .await
+            .unwrap()
+            .unwrap();
+
+        let rt_for_screen = Arc::clone(&rt);
+        std::thread::spawn(move || rt_for_screen.set_screen_active(false))
+            .join()
+            .unwrap()
+            .unwrap();
+
+        rt.stop_session();
+        tokio::time::timeout(Duration::from_secs(5), stopped_rx.wait_for(|v| *v))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(hooks.register_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(hooks.customize_calls.load(Ordering::SeqCst), 1);
+        assert!(hooks.event_calls.load(Ordering::SeqCst) > 0);
+        assert!(hooks.saw_ready_event.load(Ordering::SeqCst));
+        assert!(hooks.ui_calls.load(Ordering::SeqCst) > 0);
+        assert!(hooks.saw_screen_off_ui.load(Ordering::SeqCst));
+        assert_eq!(hooks.stopped_calls.load(Ordering::SeqCst), 1);
+
+        server.abort();
+        let _ = tokio::task::spawn_blocking(move || drop(rt)).await;
+    }
+
+    #[test]
+    fn with_hooks_register_extra_tools_error_aborts_start_session() {
+        let host = Arc::new(RecordingHost::new());
+        let hooks = Arc::new(RecordingHooks {
+            fail_register: true,
+            ..Default::default()
+        });
+        let rt = AndroidRuntimeCore::with_hooks(
+            Arc::clone(&host) as Arc<dyn AndroidHostBridge>,
+            PlatformPromptProfile::android(TEST_PERSONA),
+            Arc::clone(&hooks) as Arc<dyn AndroidSessionHooks>,
+        )
+        .unwrap();
+
+        let cfg = CoreSessionConfig {
+            gemini_api_key: "test-key".to_string(),
+            voice: Some("test-voice".to_string()),
+            tavily_api_key: Some("tvly-test".to_string()),
+            enable_audio: false,
+            greet_on_connect: false,
+            include_desktop_paste_hints: false,
+            ..CoreSessionConfig::default()
+        };
+
+        let err = rt.start_session(cfg, false, None).unwrap_err();
+        assert!(err.to_string().contains("extra tool registration failed"));
+        assert!(!rt.is_running());
+        assert_eq!(hooks.register_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(hooks.customize_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(hooks.stopped_calls.load(Ordering::SeqCst), 0);
     }
 }

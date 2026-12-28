@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod catalog;
 pub mod formats;
 pub mod humanoid;
 pub mod lipsync;
@@ -10,6 +11,10 @@ pub mod spring;
 pub mod state;
 
 pub use assets::{AssetResolver, AssetSource};
+pub use catalog::{
+    AvatarCatalog, AvatarEntry, AvatarSourceKind, format_avatar_load_error_vietnamese,
+    format_missing_vrma_idle_error_vietnamese, load_avatar_entry,
+};
 
 pub use formats::pmx::{
     PmxLoader, PmxZipEntryInfo, PmxZipLoader, inspect_pmx_zip_entries,
