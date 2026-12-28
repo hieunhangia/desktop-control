@@ -1,7 +1,6 @@
 package com.gehihi.android.config
 
 import com.gehihi.android.uniffi.AndroidGroundingConfig
-import java.net.URI
 
 interface CoreAgentConfig {
     val geminiApiKey: String
@@ -81,98 +80,34 @@ interface CoreAgentConfig {
 
     fun formatCoreToString(extraAfterMediaResolution: String = ""): String =
         "AgentConfig(" +
-            "geminiApiKey=${redactSecret(geminiApiKey)}, " +
+            "geminiApiKey=${LlmProviderSpec.redactSecret(geminiApiKey)}, " +
             "voice=$voice, " +
             "thinkingLevel=$thinkingLevel, " +
             "mediaResolution=$mediaResolution" +
             (if (extraAfterMediaResolution.isNotEmpty()) ", $extraAfterMediaResolution" else "") +
-            ", tavilyApiKey=${redactSecret(tavilyApiKey)}, " +
+            ", tavilyApiKey=${LlmProviderSpec.redactSecret(tavilyApiKey)}, " +
             "maxToolCallsPerTurn=$maxToolCallsPerTurn, " +
             "enabledTools=$enabledTools, " +
             "groundingProvider=$groundingProvider, " +
             "groundingBaseUrl=$groundingBaseUrl, " +
             "groundingModel=$groundingModel, " +
-            "groundingApiKey=${redactSecret(groundingApiKey)}, " +
+            "groundingApiKey=${LlmProviderSpec.redactSecret(groundingApiKey)}, " +
             "groundingTimeoutMs=$groundingTimeoutMs, " +
             "showTapIndicator=$showTapIndicator, " +
             "allowAiToSeeOverlay=$allowAiToSeeOverlay" +
             ")"
 
     private fun validateGrounding(errors: MutableList<String>) {
-        val provider = normalizeGroundingProvider(groundingProvider)
-        if (provider !in GROUNDING_PROVIDERS) {
-            errors.add("Nhà cung cấp LLM API tọa độ không hợp lệ (chọn: ${GROUNDING_PROVIDERS.joinToString(", ")}).")
-        }
-        val model = groundingModel.trim()
-        if (model.isEmpty()) {
-            errors.add("Model LLM API tọa độ không được để trống.")
-        }
-        val trimmedBaseUrl = groundingBaseUrl.trim()
-        when (provider) {
-            GROUNDING_PROVIDER_OPENAI -> {
-                if (!isValidHttpUrl(trimmedBaseUrl)) {
-                    errors.add("OpenAI-compatible Base URL phải bắt đầu bằng http:// hoặc https:// và hợp lệ.")
-                }
-            }
-            GROUNDING_PROVIDER_GOOGLE -> {
-                if (model.isNotEmpty()) {
-                    val normalizedModel = model.removePrefix("models/")
-                    if (normalizedModel.isEmpty() ||
-                        normalizedModel.any { it.isWhitespace() || it == '?' || it == '#' || it == '/' }
-                    ) {
-                        errors.add("Model Google AI Studio không hợp lệ (không được chứa khoảng trắng, ?, #, /).")
-                    }
-                }
-                if (groundingApiKey.trim().isEmpty()) {
-                    errors.add("Google AI Studio API Key không được để trống.")
-                }
-                if (trimmedBaseUrl.isNotEmpty()) {
-                    errors.add("Google AI Studio dùng địa chỉ máy chủ mặc định, không hỗ trợ nhập địa chỉ tùy chỉnh.")
-                }
-            }
-            GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS -> {
-                if (model.isNotEmpty()) {
-                    val normalizedModel = if (model.startsWith("publishers/google/models/")) {
-                        model.removePrefix("publishers/google/models/")
-                    } else {
-                        model.removePrefix("models/")
-                    }
-                    if (normalizedModel.isEmpty() ||
-                        normalizedModel.any { it.isWhitespace() || it == '?' || it == '#' || it == '/' }
-                    ) {
-                        errors.add("Model Gemini Platform (Express Mode) không hợp lệ (không được chứa khoảng trắng, ?, #, /).")
-                    }
-                }
-                if (groundingApiKey.trim().isEmpty()) {
-                    errors.add("Khóa Gemini Platform (Express Mode) không được để trống.")
-                }
-                if (trimmedBaseUrl.isNotEmpty()) {
-                    errors.add("Gemini Platform (Express Mode) dùng địa chỉ máy chủ mặc định, không hỗ trợ nhập địa chỉ tùy chỉnh.")
-                }
-            }
-        }
-        val trimmedTimeout = groundingTimeoutMs.trim()
-        if (trimmedTimeout.isNotEmpty()) {
-            val ms = trimmedTimeout.toLongOrNull()
-            if (ms == null || ms <= 0L) {
-                errors.add("Timeout LLM API tọa độ (ms) phải là số nguyên dương.")
-            }
-        }
+        LlmProviderSpec.validateLlmEndpoint(
+            label = "LLM API tọa độ",
+            provider = groundingProvider,
+            baseUrl = groundingBaseUrl,
+            model = groundingModel,
+            apiKey = groundingApiKey,
+            timeoutMs = groundingTimeoutMs,
+            errors = errors
+        )
     }
-
-    private fun isValidHttpUrl(raw: String): Boolean {
-        if (raw.isEmpty()) return false
-        return try {
-            val uri = URI(raw)
-            val scheme = uri.scheme?.lowercase()
-            (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun redactSecret(value: String): String =
-        if (value.isNotBlank()) "[REDACTED]" else ""
 
     companion object {
         const val DEFAULT_THINKING_LEVEL = "minimal"
@@ -184,24 +119,19 @@ interface CoreAgentConfig {
         val THINKING_LEVELS = listOf("minimal", "low", "medium", "high")
         val MEDIA_RESOLUTIONS = listOf("low", "medium", "high", "auto")
 
-        const val GROUNDING_PROVIDER_OFF = "off"
-        const val GROUNDING_PROVIDER_OPENAI = "openai-compatible"
-        const val GROUNDING_PROVIDER_GOOGLE = "google-ai-studio"
-        const val GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS = "gemini-platform-express"
-        val GROUNDING_PROVIDERS = listOf(
-            GROUNDING_PROVIDER_OPENAI,
-            GROUNDING_PROVIDER_GOOGLE,
-            GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS
-        )
-        val GROUNDING_PROVIDER_OPTIONS = listOf(GROUNDING_PROVIDER_OFF) + GROUNDING_PROVIDERS
+        const val GROUNDING_PROVIDER_OFF = LlmProviderSpec.PROVIDER_OFF
+        const val GROUNDING_PROVIDER_OPENAI = LlmProviderSpec.PROVIDER_OPENAI
+        const val GROUNDING_PROVIDER_GOOGLE = LlmProviderSpec.PROVIDER_GOOGLE
+        const val GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS =
+            LlmProviderSpec.PROVIDER_GEMINI_PLATFORM_EXPRESS
+        val GROUNDING_PROVIDERS = LlmProviderSpec.PROVIDERS
+        val GROUNDING_PROVIDER_OPTIONS = LlmProviderSpec.PROVIDER_OPTIONS
 
         internal fun usesHardcodedGroundingBaseUrl(provider: String): Boolean =
-            provider == GROUNDING_PROVIDER_GOOGLE || provider == GROUNDING_PROVIDER_GEMINI_PLATFORM_EXPRESS
+            LlmProviderSpec.usesHardcodedBaseUrl(provider)
 
-        internal fun normalizeGroundingProvider(raw: String): String {
-            val normalized = raw.trim().lowercase()
-            return if (normalized == GROUNDING_PROVIDER_OFF) "" else normalized
-        }
+        internal fun normalizeGroundingProvider(raw: String): String =
+            LlmProviderSpec.normalizeProvider(raw)
     }
 }
 

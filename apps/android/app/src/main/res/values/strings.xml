@@ -1,8 +1,5 @@
 <resources>
-    <string name="app_subtitle">Trợ lý giọng nói và điều khiển màn hình AI</string>
-
     <string name="section_permissions">Quyền hệ thống</string>
-    <string name="perm_microphone">Micro</string>
     <string name="perm_notifications">Thông báo</string>
     <string name="perm_overlay">Hiển thị trên ứng dụng khác</string>
     <string name="perm_write_settings">Thay đổi cài đặt hệ thống</string>
@@ -14,22 +11,15 @@
     <string name="title_settings">Cài đặt</string>
     <string name="cd_navigate_up">Quay lại</string>
     <string name="section_config_summary">Cấu hình hiện tại</string>
-    <string name="status_api_key_configured">Đã cấu hình</string>
-    <string name="status_api_key_missing">Chưa cấu hình</string>
-    <string name="config_summary_primary">Khóa Gemini: %1$s · Giọng: %2$s · Suy nghĩ: %3$s</string>
     <string name="status_summary_grounding_api">%1$s</string>
     <string name="status_summary_grounding_api_model">%1$s (%2$s)</string>
     <string name="status_summary_grounding_off">tắt</string>
 
-    <string name="section_settings_gemini">Trợ lý AI (Gemini)</string>
     <string name="section_settings_tavily">Tìm kiếm trên mạng</string>
     <string name="section_settings_grounding">Nhận diện vị trí trên màn hình</string>
     <string name="section_settings_tools">Quyền thao tác của trợ lý</string>
     <string name="section_settings_display">Hiển thị trên màn hình</string>
 
-    <string name="hint_gemini_api_key">Khóa kết nối Gemini (API Key)</string>
-    <string name="hint_thinking_level">Mức độ suy nghĩ</string>
-    <string name="hint_media_resolution">Chất lượng hình ảnh gửi cho AI</string>
     <string name="hint_tavily_api_key">Khóa tìm kiếm Tavily (bắt buộc khi bật tìm kiếm web)</string>
     <string name="hint_grounding_provider">Dịch vụ nhận diện vị trí</string>
     <string name="hint_grounding_base_url_openai">Địa chỉ máy chủ (vd: https://api.openai.com/v1)</string>
@@ -39,18 +29,7 @@
     <string name="hint_grounding_api_key_openai">Khóa truy cập (tùy chọn)</string>
     <string name="hint_grounding_api_key_google">Khóa Google AI Studio (bắt buộc)</string>
     <string name="hint_grounding_api_key_gemini_platform_express">Khóa Gemini Platform Express (bắt buộc)</string>
-    <string name="hint_grounding_timeout_ms">Thời gian chờ tối đa (mili giây, mặc định 20000)</string>
     <string name="hint_max_tool_calls_per_turn">Số bước tối đa mỗi lượt trả lời (1–500)</string>
-
-    <string name="option_thinking_minimal">Nhanh nhất (mặc định)</string>
-    <string name="option_thinking_low">Nhẹ</string>
-    <string name="option_thinking_medium">Cân bằng</string>
-    <string name="option_thinking_high">Suy nghĩ sâu</string>
-
-    <string name="option_media_resolution_low">Thấp (tiết kiệm dữ liệu)</string>
-    <string name="option_media_resolution_medium">Trung bình (mặc định)</string>
-    <string name="option_media_resolution_high">Cao (rõ nét hơn)</string>
-    <string name="option_media_resolution_auto">Tự động</string>
 
     <string name="option_grounding_off">Tắt (chỉ đọc giao diện có sẵn)</string>
     <string name="option_grounding_openai">Máy chủ chuẩn OpenAI</string>
@@ -76,30 +55,14 @@
     <string name="btn_cancel">Hủy</string>
     <string name="btn_reset_confirm">Khôi phục</string>
     <string name="dialog_reset_defaults_title">Khôi phục cài đặt mặc định?</string>
-    <string name="dialog_reset_defaults_message">Đặt lại toàn bộ tùy chọn về mặc định? Khóa Gemini và khóa tìm kiếm Tavily sẽ được giữ lại; dịch vụ nhận diện vị trí sẽ đặt về Tắt.</string>
     <string name="msg_settings_saved">Đã lưu cài đặt.</string>
-    <string name="msg_defaults_restored">Đã khôi phục về mặc định (giữ lại khóa Gemini và Tavily).</string>
     <string name="err_invalid_max_tool_calls">Số bước tối đa mỗi lượt phải là số nguyên từ %1$d đến %2$d.</string>
 
-    <string name="section_session">Điều khiển phiên trợ lý</string>
-    <string name="status_ready">Sẵn sàng khởi động trợ lý.</string>
-    <string name="status_starting">Đang kết nối trợ lý…</string>
     <string name="status_missing_config">Chưa cấu hình hợp lệ — nhấn biểu tượng Cài đặt (⚙) để thiết lập.</string>
-    <string name="status_missing_permissions">Cần cấp đầy đủ 5 quyền hệ thống trước khi bắt đầu.</string>
-    <string name="btn_start_assistant">Bắt đầu trợ lý</string>
-    <string name="btn_stop_assistant">Dừng trợ lý</string>
-    <string name="btn_mute_mic">Tắt mic</string>
-    <string name="btn_unmute_mic">Bật mic</string>
-    <string name="btn_cancel_tools">Hủy thao tác</string>
-    <string name="label_screen_active">Chia sẻ màn hình</string>
-
-    <string name="notification_channel_desc">Giữ trợ lý giọng nói hoạt động trong nền</string>
-    <string name="err_missing_mic_permission">Thiếu quyền Micro để khởi động dịch vụ trợ lý.</string>
     <string name="err_start_service_failed">Không thể khởi động dịch vụ nền trợ lý (hệ thống từ chối hoặc thiếu quyền).</string>
     <string name="err_open_permission_settings">Không thể mở màn hình cài đặt quyền trên thiết bị này.</string>
 
     <string name="pill_stop">Dừng</string>
-    <string name="cd_pill_cancel">Hủy thao tác đang chạy</string>
     <string name="cd_pill_stop">Dừng trợ lý</string>
     <string name="cd_pill_collapse">Thu nhỏ cửa sổ nổi</string>
     <string name="cd_pill_expand">Mở rộng cửa sổ nổi</string>

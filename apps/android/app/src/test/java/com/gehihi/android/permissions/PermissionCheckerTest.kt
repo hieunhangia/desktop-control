@@ -75,4 +75,26 @@ class PermissionCheckerTest {
             ).allGranted
         )
     }
+
+    @Test
+    fun permissionStatus_allGrantedWithoutMicIgnoresMicrophone() {
+        assertTrue(
+            PermissionStatus(
+                microphone = false,
+                notifications = true,
+                overlay = true,
+                writeSettings = true,
+                accessibility = true
+            ).allGrantedWithoutMic
+        )
+        assertFalse(
+            PermissionStatus(
+                microphone = true,
+                notifications = true,
+                overlay = false,
+                writeSettings = true,
+                accessibility = true
+            ).allGrantedWithoutMic
+        )
+    }
 }

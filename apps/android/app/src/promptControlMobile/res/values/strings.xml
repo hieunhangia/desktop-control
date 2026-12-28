@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">prompt control mobile</string>
+    <string name="app_subtitle">Trợ lý điều khiển màn hình bằng câu lệnh văn bản</string>
+
+    <string name="prompt_config_summary_primary">Worker: %1$s (%2$s)</string>
+    <string name="prompt_config_summary_secondary">Reflection: %1$s · Nhận diện màn hình: %2$s</string>
+    <string name="status_summary_reflection_reuse_worker">dùng chung Worker</string>
+
+    <string name="section_prompt_command">Lệnh điều khiển</string>
+    <string name="hint_prompt_input">Nhập việc bạn muốn trợ lý làm trên màn hình…</string>
+    <string name="btn_run_prompt">Chạy lệnh</string>
+    <string name="btn_stop_prompt">Dừng</string>
+    <string name="status_ready_prompt">Sẵn sàng chạy lệnh.</string>
+    <string name="status_missing_permissions_prompt">Cần cấp đầy đủ 4 quyền hệ thống trước khi chạy lệnh.</string>
+    <string name="status_starting_task">Đang khởi chạy lệnh…</string>
+    <string name="status_cancelling_task">Đang hủy lệnh…</string>
+    <string name="err_empty_prompt">Vui lòng nhập nội dung lệnh.</string>
+
+    <string name="section_prompt_logs">Nhật ký thực hiện</string>
+    <string name="btn_clear_logs">Xóa log</string>
+    <string name="msg_no_logs_yet">Chưa có hoạt động nào.</string>
+
+    <string name="section_settings_worker_llm">Mô hình chính (Worker LLM)</string>
+    <string name="section_settings_reflection_llm">Tự kiểm tra (Reflection LLM)</string>
+    <string name="label_enable_reflection">Bật bước tự suy ngẫm &amp; kiểm tra</string>
+    <string name="hint_llm_provider">Nhà cung cấp LLM</string>
+    <string name="hint_reflection_provider">Nhà cung cấp Reflection LLM</string>
+    <string name="option_reflection_reuse_worker">Dùng chung cấu hình Worker LLM</string>
+    <string name="hint_llm_timeout_ms">Thời gian chờ tối đa (mili giây, tùy chọn)</string>
+    <string name="hint_max_steps">Số bước tối đa mỗi tác vụ (1–200)</string>
+    <string name="hint_max_trajectory_images">Số ảnh lịch sử giữ lại (1–32)</string>
+    <string name="hint_tool_timeout_ms">Timeout mỗi công cụ (mili giây, tùy chọn)</string>
+
+    <string name="err_invalid_max_steps">Số bước tối đa phải là số nguyên từ %1$d đến %2$d.</string>
+    <string name="err_invalid_max_trajectory_images">Số ảnh lịch sử tối đa phải là số nguyên từ %1$d đến %2$d.</string>
+
+    <string name="dialog_reset_defaults_message">Đặt lại toàn bộ tùy chọn về mặc định? Khóa Worker và khóa tìm kiếm Tavily sẽ được giữ lại; Reflection và nhận diện vị trí sẽ đặt về mặc định.</string>
+    <string name="msg_defaults_restored">Đã khôi phục về mặc định (giữ lại khóa Worker và Tavily).</string>
+
+    <string name="notification_channel_name">Tác vụ prompt control mobile</string>
+    <string name="notification_channel_desc">Giữ tác vụ điều khiển bằng văn bản chạy ổn định trong nền</string>
+</resources>

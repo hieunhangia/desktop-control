@@ -37,6 +37,27 @@ android {
             dimension = "variant"
             applicationId = "com.gehihivoicecontrolmobile.android"
         }
+        create("promptControlMobile") {
+            dimension = "variant"
+            applicationId = "com.promptcontrolmobile.android"
+        }
+    }
+
+    sourceSets {
+        getByName("gehihiVoiceControlMobile") {
+            kotlin.directories.add("src/voiceControl/java")
+            res.directories.add("src/voiceControl/res")
+        }
+        getByName("gewibuVoiceControlMobile") {
+            kotlin.directories.add("src/voiceControl/java")
+            res.directories.add("src/voiceControl/res")
+        }
+        getByName("testGehihiVoiceControlMobile") {
+            kotlin.directories.add("src/testVoiceControl/java")
+        }
+        getByName("testGewibuVoiceControlMobile") {
+            kotlin.directories.add("src/testVoiceControl/java")
+        }
     }
 
     androidResources {
@@ -102,6 +123,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 dependencies {
     "gewibuVoiceControlMobileImplementation"(project(":uniffi-bindings-gewibu-voice-control-mobile"))
     "gehihiVoiceControlMobileImplementation"(project(":uniffi-bindings-gehihi-voice-control-mobile"))
+    "promptControlMobileImplementation"(project(":uniffi-bindings-prompt-control-mobile"))
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")

@@ -18,6 +18,9 @@ data class PermissionStatus(
 ) {
     val allGranted: Boolean
         get() = microphone && notifications && overlay && writeSettings && accessibility
+
+    val allGrantedWithoutMic: Boolean
+        get() = notifications && overlay && writeSettings && accessibility
 }
 
 object PermissionChecker {

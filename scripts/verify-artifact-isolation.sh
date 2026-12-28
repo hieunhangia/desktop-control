@@ -167,9 +167,10 @@ CHECKS = [
         "android shared main & proguard",
         [
             "apps/android/app/src/main",
+            "apps/android/app/src/voiceControl",
             "apps/android/app/proguard-rules.pro",
         ],
-        r"gewibu-voice-control-(?:desktop|mobile)|gewibu_voice_control_(?:desktop|mobile)|gewibu voice control (?:desktop|mobile)|gehihi-voice-control-(?:desktop|mobile)|gehihi_voice_control_(?:desktop|mobile)|gehihi voice control (?:desktop|mobile)|com\.gewibuvoicecontrolmobile|com\.gehihivoicecontrolmobile|android_bridge_gewibu_voice_control_mobile|android_bridge_gehihi_voice_control_mobile|variant[-_]gewibu[-_]voice[-_]control|variant[-_]gehihi[-_]voice[-_]control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập|FloatingAvatarOverlay|AvatarNativeBridge|AvatarStorageManager|AvatarScalePreset|section_settings_avatar|view_floating_avatar",
+        r"gewibu-voice-control-(?:desktop|mobile)|gewibu_voice_control_(?:desktop|mobile)|gewibu voice control (?:desktop|mobile)|gehihi-voice-control-(?:desktop|mobile)|gehihi_voice_control_(?:desktop|mobile)|gehihi voice control (?:desktop|mobile)|com\.gewibuvoicecontrolmobile|com\.gehihivoicecontrolmobile|android_bridge_gewibu_voice_control_mobile|android_bridge_gehihi_voice_control_mobile|variant[-_]gewibu[-_]voice[-_]control|variant[-_]gehihi[-_]voice[-_]control|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|giọng điệu trung lập|FloatingAvatarOverlay|AvatarNativeBridge|AvatarStorageManager|AvatarScalePreset|section_settings_avatar|view_floating_avatar|prompt-control-mobile|com\.promptcontrolmobile|android_bridge_prompt_control_mobile",
     ),
     (
         "android gehihiVoiceControlMobile flavor & bindings",
@@ -177,7 +178,7 @@ CHECKS = [
             "apps/android/app/src/gehihiVoiceControlMobile",
             "apps/android/uniffi-bindings-gehihi-voice-control-mobile",
         ],
-        r"gewibu|wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides|FloatingAvatarOverlay|AvatarNativeBridge|AvatarStorageManager|AvatarScalePreset|section_settings_avatar|view_floating_avatar",
+        r"gewibu|wibu|voicefx|voice_fx|anime_cute|anime_soft|anime_bright|ja-jp-assistant-7|cô gái anime|chào senpai|xong rồi nè|section_settings_voice_fx|inputvoicefxpreset|containervoicefxoverrides|FloatingAvatarOverlay|AvatarNativeBridge|AvatarStorageManager|AvatarScalePreset|section_settings_avatar|view_floating_avatar|prompt-control-mobile|com\.promptcontrolmobile|android_bridge_prompt_control_mobile",
     ),
     (
         "android gewibuVoiceControlMobile flavor & bindings",
@@ -185,7 +186,15 @@ CHECKS = [
             "apps/android/app/src/gewibuVoiceControlMobile",
             "apps/android/uniffi-bindings-gewibu-voice-control-mobile",
         ],
-        r"gehihi-voice-control-(?:desktop|mobile)|gehihi_voice_control_(?:desktop|mobile)|gehihivoicecontrol(?:desktop|mobile)|gehihi voice control (?:desktop|mobile)|variant[-_]gehihi[-_]voice[-_]control|android_bridge_gehihi_voice_control_mobile|com\.gehihivoicecontrolmobile|giọng điệu trung lập",
+        r"gehihi-voice-control-(?:desktop|mobile)|gehihi_voice_control_(?:desktop|mobile)|gehihivoicecontrol(?:desktop|mobile)|gehihi voice control (?:desktop|mobile)|variant[-_]gehihi[-_]voice[-_]control|android_bridge_gehihi_voice_control_mobile|com\.gehihivoicecontrolmobile|giọng điệu trung lập|prompt-control-mobile|com\.promptcontrolmobile|android_bridge_prompt_control_mobile",
+    ),
+    (
+        "android promptControlMobile flavor & bindings",
+        [
+            "apps/android/app/src/promptControlMobile",
+            "apps/android/uniffi-bindings-prompt-control-mobile",
+        ],
+        r"gehihi-voice-control|gewibu-voice-control|RECORD_AUDIO|FOREGROUND_SERVICE_MICROPHONE|\bAndroidRuntime\b|AgentForegroundService|voicefx|avatar|ja-jp-assistant-7|cô gái anime|chào senpai",
     ),
     (
         "prompt-control-desktop app",

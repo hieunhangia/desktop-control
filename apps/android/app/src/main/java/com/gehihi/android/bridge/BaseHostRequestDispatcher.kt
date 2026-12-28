@@ -9,11 +9,9 @@ import com.gehihi.android.system.SystemActions
 import com.gehihi.android.system.SystemStatusData
 import com.gehihi.android.system.VolumeData
 import com.gehihi.android.uniffi.AndroidBatteryInfo
-import com.gehihi.android.uniffi.AndroidBridgeEvent
 import com.gehihi.android.uniffi.AndroidBrightnessInfo
 import com.gehihi.android.uniffi.AndroidClickNodeResult
 import com.gehihi.android.uniffi.AndroidConnectivityInfo
-import com.gehihi.android.uniffi.AndroidHostCallback
 import com.gehihi.android.uniffi.AndroidInstalledAppInfo
 import com.gehihi.android.uniffi.AndroidLaunchedAppInfo
 import com.gehihi.android.uniffi.AndroidSnapshotData
@@ -24,39 +22,38 @@ import com.gehihi.android.uniffi.AndroidUiTreeSnapshot
 import com.gehihi.android.uniffi.AndroidVolumeInfo
 import com.gehihi.android.uniffi.BridgeException
 
-class HostRequestDispatcher(
+open class BaseHostRequestDispatcher(
     private val accessibilityProvider: () -> AccessibilityActions?,
     private val systemActions: SystemActions,
     private val onSnapshotOverlayVisibility: ((Boolean) -> Unit)? = null,
-    private val onTapIndicator: ((Double, Double) -> Unit)? = null,
-    private val onBridgeEvent: (AndroidBridgeEvent) -> Unit
-) : AndroidHostCallback {
+    private val onTapIndicator: ((Double, Double) -> Unit)? = null
+) {
 
     companion object {
         private const val ERR_ACCESSIBILITY_UNAVAILABLE =
             "Dịch vụ trợ năng (AccessibilityService) chưa được bật hoặc chưa sẵn sàng."
     }
 
-    override fun tap(x: Double, y: Double, button: String, doubleClick: Boolean) {
+    open fun tap(x: Double, y: Double, button: String, doubleClick: Boolean) {
         runTyped {
             requireAccessibility().tap(x = x, y = y, button = button, doubleClick = doubleClick)
             onTapIndicator?.invoke(x, y)
         }
     }
 
-    override fun scroll(x: Double?, y: Double?, direction: String, ticks: UInt) {
+    open fun scroll(x: Double?, y: Double?, direction: String, ticks: UInt) {
         runTyped {
             requireAccessibility().scroll(x = x, y = y, direction = direction, ticks = ticks.toInt())
         }
     }
 
-    override fun drag(fromX: Double, fromY: Double, toX: Double, toY: Double) {
+    open fun drag(fromX: Double, fromY: Double, toX: Double, toY: Double) {
         runTyped {
             requireAccessibility().drag(fromX = fromX, fromY = fromY, toX = toX, toY = toY)
         }
     }
 
-    override fun captureSnapshot(maxDimension: UInt, jpegQuality: UByte): AndroidSnapshotData =
+    open fun captureSnapshot(maxDimension: UInt, jpegQuality: UByte): AndroidSnapshotData =
         runTyped {
             val acc = requireAccessibility()
             onSnapshotOverlayVisibility?.invoke(true)
@@ -78,63 +75,63 @@ class HostRequestDispatcher(
             )
         }
 
-    override fun typeText(text: String) {
+    open fun typeText(text: String) {
         runTyped { requireAccessibility().typeText(text) }
     }
 
-    override fun clipboardGet(): String? = runTyped { systemActions.clipboardGet() }
+    open fun clipboardGet(): String? = runTyped { systemActions.clipboardGet() }
 
-    override fun clipboardSet(text: String) {
+    open fun clipboardSet(text: String) {
         runTyped { systemActions.clipboardSet(text) }
     }
 
-    override fun clipboardClear() {
+    open fun clipboardClear() {
         runTyped { systemActions.clipboardClear() }
     }
 
-    override fun getBrightness(): AndroidBrightnessInfo =
+    open fun getBrightness(): AndroidBrightnessInfo =
         runTyped { systemActions.getBrightness().toBridge() }
 
-    override fun setBrightness(percent: UByte): AndroidBrightnessInfo =
+    open fun setBrightness(percent: UByte): AndroidBrightnessInfo =
         runTyped { systemActions.setBrightness(percent.toInt()).toBridge() }
 
-    override fun getVolume(): AndroidVolumeInfo =
+    open fun getVolume(): AndroidVolumeInfo =
         runTyped { systemActions.getVolume().toBridge() }
 
-    override fun setVolume(percent: UByte): AndroidVolumeInfo =
+    open fun setVolume(percent: UByte): AndroidVolumeInfo =
         runTyped { systemActions.setVolume(percent.toInt()).toBridge() }
 
-    override fun setMute(muted: Boolean?): AndroidVolumeInfo =
+    open fun setMute(muted: Boolean?): AndroidVolumeInfo =
         runTyped { systemActions.setMute(muted).toBridge() }
 
-    override fun mediaAction(action: String) {
+    open fun mediaAction(action: String) {
         runTyped { systemActions.mediaAction(action) }
     }
 
-    override fun getSystemStatus(): AndroidSystemStatus =
+    open fun getSystemStatus(): AndroidSystemStatus =
         runTyped { systemActions.getSystemStatus().toBridge() }
 
-    override fun deviceNavigate(action: String) {
+    open fun deviceNavigate(action: String) {
         runTyped { requireAccessibility().navigate(action) }
     }
 
-    override fun deviceOpenApp(query: String): AndroidLaunchedAppInfo = runTyped {
+    open fun deviceOpenApp(query: String): AndroidLaunchedAppInfo = runTyped {
         val launched = systemActions.openApp(query)
         AndroidLaunchedAppInfo(packageName = launched.packageName, label = launched.label)
     }
 
-    override fun deviceListApps(filter: String?, limit: UInt): List<AndroidInstalledAppInfo> =
+    open fun deviceListApps(filter: String?, limit: UInt): List<AndroidInstalledAppInfo> =
         runTyped {
             systemActions.listApps(filter = filter, limit = limit.toInt()).map {
                 AndroidInstalledAppInfo(packageName = it.packageName, label = it.label)
             }
         }
 
-    override fun deviceOpenSettings(target: String) {
+    open fun deviceOpenSettings(target: String) {
         runTyped { systemActions.openSettings(target) }
     }
 
-    override fun deviceInspectUi(query: String?, maxNodes: UInt): AndroidUiTreeSnapshot =
+    open fun deviceInspectUi(query: String?, maxNodes: UInt): AndroidUiTreeSnapshot =
         runTyped {
             val acc = requireAccessibility()
             val requested = if (maxNodes == 0u) UiTreeExtractor.DEFAULT_MAX_NODES else maxNodes.toInt()
@@ -170,7 +167,7 @@ class HostRequestDispatcher(
             )
         }
 
-    override fun deviceClickNode(
+    open fun deviceClickNode(
         snapshotId: ULong?,
         nodeId: UInt?,
         query: String?,
@@ -190,10 +187,6 @@ class HostRequestDispatcher(
             centerX = result.centerX,
             centerY = result.centerY
         )
-    }
-
-    override fun onEvent(event: AndroidBridgeEvent) {
-        onBridgeEvent(event)
     }
 
     private fun requireAccessibility(): AccessibilityActions =
