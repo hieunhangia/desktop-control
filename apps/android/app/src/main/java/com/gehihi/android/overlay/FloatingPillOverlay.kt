@@ -2,6 +2,8 @@ package com.gehihi.android.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -14,6 +16,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
 import com.gehihi.android.R
@@ -40,6 +43,46 @@ internal object FloatingPillMath {
         val maxY = (screenHeight - overlayHeight - insetBottom).coerceAtLeast(minY)
         return x.coerceIn(minX, maxX) to y.coerceIn(minY, maxY)
     }
+
+    fun computeCollapsedPosition(
+        expandedX: Int,
+        expandedY: Int,
+        expandedHeight: Int,
+        collapsedSize: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+        insetLeft: Int,
+        insetTop: Int,
+        insetRight: Int,
+        insetBottom: Int
+    ): Pair<Int, Int> {
+        val centeredY = expandedY + (expandedHeight - collapsedSize) / 2
+        return clampToSafeBounds(
+            x = expandedX,
+            y = centeredY,
+            overlayWidth = collapsedSize,
+            overlayHeight = collapsedSize,
+            screenWidth = screenWidth,
+            screenHeight = screenHeight,
+            insetLeft = insetLeft,
+            insetTop = insetTop,
+            insetRight = insetRight,
+            insetBottom = insetBottom
+        )
+    }
+
+    fun resolveExpandTargetPosition(
+        currentX: Int,
+        currentY: Int,
+        savedExpandedPos: Pair<Int, Int>?,
+        draggedWhileCollapsed: Boolean
+    ): Pair<Int, Int> {
+        return if (!draggedWhileCollapsed && savedExpandedPos != null) {
+            savedExpandedPos
+        } else {
+            currentX to currentY
+        }
+    }
 }
 
 class FloatingPillOverlay(
@@ -54,13 +97,21 @@ class FloatingPillOverlay(
     private val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop
 
     private var rootView: View? = null
+    private var expandedContainer: View? = null
+    private var collapsedContainer: View? = null
     private var statusDot: View? = null
+    private var collapsedStatusDot: View? = null
     private var statusText: TextView? = null
-    private var micButton: TextView? = null
-    private var cancelButton: TextView? = null
-    private var stopButton: TextView? = null
+    private var micButton: ImageButton? = null
+    private var cancelButton: ImageButton? = null
+    private var stopButton: ImageButton? = null
+    private var collapseButton: ImageButton? = null
+    private var windowParams: WindowManager.LayoutParams? = null
     private var attached: Boolean = false
     private var temporarilyHidden: Boolean = false
+    private var collapsed: Boolean = false
+    private var savedExpandedPos: Pair<Int, Int>? = null
+    private var draggedWhileCollapsed: Boolean = false
     private var lastState: AgentSessionUiState = AgentSessionUiState()
 
     fun show() {
@@ -111,15 +162,24 @@ class FloatingPillOverlay(
         }
 
         val view = LayoutInflater.from(appContext).inflate(R.layout.view_floating_pill, null)
+        val expanded = view.findViewById<View>(R.id.pillExpandedContainer)
+        val collapsedView = view.findViewById<View>(R.id.pillCollapsedContainer)
         val dot = view.findViewById<View>(R.id.viewPillStatusDot)
+        val collapsedDot = view.findViewById<View>(R.id.viewCollapsedStatusDot)
         val status = view.findViewById<TextView>(R.id.textPillStatus)
-        val btnMic = view.findViewById<TextView>(R.id.btnPillMic)
-        val btnCancel = view.findViewById<TextView>(R.id.btnPillCancel)
-        val btnStop = view.findViewById<TextView>(R.id.btnPillStop)
+        val btnMic = view.findViewById<ImageButton>(R.id.btnPillMic)
+        val btnCancel = view.findViewById<ImageButton>(R.id.btnPillCancel)
+        val btnStop = view.findViewById<ImageButton>(R.id.btnPillStop)
+        val btnCollapse = view.findViewById<ImageButton>(R.id.btnPillCollapse)
 
         btnMic.setOnClickListener { onMicToggle() }
         btnCancel.setOnClickListener { onCancelTools() }
         btnStop.setOnClickListener { onStop() }
+        btnCollapse.setOnClickListener { setCollapsed(true) }
+
+        btnCancel.imageTintList = ColorStateList.valueOf("#FFB74D".toColorInt())
+        btnStop.imageTintList = ColorStateList.valueOf("#FF6E6E".toColorInt())
+        btnCollapse.imageTintList = ColorStateList.valueOf("#CFD8DC".toColorInt())
 
         val metrics = windowManager.currentWindowMetrics
         val bounds = metrics.bounds
@@ -179,13 +239,7 @@ class FloatingPillOverlay(
             if (clampedX != params.x || clampedY != params.y) {
                 params.x = clampedX
                 params.y = clampedY
-                try {
-                    windowManager.updateViewLayout(targetView, params)
-                } catch (_: IllegalArgumentException) {
-                    // View was detached concurrently.
-                } catch (_: SecurityException) {
-                    hideInternal()
-                }
+                updateLayoutSafely(targetView, params)
             }
         }
 
@@ -211,6 +265,9 @@ class FloatingPillOverlay(
                     val dy = event.rawY - downRawY
                     if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         dragging = true
+                        if (collapsed) {
+                            draggedWhileCollapsed = true
+                        }
                     }
                     if (dragging && attached) {
                         val currentMetrics = windowManager.currentWindowMetrics
@@ -232,18 +289,22 @@ class FloatingPillOverlay(
                         )
                         params.x = clampedX
                         params.y = clampedY
-                        try {
-                            windowManager.updateViewLayout(v, params)
-                        } catch (_: IllegalArgumentException) {
-                            // View was detached concurrently.
-                        } catch (_: SecurityException) {
-                            hideInternal()
-                        }
+                        updateLayoutSafely(v, params)
                     }
                     true
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    val wasDragging = dragging
+                    dragging = false
+                    if (!wasDragging && collapsed) {
+                        v.performClick()
+                        setCollapsed(false)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
                     dragging = false
                     true
                 }
@@ -256,17 +317,30 @@ class FloatingPillOverlay(
             mainHandler.post { clampAndUpdate(v) }
             insets
         }
+        view.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+                mainHandler.post { clampAndUpdate(v) }
+            }
+        }
 
         view.visibility = if (temporarilyHidden) View.INVISIBLE else View.VISIBLE
 
         try {
             windowManager.addView(view, params)
             rootView = view
+            expandedContainer = expanded
+            collapsedContainer = collapsedView
             statusDot = dot
+            collapsedStatusDot = collapsedDot
             statusText = status
             micButton = btnMic
             cancelButton = btnCancel
             stopButton = btnStop
+            collapseButton = btnCollapse
+            windowParams = params
+            collapsed = false
+            savedExpandedPos = null
+            draggedWhileCollapsed = false
             attached = true
             bindState(lastState)
         } catch (_: WindowManager.BadTokenException) {
@@ -275,6 +349,73 @@ class FloatingPillOverlay(
             cleanupRefs()
         } catch (_: IllegalArgumentException) {
             cleanupRefs()
+        }
+    }
+
+    private fun setCollapsed(targetCollapsed: Boolean) {
+        val view = rootView ?: return
+        val params = windowParams ?: return
+        if (!attached || collapsed == targetCollapsed) {
+            return
+        }
+
+        if (targetCollapsed) {
+            savedExpandedPos = params.x to params.y
+            draggedWhileCollapsed = false
+
+            val currentMetrics = windowManager.currentWindowMetrics
+            val screen = currentMetrics.bounds
+            val insets = currentMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            val collapsedSize = (40f * appContext.resources.displayMetrics.density).toInt()
+            val (cx, cy) = FloatingPillMath.computeCollapsedPosition(
+                expandedX = params.x,
+                expandedY = params.y,
+                expandedHeight = view.height,
+                collapsedSize = collapsedSize,
+                screenWidth = screen.width(),
+                screenHeight = screen.height(),
+                insetLeft = insets.left,
+                insetTop = insets.top,
+                insetRight = insets.right,
+                insetBottom = insets.bottom
+            )
+
+            collapsed = true
+            expandedContainer?.visibility = View.GONE
+            collapsedContainer?.visibility = View.VISIBLE
+            view.contentDescription = appContext.getString(R.string.cd_pill_expand)
+            params.x = cx
+            params.y = cy
+            updateLayoutSafely(view, params)
+        } else {
+            val (ex, ey) = FloatingPillMath.resolveExpandTargetPosition(
+                currentX = params.x,
+                currentY = params.y,
+                savedExpandedPos = savedExpandedPos,
+                draggedWhileCollapsed = draggedWhileCollapsed
+            )
+
+            collapsed = false
+            savedExpandedPos = null
+            draggedWhileCollapsed = false
+            collapsedContainer?.visibility = View.GONE
+            expandedContainer?.visibility = View.VISIBLE
+            view.contentDescription = null
+            params.x = ex
+            params.y = ey
+            updateLayoutSafely(view, params)
+        }
+    }
+
+    private fun updateLayoutSafely(view: View, params: WindowManager.LayoutParams) {
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: IllegalArgumentException) {
+            // View was detached concurrently.
+        } catch (_: SecurityException) {
+            hideInternal()
         }
     }
 
@@ -294,8 +435,14 @@ class FloatingPillOverlay(
 
     private fun bindState(state: AgentSessionUiState) {
         statusText?.text = state.statusText
-        micButton?.text = appContext.getString(
-            if (state.micMuted) R.string.pill_mic_muted else R.string.pill_mic
+        micButton?.setImageResource(
+            if (state.micMuted) R.drawable.ic_pill_mic_off else R.drawable.ic_pill_mic
+        )
+        micButton?.imageTintList = ColorStateList.valueOf(
+            if (state.micMuted) "#FF8A80".toColorInt() else Color.WHITE
+        )
+        micButton?.contentDescription = appContext.getString(
+            if (state.micMuted) R.string.btn_unmute_mic else R.string.btn_mute_mic
         )
         cancelButton?.visibility =
             if (state.activityState == "tool_running") View.VISIBLE else View.GONE
@@ -317,16 +464,25 @@ class FloatingPillOverlay(
                 "#4CAF50".toColorInt()
             else -> "#9E9E9E".toColorInt()
         }
-        (statusDot?.background as? GradientDrawable)?.setColor(dotColor)
+        (statusDot?.background?.mutate() as? GradientDrawable)?.setColor(dotColor)
+        (collapsedStatusDot?.background?.mutate() as? GradientDrawable)?.setColor(dotColor)
     }
 
     private fun cleanupRefs() {
         rootView = null
+        expandedContainer = null
+        collapsedContainer = null
         statusDot = null
+        collapsedStatusDot = null
         statusText = null
         micButton = null
         cancelButton = null
         stopButton = null
+        collapseButton = null
+        windowParams = null
+        collapsed = false
+        savedExpandedPos = null
+        draggedWhileCollapsed = false
         attached = false
     }
 

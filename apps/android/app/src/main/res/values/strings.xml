@@ -96,10 +96,11 @@
     <string name="err_start_service_failed">Không thể khởi động dịch vụ nền trợ lý (hệ thống từ chối hoặc thiếu quyền).</string>
     <string name="err_open_permission_settings">Không thể mở màn hình cài đặt quyền trên thiết bị này.</string>
 
-    <string name="pill_mic">Mic</string>
-    <string name="pill_mic_muted">Tắt</string>
-    <string name="pill_cancel">Hủy</string>
     <string name="pill_stop">Dừng</string>
+    <string name="cd_pill_cancel">Hủy thao tác đang chạy</string>
+    <string name="cd_pill_stop">Dừng trợ lý</string>
+    <string name="cd_pill_collapse">Thu nhỏ cửa sổ nổi</string>
+    <string name="cd_pill_expand">Mở rộng cửa sổ nổi</string>
 
     <string name="accessibility_service_description">Cho phép trợ lý AI đọc nội dung màn hình, chụp ảnh màn hình và thực hiện thao tác chạm, cuộn, kéo thả hoặc điều hướng thay bạn khi được yêu cầu.</string>
 </resources>
