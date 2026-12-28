@@ -60,6 +60,14 @@ abstract class BaseAgentConfigStore(context: Context) {
             prefs.getString(KEY_GROUNDING_PROVIDER, "").orEmpty()
         )
 
+        val rawGroundingBaseUrl = prefs.getString(KEY_GROUNDING_BASE_URL, "") ?: ""
+        val groundingBaseUrl =
+            if (groundingProvider == CoreAgentConfig.GROUNDING_PROVIDER_GOOGLE || groundingProvider.isEmpty()) {
+                ""
+            } else {
+                rawGroundingBaseUrl
+            }
+
         return CoreAgentConfigData(
             geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, "") ?: "",
             voice = prefs.getString(KEY_VOICE, VariantIdentity.DEFAULT_VOICE)
@@ -68,9 +76,6 @@ abstract class BaseAgentConfigStore(context: Context) {
             thinkingLevel = thinkingLevel,
             mediaResolution = mediaResolution,
             tavilyApiKey = prefs.getString(KEY_TAVILY_API_KEY, "") ?: "",
-            tavilyApiUrl = prefs.getString(KEY_TAVILY_API_URL, CoreAgentConfig.DEFAULT_TAVILY_API_URL)
-                ?.takeIf { it.isNotBlank() }
-                ?: CoreAgentConfig.DEFAULT_TAVILY_API_URL,
             maxToolCallsPerTurn = prefs.getInt(
                 KEY_MAX_TOOL_CALLS_PER_TURN,
                 CoreAgentConfig.DEFAULT_MAX_TOOL_CALLS_PER_TURN
@@ -82,7 +87,6 @@ abstract class BaseAgentConfigStore(context: Context) {
                 webSearch = prefs.getBoolean(KEY_TOOL_WEB_SEARCH, true),
                 typeText = prefs.getBoolean(KEY_TOOL_TYPE_TEXT, true),
                 clipboard = prefs.getBoolean(KEY_TOOL_CLIPBOARD, true),
-                wait = prefs.getBoolean(KEY_TOOL_WAIT, true),
                 clickScreen = prefs.getBoolean(KEY_TOOL_CLICK_SCREEN, true),
                 scrollScreen = prefs.getBoolean(KEY_TOOL_SCROLL_SCREEN, true),
                 dragScreen = prefs.getBoolean(KEY_TOOL_DRAG_SCREEN, true),
@@ -90,7 +94,7 @@ abstract class BaseAgentConfigStore(context: Context) {
                 deviceControl = prefs.getBoolean(KEY_TOOL_DEVICE_CONTROL, true)
             ),
             groundingProvider = groundingProvider,
-            groundingBaseUrl = prefs.getString(KEY_GROUNDING_BASE_URL, "") ?: "",
+            groundingBaseUrl = groundingBaseUrl,
             groundingModel = prefs.getString(KEY_GROUNDING_MODEL, "") ?: "",
             groundingApiKey = prefs.getString(KEY_GROUNDING_API_KEY, "") ?: "",
             groundingTimeoutMs = prefs.getString(KEY_GROUNDING_TIMEOUT_MS, "") ?: "",
@@ -99,27 +103,29 @@ abstract class BaseAgentConfigStore(context: Context) {
     }
 
     private fun saveCore(editor: SharedPreferences.Editor, config: CoreAgentConfig) {
+        val groundingProvider = CoreAgentConfig.normalizeGroundingProvider(config.groundingProvider)
+        val groundingBaseUrl =
+            if (groundingProvider == CoreAgentConfig.GROUNDING_PROVIDER_GOOGLE || groundingProvider.isEmpty()) {
+                ""
+            } else {
+                config.groundingBaseUrl.trim()
+            }
         editor.putString(KEY_GEMINI_API_KEY, config.geminiApiKey.trim())
         editor.putString(KEY_VOICE, config.voice.trim())
         editor.putString(KEY_THINKING_LEVEL, config.thinkingLevel.trim().lowercase())
         editor.putString(KEY_MEDIA_RESOLUTION, config.mediaResolution.trim().lowercase())
         editor.putString(KEY_TAVILY_API_KEY, config.tavilyApiKey.trim())
-        editor.putString(KEY_TAVILY_API_URL, config.tavilyApiUrl.trim())
         editor.putInt(KEY_MAX_TOOL_CALLS_PER_TURN, config.maxToolCallsPerTurn)
         editor.putBoolean(KEY_TOOL_WEB_SEARCH, config.enabledTools.webSearch)
         editor.putBoolean(KEY_TOOL_TYPE_TEXT, config.enabledTools.typeText)
         editor.putBoolean(KEY_TOOL_CLIPBOARD, config.enabledTools.clipboard)
-        editor.putBoolean(KEY_TOOL_WAIT, config.enabledTools.wait)
         editor.putBoolean(KEY_TOOL_CLICK_SCREEN, config.enabledTools.clickScreen)
         editor.putBoolean(KEY_TOOL_SCROLL_SCREEN, config.enabledTools.scrollScreen)
         editor.putBoolean(KEY_TOOL_DRAG_SCREEN, config.enabledTools.dragScreen)
         editor.putBoolean(KEY_TOOL_SYSTEM_CONTROL, config.enabledTools.systemControl)
         editor.putBoolean(KEY_TOOL_DEVICE_CONTROL, config.enabledTools.deviceControl)
-        editor.putString(
-            KEY_GROUNDING_PROVIDER,
-            CoreAgentConfig.normalizeGroundingProvider(config.groundingProvider)
-        )
-        editor.putString(KEY_GROUNDING_BASE_URL, config.groundingBaseUrl.trim())
+        editor.putString(KEY_GROUNDING_PROVIDER, groundingProvider)
+        editor.putString(KEY_GROUNDING_BASE_URL, groundingBaseUrl)
         editor.putString(KEY_GROUNDING_MODEL, config.groundingModel.trim())
         editor.putString(KEY_GROUNDING_API_KEY, config.groundingApiKey.trim())
         editor.putString(KEY_GROUNDING_TIMEOUT_MS, config.groundingTimeoutMs.trim())
@@ -134,12 +140,10 @@ abstract class BaseAgentConfigStore(context: Context) {
         private const val KEY_THINKING_LEVEL = "thinking_level"
         private const val KEY_MEDIA_RESOLUTION = "media_resolution"
         private const val KEY_TAVILY_API_KEY = "tavily_api_key"
-        private const val KEY_TAVILY_API_URL = "tavily_api_url"
         private const val KEY_MAX_TOOL_CALLS_PER_TURN = "max_tool_calls_per_turn"
         private const val KEY_TOOL_WEB_SEARCH = "tool_web_search_enabled"
         private const val KEY_TOOL_TYPE_TEXT = "tool_type_text_enabled"
         private const val KEY_TOOL_CLIPBOARD = "tool_clipboard_enabled"
-        private const val KEY_TOOL_WAIT = "tool_wait_enabled"
         private const val KEY_TOOL_CLICK_SCREEN = "tool_click_screen_enabled"
         private const val KEY_TOOL_SCROLL_SCREEN = "tool_scroll_screen_enabled"
         private const val KEY_TOOL_DRAG_SCREEN = "tool_drag_screen_enabled"

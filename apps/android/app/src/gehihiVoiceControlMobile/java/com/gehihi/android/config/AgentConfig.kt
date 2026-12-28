@@ -8,7 +8,6 @@ data class AgentConfig(
     override val thinkingLevel: String = CoreAgentConfig.DEFAULT_THINKING_LEVEL,
     override val mediaResolution: String = CoreAgentConfig.DEFAULT_MEDIA_RESOLUTION,
     override val tavilyApiKey: String = "",
-    override val tavilyApiUrl: String = CoreAgentConfig.DEFAULT_TAVILY_API_URL,
     override val maxToolCallsPerTurn: Int = CoreAgentConfig.DEFAULT_MAX_TOOL_CALLS_PER_TURN,
     override val enabledTools: EnabledToolsConfig = EnabledToolsConfig(),
     override val groundingProvider: String = "",
@@ -20,7 +19,26 @@ data class AgentConfig(
 ) : CoreAgentConfig {
     fun secondarySummaryValue(): String = mediaResolution
 
-    fun validate(): List<String> = buildList { validateCore(this) }
+    fun normalized(): AgentConfig = fromCore(normalizedCoreData())
+
+    fun isDifferentFromDefaults(preserveApiKeys: Boolean = true): Boolean {
+        val baseline = if (preserveApiKeys) {
+            defaults().copy(
+                geminiApiKey = geminiApiKey,
+                tavilyApiKey = tavilyApiKey
+            )
+        } else {
+            defaults()
+        }
+        return normalized() != baseline.normalized()
+    }
+
+    fun validate(): List<String> = buildList {
+        validateCore(this)
+        if (voice.isNotBlank() && voice.trim() !in SUPPORTED_VOICES) {
+            add("Giọng nói không hợp lệ.")
+        }
+    }
 
     fun toBridgeConfig(): AndroidSessionConfig = AndroidSessionConfig(
         geminiApiKey = geminiApiKey.trim(),
@@ -35,7 +53,6 @@ data class AgentConfig(
         greetOnConnect = true,
         enableAudio = true,
         tavilyApiKey = tavilyApiKey.trim().takeIf { it.isNotEmpty() },
-        tavilyApiUrl = tavilyApiUrl.trim().ifEmpty { CoreAgentConfig.DEFAULT_TAVILY_API_URL },
         grounding = toGroundingBridgeConfig()
     )
 
@@ -43,6 +60,16 @@ data class AgentConfig(
 
     companion object {
         const val DEFAULT_VOICE = VariantIdentity.DEFAULT_VOICE
+        val SUPPORTED_VOICES = listOf(
+            "Aoede",
+            "Zephyr",
+            "Puck",
+            "Charon",
+            "Kore",
+            "Fenrir",
+            "Leda",
+            "Orus"
+        )
 
         fun defaults(): AgentConfig = AgentConfig()
 
@@ -52,7 +79,6 @@ data class AgentConfig(
             thinkingLevel = core.thinkingLevel,
             mediaResolution = core.mediaResolution,
             tavilyApiKey = core.tavilyApiKey,
-            tavilyApiUrl = core.tavilyApiUrl,
             maxToolCallsPerTurn = core.maxToolCallsPerTurn,
             enabledTools = core.enabledTools,
             groundingProvider = core.groundingProvider,

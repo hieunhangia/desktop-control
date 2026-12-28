@@ -272,7 +272,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateSessionControlState() {
         val session = lastSessionState
         val isActive = session.phase == SessionPhase.STARTING || session.phase == SessionPhase.RUNNING
-        val configValid = currentConfig.validate().isEmpty()
+        val validationErrors = currentConfig.validate()
+        val configValid = validationErrors.isEmpty()
         val permissionsReady = lastPermissionStatus.allGranted
 
         binding.btnStartAssistant.text = getString(
@@ -293,6 +294,11 @@ class MainActivity : AppCompatActivity() {
         updatingScreenSwitch = false
 
         val errorMsg = session.lastError?.takeIf { it.isNotBlank() }
+            ?: if (!isActive && session.phase != SessionPhase.ERROR && validationErrors.isNotEmpty()) {
+                validationErrors.joinToString("\n")
+            } else {
+                null
+            }
         if (errorMsg != null) {
             binding.textSessionError.visibility = View.VISIBLE
             binding.textSessionError.text = errorMsg

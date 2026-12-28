@@ -99,7 +99,6 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
         bindVariantConfig(config)
 
         binding.inputTavilyApiKey.setText(config.tavilyApiKey)
-        binding.inputTavilyApiUrl.setText(config.tavilyApiUrl)
 
         val groundingSelection = config.groundingProvider.ifBlank { CoreAgentConfig.GROUNDING_PROVIDER_OFF }
         binding.inputGroundingProvider.setText(groundingSelection, false)
@@ -115,7 +114,6 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
         binding.switchToolWebSearch.isChecked = config.enabledTools.webSearch
         binding.switchToolTypeText.isChecked = config.enabledTools.typeText
         binding.switchToolClipboard.isChecked = config.enabledTools.clipboard
-        binding.switchToolWait.isChecked = config.enabledTools.wait
         binding.switchToolClickScreen.isChecked = config.enabledTools.clickScreen
         binding.switchToolScrollScreen.isChecked = config.enabledTools.scrollScreen
         binding.switchToolDragScreen.isChecked = config.enabledTools.dragScreen
@@ -185,15 +183,17 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
             .ifEmpty { CoreAgentConfig.DEFAULT_THINKING_LEVEL }
         val mediaResolution = binding.inputMediaResolution.text?.toString().orEmpty().trim()
             .ifEmpty { CoreAgentConfig.DEFAULT_MEDIA_RESOLUTION }
-        val tavilyApiUrl = binding.inputTavilyApiUrl.text?.toString().orEmpty().trim()
-            .ifEmpty { CoreAgentConfig.DEFAULT_TAVILY_API_URL }
 
         val rawGroundingProvider = binding.inputGroundingProvider.text?.toString().orEmpty().trim().lowercase()
         val groundingEnabled =
             rawGroundingProvider.isNotEmpty() && rawGroundingProvider != CoreAgentConfig.GROUNDING_PROVIDER_OFF
         val groundingProvider = if (groundingEnabled) rawGroundingProvider else ""
         val groundingBaseUrl =
-            if (groundingEnabled) binding.inputGroundingBaseUrl.text?.toString().orEmpty().trim() else ""
+            if (groundingEnabled && groundingProvider != CoreAgentConfig.GROUNDING_PROVIDER_GOOGLE) {
+                binding.inputGroundingBaseUrl.text?.toString().orEmpty().trim()
+            } else {
+                ""
+            }
         val groundingModel =
             if (groundingEnabled) binding.inputGroundingModel.text?.toString().orEmpty().trim() else ""
         val groundingApiKey =
@@ -207,13 +207,11 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
             thinkingLevel = thinkingLevel,
             mediaResolution = mediaResolution,
             tavilyApiKey = binding.inputTavilyApiKey.text?.toString().orEmpty(),
-            tavilyApiUrl = tavilyApiUrl,
             maxToolCallsPerTurn = parsedMaxToolCalls,
             enabledTools = EnabledToolsConfig(
                 webSearch = binding.switchToolWebSearch.isChecked,
                 typeText = binding.switchToolTypeText.isChecked,
                 clipboard = binding.switchToolClipboard.isChecked,
-                wait = binding.switchToolWait.isChecked,
                 clickScreen = binding.switchToolClickScreen.isChecked,
                 scrollScreen = binding.switchToolScrollScreen.isChecked,
                 dragScreen = binding.switchToolDragScreen.isChecked,

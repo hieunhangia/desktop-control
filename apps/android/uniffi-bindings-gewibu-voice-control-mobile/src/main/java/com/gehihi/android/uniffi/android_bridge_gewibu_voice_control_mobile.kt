@@ -2265,8 +2265,6 @@ data class AndroidSessionConfig (
     , 
     var `tavilyApiKey`: kotlin.String?
     , 
-    var `tavilyApiUrl`: kotlin.String?
-    , 
     var `grounding`: AndroidGroundingConfig?
     
 ){
@@ -2297,7 +2295,6 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
-            FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypeAndroidGroundingConfig.read(buf),
         )
     }
@@ -2316,7 +2313,6 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.allocationSize(value.`greetOnConnect`) +
             FfiConverterBoolean.allocationSize(value.`enableAudio`) +
             FfiConverterOptionalString.allocationSize(value.`tavilyApiKey`) +
-            FfiConverterOptionalString.allocationSize(value.`tavilyApiUrl`) +
             FfiConverterOptionalTypeAndroidGroundingConfig.allocationSize(value.`grounding`)
     )
 
@@ -2334,7 +2330,6 @@ public object FfiConverterTypeAndroidSessionConfig: FfiConverterRustBuffer<Andro
             FfiConverterBoolean.write(value.`greetOnConnect`, buf)
             FfiConverterBoolean.write(value.`enableAudio`, buf)
             FfiConverterOptionalString.write(value.`tavilyApiKey`, buf)
-            FfiConverterOptionalString.write(value.`tavilyApiUrl`, buf)
             FfiConverterOptionalTypeAndroidGroundingConfig.write(value.`grounding`, buf)
     }
 }
@@ -2464,8 +2459,6 @@ data class AndroidToolsEnableConfig (
     , 
     var `clipboard`: kotlin.Boolean
     , 
-    var `wait`: kotlin.Boolean
-    , 
     var `clickScreen`: kotlin.Boolean
     , 
     var `scrollScreen`: kotlin.Boolean
@@ -2499,7 +2492,6 @@ public object FfiConverterTypeAndroidToolsEnableConfig: FfiConverterRustBuffer<A
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -2507,7 +2499,6 @@ public object FfiConverterTypeAndroidToolsEnableConfig: FfiConverterRustBuffer<A
             FfiConverterBoolean.allocationSize(value.`webSearch`) +
             FfiConverterBoolean.allocationSize(value.`typeText`) +
             FfiConverterBoolean.allocationSize(value.`clipboard`) +
-            FfiConverterBoolean.allocationSize(value.`wait`) +
             FfiConverterBoolean.allocationSize(value.`clickScreen`) +
             FfiConverterBoolean.allocationSize(value.`scrollScreen`) +
             FfiConverterBoolean.allocationSize(value.`dragScreen`) +
@@ -2519,7 +2510,6 @@ public object FfiConverterTypeAndroidToolsEnableConfig: FfiConverterRustBuffer<A
             FfiConverterBoolean.write(value.`webSearch`, buf)
             FfiConverterBoolean.write(value.`typeText`, buf)
             FfiConverterBoolean.write(value.`clipboard`, buf)
-            FfiConverterBoolean.write(value.`wait`, buf)
             FfiConverterBoolean.write(value.`clickScreen`, buf)
             FfiConverterBoolean.write(value.`scrollScreen`, buf)
             FfiConverterBoolean.write(value.`dragScreen`, buf)

@@ -76,4 +76,40 @@ class AgentConfigTest {
         assertTrue(rendered.contains("voiceChestCutDb=-4.5"))
         assertFalse(rendered.contains("gem-secret-123"))
     }
+
+    @Test
+    fun validate_acceptsFreeTextVoice() {
+        val cfg = AgentConfig(
+            geminiApiKey = "k",
+            voice = "custom-anime-voice-42",
+            enabledTools = EnabledToolsConfig(webSearch = false)
+        )
+        assertTrue(cfg.validate().isEmpty())
+    }
+
+    @Test
+    fun normalizedAndDifferentFromDefaults_handlesVoiceFxOff() {
+        val offWithStaleOverrides = AgentConfig.defaults().copy(
+            geminiApiKey = "gem",
+            tavilyApiKey = "tvly",
+            voiceFxPreset = "  OFF  ",
+            voicePitchSemitones = "  2.5  ",
+            voiceFormantBrightness = " 0.3 ",
+            voiceChestCutDb = " -3.0 "
+        ).normalized()
+        assertEquals("off", offWithStaleOverrides.voiceFxPreset)
+        assertEquals("", offWithStaleOverrides.voicePitchSemitones)
+        assertEquals("", offWithStaleOverrides.voiceFormantBrightness)
+        assertEquals("", offWithStaleOverrides.voiceChestCutDb)
+
+        val defaultWithKeys = AgentConfig.defaults().copy(
+            geminiApiKey = "gem",
+            tavilyApiKey = "tvly"
+        )
+        assertFalse(defaultWithKeys.isDifferentFromDefaults(preserveApiKeys = true))
+        assertTrue(defaultWithKeys.isDifferentFromDefaults(preserveApiKeys = false))
+
+        val changedFx = defaultWithKeys.copy(voiceFxPreset = "anime_soft")
+        assertTrue(changedFx.isDifferentFromDefaults(preserveApiKeys = true))
+    }
 }

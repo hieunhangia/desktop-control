@@ -30,7 +30,6 @@
     <string name="hint_thinking_level">Mức suy luận (minimal / low / medium / high)</string>
     <string name="hint_media_resolution">Độ phân giải media (low / medium / high / auto)</string>
     <string name="hint_tavily_api_key">Tavily API Key (tuỳ chọn)</string>
-    <string name="hint_tavily_api_url">Tavily API URL</string>
     <string name="hint_grounding_provider">Loại LLM API (off / openai-compatible / google-ai-studio)</string>
     <string name="hint_grounding_base_url_openai">Base URL (bắt buộc, vd: https://api.openai.com/v1)</string>
     <string name="hint_grounding_base_url_google">Base URL (tuỳ chọn, mặc định: generativelanguage.googleapis.com)</string>
@@ -44,7 +43,6 @@
     <string name="label_tool_web_search">Tìm kiếm web</string>
     <string name="label_tool_type_text">Nhập văn bản</string>
     <string name="label_tool_clipboard">Bảng nhớ tạm</string>
-    <string name="label_tool_wait">Chờ</string>
     <string name="label_tool_click_screen">Chạm màn hình LLM fallback</string>
     <string name="label_tool_scroll_screen">Cuộn màn hình</string>
     <string name="label_tool_drag_screen">Kéo thả màn hình</string>

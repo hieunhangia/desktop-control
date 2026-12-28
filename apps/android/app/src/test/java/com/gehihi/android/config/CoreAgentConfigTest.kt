@@ -16,7 +16,6 @@ class CoreAgentConfigTest {
         assertEquals(CoreAgentConfig.DEFAULT_THINKING_LEVEL, config.thinkingLevel)
         assertEquals(CoreAgentConfig.DEFAULT_MEDIA_RESOLUTION, config.mediaResolution)
         assertEquals("", config.tavilyApiKey)
-        assertEquals(CoreAgentConfig.DEFAULT_TAVILY_API_URL, config.tavilyApiUrl)
         assertEquals(CoreAgentConfig.DEFAULT_MAX_TOOL_CALLS_PER_TURN, config.maxToolCallsPerTurn)
         assertEquals("", config.groundingProvider)
         assertEquals("", config.groundingBaseUrl)
@@ -34,7 +33,6 @@ class CoreAgentConfigTest {
         assertTrue(tools.webSearch)
         assertTrue(tools.typeText)
         assertTrue(tools.clipboard)
-        assertTrue(tools.wait)
         assertTrue(tools.clickScreen)
         assertTrue(tools.scrollScreen)
         assertTrue(tools.dragScreen)
@@ -50,35 +48,67 @@ class CoreAgentConfigTest {
 
     @Test
     fun validate_acceptsMinimalValidConfig() {
-        val config = AgentConfig(geminiApiKey = "test-key")
+        val config = AgentConfig(geminiApiKey = "test-key", tavilyApiKey = "tvly-key")
         assertTrue(config.validate().isEmpty())
+
+        val webSearchOff = AgentConfig(
+            geminiApiKey = "test-key",
+            tavilyApiKey = "   ",
+            enabledTools = EnabledToolsConfig(webSearch = false)
+        )
+        assertTrue(webSearchOff.validate().isEmpty())
+    }
+
+    @Test
+    fun validate_requiresTavilyApiKeyWhenWebSearchEnabled() {
+        val missingKey = AgentConfig(
+            geminiApiKey = "k",
+            tavilyApiKey = "",
+            enabledTools = EnabledToolsConfig(webSearch = true)
+        )
+        assertTrue(missingKey.validate().any { it.contains("Tavily") })
+
+        val blankKey = AgentConfig(
+            geminiApiKey = "k",
+            tavilyApiKey = "   ",
+            enabledTools = EnabledToolsConfig(webSearch = true)
+        )
+        assertTrue(blankKey.validate().any { it.contains("Tavily") })
+
+        val disabled = AgentConfig(
+            geminiApiKey = "k",
+            tavilyApiKey = "",
+            enabledTools = EnabledToolsConfig(webSearch = false)
+        )
+        assertTrue(disabled.validate().isEmpty())
     }
 
     @Test
     fun validate_rejectsBlankOrInvalidThinkingLevelAndMediaResolution() {
-        assertFalse(AgentConfig(geminiApiKey = "k", thinkingLevel = "").validate().isEmpty())
-        assertFalse(AgentConfig(geminiApiKey = "k", thinkingLevel = "ultra").validate().isEmpty())
-        assertFalse(AgentConfig(geminiApiKey = "k", mediaResolution = "4k").validate().isEmpty())
-        assertTrue(AgentConfig(geminiApiKey = "k", mediaResolution = "auto").validate().isEmpty())
+        val noWeb = EnabledToolsConfig(webSearch = false)
+        assertFalse(AgentConfig(geminiApiKey = "k", thinkingLevel = "", enabledTools = noWeb).validate().isEmpty())
+        assertFalse(AgentConfig(geminiApiKey = "k", thinkingLevel = "ultra", enabledTools = noWeb).validate().isEmpty())
+        assertFalse(AgentConfig(geminiApiKey = "k", mediaResolution = "4k", enabledTools = noWeb).validate().isEmpty())
+        assertTrue(AgentConfig(geminiApiKey = "k", mediaResolution = "auto", enabledTools = noWeb).validate().isEmpty())
     }
 
     @Test
-    fun validate_rejectsInvalidTavilyUrlAndToolBudget() {
-        assertFalse(AgentConfig(geminiApiKey = "k", tavilyApiUrl = "ftp://example.com").validate().isEmpty())
-        assertFalse(AgentConfig(geminiApiKey = "k", tavilyApiUrl = "not-a-url").validate().isEmpty())
-        assertFalse(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 0).validate().isEmpty())
-        assertFalse(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 501).validate().isEmpty())
-        assertTrue(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 1).validate().isEmpty())
-        assertTrue(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 500).validate().isEmpty())
+    fun validate_rejectsInvalidToolBudget() {
+        val noWeb = EnabledToolsConfig(webSearch = false)
+        assertFalse(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 0, enabledTools = noWeb).validate().isEmpty())
+        assertFalse(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 501, enabledTools = noWeb).validate().isEmpty())
+        assertTrue(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 1, enabledTools = noWeb).validate().isEmpty())
+        assertTrue(AgentConfig(geminiApiKey = "k", maxToolCallsPerTurn = 500, enabledTools = noWeb).validate().isEmpty())
     }
 
     @Test
     fun validate_acceptsGroundingDisabledAndValidProviders() {
-        val disabled = AgentConfig(geminiApiKey = "k")
+        val noWeb = EnabledToolsConfig(webSearch = false)
+        val disabled = AgentConfig(geminiApiKey = "k", enabledTools = noWeb)
         assertTrue(disabled.validate().isEmpty())
         assertNull(disabled.toGroundingBridgeConfig())
 
-        val offProvider = AgentConfig(geminiApiKey = "k", groundingProvider = "off")
+        val offProvider = AgentConfig(geminiApiKey = "k", groundingProvider = "off", enabledTools = noWeb)
         assertFalse(offProvider.hasAnyGroundingConfig())
         assertFalse(offProvider.isGroundingConfigured())
         assertTrue(offProvider.validate().isEmpty())
@@ -86,6 +116,7 @@ class CoreAgentConfigTest {
 
         val openaiNoKey = AgentConfig(
             geminiApiKey = "k",
+            enabledTools = noWeb,
             groundingProvider = "  OpenAI-Compatible  ",
             groundingBaseUrl = "  http://192.168.1.10:8080/v1  ",
             groundingModel = "  gpt-4o-mini  ",
@@ -104,6 +135,7 @@ class CoreAgentConfigTest {
 
         val openaiWithKeyAndTimeout = AgentConfig(
             geminiApiKey = "k",
+            enabledTools = noWeb,
             groundingProvider = "openai-compatible",
             groundingBaseUrl = "https://api.openai.com/v1",
             groundingModel = "gpt-4o-mini",
@@ -118,6 +150,7 @@ class CoreAgentConfigTest {
 
         val googleDefaultUrl = AgentConfig(
             geminiApiKey = "k",
+            enabledTools = noWeb,
             groundingProvider = "  Google-AI-Studio  ",
             groundingBaseUrl = "   ",
             groundingModel = "  models/gemini-2.5-flash  ",
@@ -135,14 +168,15 @@ class CoreAgentConfigTest {
 
         val googleCustomUrl = AgentConfig(
             geminiApiKey = "k",
+            enabledTools = noWeb,
             groundingProvider = "google-ai-studio",
             groundingBaseUrl = "https://generativelanguage.example.com",
             groundingModel = "gemini-2.5-flash",
             groundingApiKey = "google-key"
         )
-        assertTrue(googleCustomUrl.isGroundingConfigured())
-        assertTrue(googleCustomUrl.validate().isEmpty())
-        assertEquals("https://generativelanguage.example.com", googleCustomUrl.toGroundingBridgeConfig()?.baseUrl)
+        assertFalse(googleCustomUrl.isGroundingConfigured())
+        assertTrue(googleCustomUrl.validate().any { it.contains("Google AI Studio") })
+        assertNull(googleCustomUrl.toGroundingBridgeConfig()?.baseUrl)
     }
 
     @Test
@@ -214,12 +248,12 @@ class CoreAgentConfigTest {
         val badGoogleUrl = AgentConfig(
             geminiApiKey = "k",
             groundingProvider = "google-ai-studio",
-            groundingBaseUrl = "ftp://bad.example.com",
+            groundingBaseUrl = "https://custom.example.com",
             groundingModel = "gemini-2.5-flash",
             groundingApiKey = "google-key"
         )
         assertFalse(badGoogleUrl.isGroundingConfigured())
-        assertTrue(badGoogleUrl.validate().any { it.contains("Google AI Studio Base URL") })
+        assertTrue(badGoogleUrl.validate().any { it.contains("Google AI Studio dùng địa chỉ máy chủ mặc định") })
 
         for (badTimeout in listOf("0", "-1", "abc")) {
             val cfg = AgentConfig(
@@ -246,7 +280,6 @@ class CoreAgentConfigTest {
         assertEquals(VariantIdentity.DEFAULT_VOICE, bridge.voice)
         assertEquals(CoreAgentConfig.DEFAULT_THINKING_LEVEL, bridge.thinkingLevel)
         assertEquals(CoreAgentConfig.DEFAULT_MEDIA_RESOLUTION, bridge.mediaResolution)
-        assertEquals(CoreAgentConfig.DEFAULT_TAVILY_API_URL, bridge.tavilyApiUrl)
         assertEquals(50u, bridge.maxToolCallsPerTurn)
         assertNull(bridge.tavilyApiKey)
         assertNull(bridge.grounding)
@@ -262,7 +295,6 @@ class CoreAgentConfigTest {
             thinkingLevel = "HIGH",
             mediaResolution = "auto",
             tavilyApiKey = "tvly-123",
-            tavilyApiUrl = "https://tavily.local/search",
             maxToolCallsPerTurn = 120,
             enabledTools = EnabledToolsConfig(
                 webSearch = false,
@@ -280,7 +312,6 @@ class CoreAgentConfigTest {
         assertEquals("high", bridge.thinkingLevel)
         assertEquals("auto", bridge.mediaResolution)
         assertEquals("tvly-123", bridge.tavilyApiKey)
-        assertEquals("https://tavily.local/search", bridge.tavilyApiUrl)
         assertEquals(120u, bridge.maxToolCallsPerTurn)
         assertEquals("openai-compatible", bridge.grounding?.provider)
         assertEquals("http://127.0.0.1:8080/v1", bridge.grounding?.baseUrl)
@@ -325,5 +356,59 @@ class CoreAgentConfigTest {
         assertTrue(blankRendered.contains("tavilyApiKey=, "))
         assertTrue(blankRendered.contains("groundingApiKey=, "))
         assertFalse(blankRendered.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun normalizedCoreData_trimsAndClearsUnusedGroundingFields() {
+        val off = AgentConfig(
+            geminiApiKey = "  gem  ",
+            voice = "  Puck  ",
+            thinkingLevel = "  HIGH  ",
+            mediaResolution = "  AUTO  ",
+            tavilyApiKey = "  tvly  ",
+            groundingProvider = "  OFF  ",
+            groundingBaseUrl = "  http://127.0.0.1:8080/v1  ",
+            groundingModel = "  gpt-4o-mini  ",
+            groundingApiKey = "  gk  ",
+            groundingTimeoutMs = "  1234  "
+        ).normalizedCoreData()
+        assertEquals("gem", off.geminiApiKey)
+        assertEquals("Puck", off.voice)
+        assertEquals("high", off.thinkingLevel)
+        assertEquals("auto", off.mediaResolution)
+        assertEquals("tvly", off.tavilyApiKey)
+        assertEquals("", off.groundingProvider)
+        assertEquals("", off.groundingBaseUrl)
+        assertEquals("", off.groundingModel)
+        assertEquals("", off.groundingApiKey)
+        assertEquals("", off.groundingTimeoutMs)
+
+        val google = AgentConfig(
+            geminiApiKey = "gem",
+            groundingProvider = "  Google-AI-Studio  ",
+            groundingBaseUrl = "  https://proxy.example.com  ",
+            groundingModel = "  gemini-2.5-flash  ",
+            groundingApiKey = "  gk  ",
+            groundingTimeoutMs = "  5000  "
+        ).normalizedCoreData()
+        assertEquals("google-ai-studio", google.groundingProvider)
+        assertEquals("", google.groundingBaseUrl)
+        assertEquals("gemini-2.5-flash", google.groundingModel)
+        assertEquals("gk", google.groundingApiKey)
+        assertEquals("5000", google.groundingTimeoutMs)
+
+        val openai = AgentConfig(
+            geminiApiKey = "gem",
+            groundingProvider = "  OpenAI-Compatible  ",
+            groundingBaseUrl = "  http://127.0.0.1:8080/v1  ",
+            groundingModel = "  gpt-4o-mini  ",
+            groundingApiKey = "  gk  ",
+            groundingTimeoutMs = "  5000  "
+        ).normalizedCoreData()
+        assertEquals("openai-compatible", openai.groundingProvider)
+        assertEquals("http://127.0.0.1:8080/v1", openai.groundingBaseUrl)
+        assertEquals("gpt-4o-mini", openai.groundingModel)
+        assertEquals("gk", openai.groundingApiKey)
+        assertEquals("5000", openai.groundingTimeoutMs)
     }
 }

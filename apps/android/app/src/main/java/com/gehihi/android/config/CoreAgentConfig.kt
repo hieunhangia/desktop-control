@@ -9,7 +9,6 @@ interface CoreAgentConfig {
     val thinkingLevel: String
     val mediaResolution: String
     val tavilyApiKey: String
-    val tavilyApiUrl: String
     val maxToolCallsPerTurn: Int
     val enabledTools: EnabledToolsConfig
     val groundingProvider: String
@@ -37,9 +36,14 @@ interface CoreAgentConfig {
 
     fun toGroundingBridgeConfig(): AndroidGroundingConfig? {
         if (!hasAnyGroundingConfig()) return null
+        val provider = normalizeGroundingProvider(groundingProvider)
         return AndroidGroundingConfig(
-            provider = normalizeGroundingProvider(groundingProvider),
-            baseUrl = groundingBaseUrl.trim().takeIf { it.isNotEmpty() },
+            provider = provider,
+            baseUrl = if (provider == GROUNDING_PROVIDER_GOOGLE) {
+                null
+            } else {
+                groundingBaseUrl.trim().takeIf { it.isNotEmpty() }
+            },
             model = groundingModel.trim(),
             apiKey = groundingApiKey.trim().takeIf { it.isNotEmpty() },
             timeoutMs = groundingTimeoutMs.trim().toLongOrNull()?.takeIf { it > 0L }?.toULong()
@@ -61,9 +65,8 @@ interface CoreAgentConfig {
         if (normalizedRes !in MEDIA_RESOLUTIONS) {
             errors.add("Độ phân giải media không hợp lệ (chọn: ${MEDIA_RESOLUTIONS.joinToString(", ")}).")
         }
-        val trimmedTavilyUrl = tavilyApiUrl.trim()
-        if (!isValidHttpUrl(trimmedTavilyUrl)) {
-            errors.add("Tavily API URL phải bắt đầu bằng http:// hoặc https:// và hợp lệ.")
+        if (enabledTools.webSearch && tavilyApiKey.isBlank()) {
+            errors.add("Cần nhập khóa API Tavily khi bật tìm kiếm web (hoặc tắt công cụ tìm kiếm web).")
         }
         if (maxToolCallsPerTurn !in MIN_MAX_TOOL_CALLS_PER_TURN..MAX_MAX_TOOL_CALLS_PER_TURN) {
             errors.add(
@@ -83,7 +86,6 @@ interface CoreAgentConfig {
             "mediaResolution=$mediaResolution" +
             (if (extraAfterMediaResolution.isNotEmpty()) ", $extraAfterMediaResolution" else "") +
             ", tavilyApiKey=${redactSecret(tavilyApiKey)}, " +
-            "tavilyApiUrl=$tavilyApiUrl, " +
             "maxToolCallsPerTurn=$maxToolCallsPerTurn, " +
             "enabledTools=$enabledTools, " +
             "groundingProvider=$groundingProvider, " +
@@ -122,8 +124,8 @@ interface CoreAgentConfig {
                 if (groundingApiKey.trim().isEmpty()) {
                     errors.add("Google AI Studio API Key không được để trống.")
                 }
-                if (trimmedBaseUrl.isNotEmpty() && !isValidHttpUrl(trimmedBaseUrl)) {
-                    errors.add("Google AI Studio Base URL phải bắt đầu bằng http:// hoặc https:// và hợp lệ.")
+                if (trimmedBaseUrl.isNotEmpty()) {
+                    errors.add("Google AI Studio dùng địa chỉ máy chủ mặc định, không hỗ trợ nhập địa chỉ tùy chỉnh.")
                 }
             }
         }
@@ -153,7 +155,6 @@ interface CoreAgentConfig {
     companion object {
         const val DEFAULT_THINKING_LEVEL = "minimal"
         const val DEFAULT_MEDIA_RESOLUTION = "medium"
-        const val DEFAULT_TAVILY_API_URL = "https://api.tavily.com/search"
         const val DEFAULT_MAX_TOOL_CALLS_PER_TURN = 50
         const val MIN_MAX_TOOL_CALLS_PER_TURN = 1
         const val MAX_MAX_TOOL_CALLS_PER_TURN = 500
@@ -180,7 +181,6 @@ data class CoreAgentConfigData(
     override val thinkingLevel: String = CoreAgentConfig.DEFAULT_THINKING_LEVEL,
     override val mediaResolution: String = CoreAgentConfig.DEFAULT_MEDIA_RESOLUTION,
     override val tavilyApiKey: String = "",
-    override val tavilyApiUrl: String = CoreAgentConfig.DEFAULT_TAVILY_API_URL,
     override val maxToolCallsPerTurn: Int = CoreAgentConfig.DEFAULT_MAX_TOOL_CALLS_PER_TURN,
     override val enabledTools: EnabledToolsConfig = EnabledToolsConfig(),
     override val groundingProvider: String = "",
@@ -190,3 +190,26 @@ data class CoreAgentConfigData(
     override val groundingTimeoutMs: String = "",
     override val showTapIndicator: Boolean = true
 ) : CoreAgentConfig
+
+fun CoreAgentConfig.normalizedCoreData(): CoreAgentConfigData {
+    val normProvider = CoreAgentConfig.normalizeGroundingProvider(groundingProvider)
+    return CoreAgentConfigData(
+        geminiApiKey = geminiApiKey.trim(),
+        voice = voice.trim(),
+        thinkingLevel = thinkingLevel.trim().lowercase(),
+        mediaResolution = mediaResolution.trim().lowercase(),
+        tavilyApiKey = tavilyApiKey.trim(),
+        maxToolCallsPerTurn = maxToolCallsPerTurn,
+        enabledTools = enabledTools,
+        groundingProvider = normProvider,
+        groundingBaseUrl = if (normProvider == CoreAgentConfig.GROUNDING_PROVIDER_OPENAI) {
+            groundingBaseUrl.trim()
+        } else {
+            ""
+        },
+        groundingModel = if (normProvider.isNotEmpty()) groundingModel.trim() else "",
+        groundingApiKey = if (normProvider.isNotEmpty()) groundingApiKey.trim() else "",
+        groundingTimeoutMs = if (normProvider.isNotEmpty()) groundingTimeoutMs.trim() else "",
+        showTapIndicator = showTapIndicator
+    )
+}
