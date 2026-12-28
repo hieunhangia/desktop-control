@@ -22,8 +22,6 @@ data class AgentConfig(
     override val groundingTimeoutMs: String = "",
     override val showTapIndicator: Boolean = true
 ) : CoreAgentConfig {
-    fun secondarySummaryValue(): String = voiceFxPreset
-
     fun normalized(): AgentConfig {
         val normCore = normalizedCoreData()
         val normPreset = voiceFxPreset.trim().lowercase()

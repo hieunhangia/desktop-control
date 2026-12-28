@@ -233,23 +233,26 @@ class MainActivity : AppCompatActivity() {
             R.string.config_summary_primary,
             apiKeyStatus,
             currentConfig.voice,
-            currentConfig.thinkingLevel
+            SettingsDisplayLabels.thinkingLevelLabel(this, currentConfig.thinkingLevel)
         )
 
         val groundingStatus = if (currentConfig.isGroundingConfigured()) {
-            val provider = currentConfig.groundingProvider.trim().lowercase()
+            val providerLabel = SettingsDisplayLabels.groundingProviderLabel(
+                this,
+                currentConfig.groundingProvider
+            )
             val model = currentConfig.groundingModel.trim()
             if (model.isNotEmpty()) {
-                getString(R.string.status_summary_grounding_api_model, provider, model)
+                getString(R.string.status_summary_grounding_api_model, providerLabel, model)
             } else {
-                getString(R.string.status_summary_grounding_api, provider)
+                getString(R.string.status_summary_grounding_api, providerLabel)
             }
         } else {
             getString(R.string.status_summary_grounding_off)
         }
         binding.textConfigSummarySecondary.text = getString(
             R.string.config_summary_secondary,
-            currentConfig.secondarySummaryValue(),
+            currentConfig.secondarySummaryLabel(this),
             groundingStatus
         )
     }

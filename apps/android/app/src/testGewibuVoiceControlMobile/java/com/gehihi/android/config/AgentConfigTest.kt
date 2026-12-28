@@ -23,7 +23,6 @@ class AgentConfigTest {
         val config = AgentConfig.defaults()
         assertEquals("ja-jp-assistant-7", config.voice)
         assertEquals("anime_cute", config.voiceFxPreset)
-        assertEquals("anime_cute", config.secondarySummaryValue())
         assertEquals("", config.voicePitchSemitones)
         assertEquals("", config.voiceFormantBrightness)
         assertEquals("", config.voiceChestCutDb)

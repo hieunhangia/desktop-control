@@ -1,6 +1,14 @@
 <resources>
     <string name="app_name">gehihi voice control mobile</string>
-    <string name="config_summary_secondary">Độ phân giải: %1$s · LLM tọa độ: %2$s</string>
-    <string name="hint_voice">Giọng nói (mặc định: Aoede)</string>
+    <string name="config_summary_secondary">Chất lượng ảnh: %1$s · Nhận diện màn hình: %2$s</string>
+    <string name="hint_voice">Giọng nói trợ lý</string>
+    <string name="voice_option_aoede">Aoede — Nữ, nhẹ nhàng (mặc định)</string>
+    <string name="voice_option_zephyr">Zephyr — Nữ, tươi sáng</string>
+    <string name="voice_option_puck">Puck — Nam, năng động</string>
+    <string name="voice_option_charon">Charon — Nam, điềm đạm</string>
+    <string name="voice_option_kore">Kore — Nữ, dứt khoát</string>
+    <string name="voice_option_fenrir">Fenrir — Nam, hào hứng</string>
+    <string name="voice_option_leda">Leda — Nữ, trẻ trung</string>
+    <string name="voice_option_orus">Orus — Nam, chững chạc</string>
     <string name="notification_channel_name">Phiên trợ lý gehihi voice control mobile</string>
 </resources>

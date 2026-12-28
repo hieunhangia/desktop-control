@@ -1,11 +1,16 @@
 <resources>
     <string name="app_name">gewibu voice control mobile</string>
-    <string name="config_summary_secondary">Voice FX: %1$s · LLM tọa độ: %2$s</string>
-    <string name="section_settings_voice_fx">Hiệu ứng giọng nói (Voice FX)</string>
-    <string name="hint_voice">Giọng nói (mặc định: ja-jp-assistant-7)</string>
-    <string name="hint_voice_fx_preset">Preset Voice FX</string>
-    <string name="hint_voice_pitch">Pitch semitones (-12.0 .. 12.0, tùy chọn)</string>
-    <string name="hint_voice_formant">Formant brightness (-1.0 .. 1.0, tùy chọn)</string>
-    <string name="hint_voice_chest_cut">Chest cut dB (-12.0 .. 6.0, tùy chọn)</string>
+    <string name="config_summary_secondary">Hiệu ứng giọng: %1$s · Nhận diện màn hình: %2$s</string>
+    <string name="section_settings_voice_fx">Hiệu ứng giọng nói</string>
+    <string name="hint_voice">Tên giọng nói (mặc định: ja-jp-assistant-7)</string>
+    <string name="hint_voice_fx_preset">Kiểu hiệu ứng giọng</string>
+    <string name="hint_voice_pitch">Độ cao giọng (-12 đến 12, tùy chọn)</string>
+    <string name="hint_voice_formant">Độ sáng chất giọng (-1 đến 1, tùy chọn)</string>
+    <string name="hint_voice_chest_cut">Giảm độ trầm giọng (-12 đến 6, tùy chọn)</string>
+    <string name="voice_fx_preset_off">Tắt</string>
+    <string name="voice_fx_preset_anime_soft">Nhẹ nhàng</string>
+    <string name="voice_fx_preset_anime_cute">Dễ thương (mặc định)</string>
+    <string name="voice_fx_preset_anime_bright">Tươi sáng</string>
+    <string name="voice_fx_preset_custom">Tùy chỉnh</string>
     <string name="notification_channel_name">Phiên trợ lý gewibu voice control mobile</string>
 </resources>

@@ -21,7 +21,7 @@ class AgentConfigTest {
     fun defaults_matchGehihiVariantSpecifics() {
         val config = AgentConfig.defaults()
         assertEquals("Aoede", config.voice)
-        assertEquals("medium", config.secondarySummaryValue())
+        assertEquals("medium", config.mediaResolution)
         assertEquals("Aoede", config.toBridgeConfig().voice)
         assertEquals(
             listOf("Aoede", "Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus"),

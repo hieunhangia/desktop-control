@@ -17,8 +17,6 @@ data class AgentConfig(
     override val groundingTimeoutMs: String = "",
     override val showTapIndicator: Boolean = true
 ) : CoreAgentConfig {
-    fun secondarySummaryValue(): String = mediaResolution
-
     fun normalized(): AgentConfig = fromCore(normalizedCoreData())
 
     fun isDifferentFromDefaults(preserveApiKeys: Boolean = true): Boolean {
