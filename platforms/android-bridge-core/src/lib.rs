@@ -1,9 +1,9 @@
-pub mod android_click_screen;
-pub mod device_control;
+pub use android_device_core::{
+    android_click_screen, device_control, ports, tools, ui_tree_first,
+};
+
 pub mod host;
-pub mod ports;
 pub mod runtime;
-pub mod ui_tree_first;
 
 #[cfg(target_os = "android")]
 pub mod jni_init;

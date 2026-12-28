@@ -3,7 +3,6 @@ use std::sync::Arc;
 use agent_tools::CommonToolPorts;
 use anyhow::{Result, bail};
 use bytes::Bytes;
-use live_session::normalize_video_mime_type;
 use platform_ports::{
     BrightnessInfo, ClickNodeResult, ClickNodeTarget, ClipboardPort, DeviceControlPort,
     DeviceNavAction, InstalledAppInfo, LaunchedAppInfo, MediaAction, MouseButton, NormalizedPoint,
@@ -12,14 +11,24 @@ use platform_ports::{
     VolumeInfo, validate_printable_text, validate_scroll_ticks,
 };
 
-use crate::host::AndroidHostBridge;
+use crate::host::AndroidDeviceHost;
+
+/// Normalize a supported screen snapshot MIME type (`image/jpeg`, `image/png`, `image/webp`).
+pub fn normalize_snapshot_mime_type(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" => Some("image/jpeg"),
+        "image/png" => Some("image/png"),
+        "image/webp" => Some("image/webp"),
+        _ => None,
+    }
+}
 
 pub struct AndroidPlatformAdapter {
-    host: Arc<dyn AndroidHostBridge>,
+    host: Arc<dyn AndroidDeviceHost>,
 }
 
 impl AndroidPlatformAdapter {
-    pub fn new(host: Arc<dyn AndroidHostBridge>) -> Self {
+    pub fn new(host: Arc<dyn AndroidDeviceHost>) -> Self {
         Self { host }
     }
 }
@@ -60,7 +69,7 @@ impl ScreenSnapshotPort for AndroidPlatformAdapter {
             bail!("max_dimension must be greater than zero");
         }
         let resp = self.host.capture_snapshot(max_dimension, jpeg_quality)?;
-        let mime_type = normalize_video_mime_type(&resp.mime_type)
+        let mime_type = normalize_snapshot_mime_type(&resp.mime_type)
             .ok_or_else(|| anyhow::anyhow!("unsupported snapshot mime type: {}", resp.mime_type))?;
         if resp.jpeg_bytes.is_empty() {
             bail!("snapshot image data must not be empty");
@@ -175,7 +184,7 @@ pub struct AndroidPorts {
     pub device_control: Arc<dyn DeviceControlPort>,
 }
 
-pub fn build_platform_ports(host: Arc<dyn AndroidHostBridge>) -> AndroidPorts {
+pub fn build_platform_ports(host: Arc<dyn AndroidDeviceHost>) -> AndroidPorts {
     let adapter = Arc::new(AndroidPlatformAdapter::new(host));
     AndroidPorts {
         common: CommonToolPorts {
@@ -191,31 +200,40 @@ pub fn build_platform_ports(host: Arc<dyn AndroidHostBridge>) -> AndroidPorts {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_support {
     use std::sync::Mutex;
 
     use platform_ports::BatteryInfo;
 
-    use crate::host::{CoreBridgeEvent, CoreSnapshotData};
-
     use super::*;
+    use crate::host::CoreSnapshotData;
 
-    struct MockHost {
+    pub(crate) struct MockHost {
         calls: Mutex<Vec<String>>,
+        snapshot_mime: String,
     }
 
     impl MockHost {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self {
                 calls: Mutex::new(Vec::new()),
+                snapshot_mime: " IMAGE/JPEG ".to_string(),
             }
         }
-        fn calls(&self) -> Vec<String> {
+
+        pub(crate) fn with_snapshot_mime(mime: &str) -> Self {
+            Self {
+                calls: Mutex::new(Vec::new()),
+                snapshot_mime: mime.to_string(),
+            }
+        }
+
+        pub(crate) fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
         }
     }
 
-    impl AndroidHostBridge for MockHost {
+    impl AndroidDeviceHost for MockHost {
         fn tap(
             &self,
             _x: f64,
@@ -246,7 +264,7 @@ mod tests {
                 .unwrap()
                 .push("capture_snapshot".to_string());
             Ok(CoreSnapshotData {
-                mime_type: " IMAGE/JPEG ".to_string(),
+                mime_type: self.snapshot_mime.clone(),
                 jpeg_bytes: b"raw-jpeg".to_vec(),
                 width: 640,
                 height: 1280,
@@ -364,13 +382,33 @@ mod tests {
                 center_y: 0.5,
             })
         }
-        fn on_event(&self, _event: CoreBridgeEvent) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::MockHost;
+    use super::*;
+
+    #[test]
+    fn normalize_snapshot_mime_accepts_supported_formats() {
+        assert_eq!(
+            normalize_snapshot_mime_type(" IMAGE/JPEG "),
+            Some("image/jpeg")
+        );
+        assert_eq!(normalize_snapshot_mime_type("image/png"), Some("image/png"));
+        assert_eq!(
+            normalize_snapshot_mime_type("Image/WebP"),
+            Some("image/webp")
+        );
+        assert_eq!(normalize_snapshot_mime_type("image/gif"), None);
+        assert_eq!(normalize_snapshot_mime_type(""), None);
     }
 
     #[tokio::test]
     async fn snapshot_passes_raw_bytes_without_base64() {
         let host = Arc::new(MockHost::new());
-        let adapter = AndroidPlatformAdapter::new(Arc::clone(&host) as Arc<dyn AndroidHostBridge>);
+        let adapter = AndroidPlatformAdapter::new(Arc::clone(&host) as Arc<dyn AndroidDeviceHost>);
 
         let p = NormalizedPoint::new(0.2, 0.4).unwrap();
         adapter.click(p, MouseButton::Left, false).unwrap();
@@ -378,5 +416,13 @@ mod tests {
         assert_eq!(snap.mime_type, "image/jpeg");
         assert_eq!(snap.data.as_ref(), b"raw-jpeg");
         assert_eq!(host.calls(), vec!["tap", "capture_snapshot"]);
+    }
+
+    #[test]
+    fn snapshot_rejects_unsupported_mime_type() {
+        let host = Arc::new(MockHost::with_snapshot_mime("image/gif"));
+        let adapter = AndroidPlatformAdapter::new(host);
+        let err = adapter.capture_snapshot(768, 70).unwrap_err();
+        assert!(err.to_string().contains("unsupported snapshot mime type"));
     }
 }

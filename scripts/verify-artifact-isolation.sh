@@ -103,6 +103,10 @@ check_cargo_tree "android-bridge-gewibu-voice-control-mobile" \
     'variant-gehihi-voice-control|uniffi feature "cli"'
 check_cargo_tree "android-bridge-core" \
     'variant-gewibu-voice-control|variant-gehihi-voice-control|voice-fx|playback-reference|avatar-core|avatar-wgpu|\buniffi\b'
+check_cargo_tree "android-device-core" \
+    'gemini-live|tokio-tungstenite|live-session|session-runtime|voice-audio|avatar-core|avatar-wgpu|variant-|\buniffi\b|ndk-context'
+check_cargo_tree "android-bridge-prompt-control-mobile" \
+    'android-bridge-core|gemini-live|tokio-tungstenite|live-session|session-runtime|voice-audio|avatar-core|avatar-wgpu|variant-|uniffi feature "cli"|ndk-context'
 check_cargo_tree "agent-core" \
     'gemini-live|tokio-tungstenite|voice-audio|avatar-core|avatar-wgpu|variant-'
 check_cargo_tree "agent-tools" \
@@ -144,6 +148,7 @@ CHECKS = [
             "crates/llm-client",
             "crates/prompt-agent",
             "platforms/android-bridge-core",
+            "platforms/android-device-core",
             "platforms/wayland",
             "platforms/windows",
             "platforms/desktop-common",
@@ -186,6 +191,13 @@ CHECKS = [
         "prompt-control-desktop app",
         [
             "apps/prompt-control-desktop",
+        ],
+        r"gehihi-voice-control|gewibu-voice-control|gemini-live|voice-audio|avatar-core|avatar-wgpu|ja-jp-assistant-7|cô gái anime|chào senpai",
+    ),
+    (
+        "android-bridge-prompt-control-mobile crate",
+        [
+            "platforms/android-bridge-prompt-control-mobile",
         ],
         r"gehihi-voice-control|gewibu-voice-control|gemini-live|voice-audio|avatar-core|avatar-wgpu|ja-jp-assistant-7|cô gái anime|chào senpai",
     ),

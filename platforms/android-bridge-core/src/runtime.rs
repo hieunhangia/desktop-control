@@ -2,27 +2,21 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use agent_tools::{
-    CommonToolsConfig, DragScreenTool, GroundingPlatformHint, LlmScreenGrounder, ScreenGrounder,
-    ScrollScreenTool, register_common_tools,
-};
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use live_session::{
     PlatformPromptProfile, StartSessionOptions, ToolRegistry, validate_video_frame_bytes,
 };
-use llm_client::{LlmClient, LlmClientConfig};
+use llm_client::LlmClientConfig;
 use session_runtime::{
     CoreSessionConfig, LiveVoiceSession, LiveVoiceSessionEvent, LiveVoiceSessionOptions,
 };
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
 
-use crate::android_click_screen::AndroidClickScreenTool;
-use crate::device_control::DeviceControlTool;
-use crate::host::{AndroidHostBridge, CoreBridgeEvent, CoreUiStatus};
-use crate::ports::{AndroidPorts, build_platform_ports};
-use crate::ui_tree_first::{PostActionUiTreeTool, UiTreeFirstGrounder, UiTreeFreshness};
+use crate::host::{AndroidDeviceHost, AndroidHostBridge, CoreBridgeEvent, CoreUiStatus};
+use crate::ports::build_platform_ports;
+use crate::tools::build_android_tool_registry;
 
 const STOP_TIMEOUT: Duration = Duration::from_millis(1500);
 
@@ -65,130 +59,6 @@ pub struct AndroidRuntimeCore {
     hooks: Option<Arc<dyn AndroidSessionHooks>>,
     active: Arc<Mutex<Option<ActiveSession>>>,
     next_gen: AtomicU64,
-}
-
-fn build_android_tool_registry(
-    tools_cfg: &CommonToolsConfig,
-    device_control_enabled: bool,
-    grounding_cfg: Option<&LlmClientConfig>,
-    android_ports: &AndroidPorts,
-) -> Result<ToolRegistry> {
-    let mut registry = ToolRegistry::new();
-    let input_lock = Arc::new(tokio::sync::Mutex::new(()));
-    let ui_freshness = Arc::new(UiTreeFreshness::default());
-
-    // Register device_control FIRST so UI-tree tools always appear ahead of visual fallback tools.
-    if device_control_enabled {
-        let mut tool = DeviceControlTool::with_exec_lock(
-            Arc::clone(&android_ports.device_control),
-            Arc::clone(&input_lock),
-        )
-        .with_ui_freshness(Arc::clone(&ui_freshness));
-        if let Some(snapshot) = android_ports.common.snapshot.clone() {
-            tool = tool.with_snapshot(snapshot);
-        }
-        registry.register(tool)?;
-    }
-
-    // Register non-pointer common tools; Android registers custom UI-tree-first pointer tools below.
-    let mut non_pointer_cfg = tools_cfg.clone();
-    non_pointer_cfg.enabled_tools.click_screen = false;
-    non_pointer_cfg.enabled_tools.scroll_screen = false;
-    non_pointer_cfg.enabled_tools.drag_screen = false;
-    register_common_tools(
-        &mut registry,
-        &input_lock,
-        &non_pointer_cfg,
-        &android_ports.common,
-    )?;
-
-    if tools_cfg.enabled_tools.scroll_screen {
-        let Some(snapshot) = android_ports.common.snapshot.clone() else {
-            bail!("scroll_screen tool requires a ScreenSnapshotPort");
-        };
-        let Some(pointer) = android_ports.common.pointer.clone() else {
-            bail!("scroll_screen tool requires a PointerPort");
-        };
-        let scroll =
-            ScrollScreenTool::with_exec_lock(None, snapshot, pointer, Arc::clone(&input_lock));
-        registry.register(PostActionUiTreeTool::new(
-            scroll,
-            Arc::clone(&android_ports.device_control),
-            Arc::clone(&input_lock),
-            Arc::clone(&ui_freshness),
-        ))?;
-    }
-
-    let vlm_grounder: Option<Arc<dyn ScreenGrounder>> =
-        if tools_cfg.enabled_tools.click_screen || tools_cfg.enabled_tools.drag_screen {
-            match grounding_cfg {
-                Some(cfg) => {
-                    let client = LlmClient::new(cfg)
-                        .context("failed to initialize mobile LLM grounder")?;
-                    let grounder = LlmScreenGrounder::new(client, GroundingPlatformHint::Mobile);
-                    Some(Arc::new(grounder) as Arc<dyn ScreenGrounder>)
-                }
-                None => {
-                    tracing::info!(
-                        "Skipping visual pointer tools (click_screen/drag_screen) because mobile grounding is not configured"
-                    );
-                    None
-                }
-            }
-        } else {
-            None
-        };
-
-    if tools_cfg.enabled_tools.click_screen
-        && let Some(grounder) = vlm_grounder.clone()
-    {
-        let Some(snapshot) = android_ports.common.snapshot.clone() else {
-            bail!("click_screen tool requires a ScreenSnapshotPort");
-        };
-        let Some(pointer) = android_ports.common.pointer.clone() else {
-            bail!("click_screen tool requires a PointerPort");
-        };
-        registry.register(AndroidClickScreenTool::with_exec_lock(
-            Arc::clone(&android_ports.device_control),
-            grounder,
-            snapshot,
-            pointer,
-            Arc::clone(&input_lock),
-            Arc::clone(&ui_freshness),
-            device_control_enabled,
-        ))?;
-    }
-
-    if tools_cfg.enabled_tools.drag_screen
-        && let Some(grounder) = vlm_grounder
-    {
-        let Some(snapshot) = android_ports.common.snapshot.clone() else {
-            bail!("drag_screen tool requires a ScreenSnapshotPort");
-        };
-        let Some(pointer) = android_ports.common.pointer.clone() else {
-            bail!("drag_screen tool requires a PointerPort");
-        };
-        let hybrid_grounder = Arc::new(UiTreeFirstGrounder::new(
-            Arc::clone(&android_ports.device_control),
-            grounder,
-            Arc::clone(&ui_freshness),
-        ));
-        let drag = DragScreenTool::with_exec_lock(
-            hybrid_grounder,
-            snapshot,
-            pointer,
-            Arc::clone(&input_lock),
-        );
-        registry.register(PostActionUiTreeTool::new(
-            drag,
-            Arc::clone(&android_ports.device_control),
-            Arc::clone(&input_lock),
-            Arc::clone(&ui_freshness),
-        ))?;
-    }
-
-    tracing::info!(tools = ?registry.names(), "Registered Android agent tools");
-    Ok(registry)
 }
 
 impl AndroidRuntimeCore {
@@ -249,7 +119,8 @@ impl AndroidRuntimeCore {
             bail!("Session is already running");
         }
 
-        let android_ports = build_platform_ports(Arc::clone(&self.host));
+        let android_ports =
+            build_platform_ports(Arc::clone(&self.host) as Arc<dyn AndroidDeviceHost>);
         let mut registry = build_android_tool_registry(
             &tools_cfg,
             device_control_enabled,
@@ -479,7 +350,7 @@ impl Drop for AndroidRuntimeCore {
 mod tests {
     use std::sync::atomic::AtomicBool;
 
-    use agent_tools::CommonToolEnableConfig;
+    use agent_tools::{CommonToolEnableConfig, CommonToolsConfig};
     use futures_util::{SinkExt, StreamExt};
     use live_session::{LiveToolRegistryExt, PromptPersona};
     use platform_ports::{
@@ -530,7 +401,7 @@ mod tests {
         }
     }
 
-    impl AndroidHostBridge for RecordingHost {
+    impl AndroidDeviceHost for RecordingHost {
         fn tap(
             &self,
             _x: f64,
@@ -661,6 +532,9 @@ mod tests {
                 center_y: 0.5,
             })
         }
+    }
+
+    impl AndroidHostBridge for RecordingHost {
         fn on_event(&self, event: CoreBridgeEvent) {
             match &event {
                 CoreBridgeEvent::Ready { .. } => {
@@ -793,7 +667,7 @@ mod tests {
 
     #[test]
     fn android_tool_registry_orders_ui_tree_first_and_gates_vlm_schemas() {
-        let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidHostBridge>;
+        let host = Arc::new(RecordingHost::new()) as Arc<dyn AndroidDeviceHost>;
         let grounding_cfg = LlmClientConfig {
             provider: LlmProvider::OpenAiCompatible,
             base_url: Some("http://127.0.0.1:8080/v1".to_string()),
@@ -914,7 +788,7 @@ mod tests {
                 .contains("web_search tool is enabled but tavily_api_key is missing")
         );
 
-        let ports = build_platform_ports(Arc::clone(&host) as Arc<dyn AndroidHostBridge>);
+        let ports = build_platform_ports(Arc::clone(&host) as Arc<dyn AndroidDeviceHost>);
         let tools_cfg = CommonToolsConfig {
             enabled_tools: CommonToolEnableConfig {
                 web_search: true,

@@ -25,6 +25,8 @@ members = [
     "platforms/android-bridge-core",
     "platforms/android-bridge-gehihi-voice-control-mobile",
     "platforms/android-bridge-gewibu-voice-control-mobile",
+    "platforms/android-bridge-prompt-control-mobile",
+    "platforms/android-device-core",
     "platforms/desktop-common",
     "platforms/wayland",
     "platforms/windows",
@@ -40,6 +42,7 @@ edition = "2024"
 agent-core = { path = "crates/agent-core" }
 agent-tools = { path = "crates/agent-tools" }
 android-bridge-core = { path = "platforms/android-bridge-core" }
+android-device-core = { path = "platforms/android-device-core" }
 avatar-core = { path = "crates/avatar-core" }
 avatar-wgpu = { path = "crates/avatar-wgpu" }
 desktop-core = { path = "crates/desktop-core" }

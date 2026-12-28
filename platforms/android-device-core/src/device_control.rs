@@ -539,9 +539,8 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use agent_core::tool::{ToolBehavior, ToolRegistry, ToolResponseScheduling};
     use anyhow::bail;
-    use gemini_live::protocol::FunctionBehavior;
-    use live_session::tool::{LiveToolRegistryExt, ToolRegistry};
     use platform_ports::{
         ClickNodeResult, InstalledAppInfo, LaunchedAppInfo, ScreenSnapshot, UiBounds, UiNodeInfo,
         UiTreeSnapshot,
@@ -886,10 +885,13 @@ mod tests {
         let mut reg = ToolRegistry::new();
         reg.register(tool).unwrap();
         assert_eq!(
-            reg.resolve_behavior(DEVICE_CONTROL_TOOL_NAME, None),
-            FunctionBehavior::Blocking
+            reg.preferred_behavior(DEVICE_CONTROL_TOOL_NAME),
+            ToolBehavior::Blocking
         );
-        assert_eq!(reg.resolve_scheduling(DEVICE_CONTROL_TOOL_NAME, None), None);
+        assert_eq!(
+            reg.response_scheduling(DEVICE_CONTROL_TOOL_NAME),
+            Some(ToolResponseScheduling::WhenIdle)
+        );
     }
 
     #[tokio::test]

@@ -13,7 +13,7 @@ static ANDROID_INIT: Once = Once::new();
 pub fn init_android_context(
     env: JNIEnv<'_>,
     app_context: JObject<'_>,
-    log_tag: &str,
+    log_tag: &'static str,
 ) -> jboolean {
     let res = catch_unwind(AssertUnwindSafe(|| -> anyhow::Result<()> {
         let vm = env
@@ -36,13 +36,7 @@ pub fn init_android_context(
                 ndk_context::initialize_android_context(vm.get_java_vm_pointer().cast(), ctx_ptr);
             }
 
-            http_client::ensure_rustls_crypto_provider();
-
-            if let Ok(layer) = tracing_android::layer(log_tag) {
-                use tracing_subscriber::layer::SubscriberExt;
-                use tracing_subscriber::util::SubscriberInitExt;
-                let _ = tracing_subscriber::registry().with(layer).try_init();
-            }
+            android_device_core::jni_init::init_android_logging_and_tls(log_tag);
         });
 
         if let Some(err) = init_err {

@@ -8,6 +8,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 android-bridge-core.workspace = true
+android-device-core.workspace = true
 agent-tools = { workspace = true, features = ["avatar"] }
 anyhow.workspace = true
 avatar-core.workspace = true
