@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolObservation, ToolOutcome};
 use agent_tools::verification::{
-    DEFAULT_INPUT_SETTLE_DELAY, POST_ACTION_FRAME_JPEG_QUALITY, POST_ACTION_FRAME_MAX_DIMENSION,
-    apply_verification, capture_snapshot_best_effort, verify_post_action,
+    DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
+    capture_snapshot_best_effort, verify_post_action_with_spec,
 };
 use platform_ports::{KeyCombo, KeyboardPort, ScreenSnapshotPort};
 
@@ -21,7 +21,7 @@ const PRESS_HOTKEY_SYSTEM_INSTRUCTION: &str = "\
 Use press_hotkey only when it helps fulfill the user's request (including system shortcuts like Super+A, Super+I, and media/hardware keys). \
 Do not press destructive shortcuts (e.g., permanent delete, closing unsaved apps) without explicit user request. \
 If it fails, explain briefly and instruct the user to press the key manually. \
-After pressing, check verified (true/false/null), verification.status, verification.frame_sent, and the latest screen frame before confirming completion; never claim success when verified is false (ok: false / unchanged), and never pretend a post-action frame was seen when verification.frame_sent is false.";
+After pressing, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged).";
 
 pub struct PressHotkeyTool {
     keyboard: Arc<dyn KeyboardPort>,
@@ -29,6 +29,7 @@ pub struct PressHotkeyTool {
     repeat_delay: Duration,
     snapshot: Option<Arc<dyn ScreenSnapshotPort>>,
     settle_delay: Duration,
+    post_action_frame: PostActionFrameSpec,
 }
 
 impl PressHotkeyTool {
@@ -49,12 +50,19 @@ impl PressHotkeyTool {
             repeat_delay: DEFAULT_REPEAT_DELAY,
             snapshot: None,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
     }
 
     /// Attach a [`ScreenSnapshotPort`] for best-effort post-action visual verification.
     pub fn with_snapshot(mut self, snapshot: Arc<dyn ScreenSnapshotPort>) -> Self {
         self.snapshot = Some(snapshot);
+        self
+    }
+
+    /// Override the post-action snapshot resolution and JPEG quality.
+    pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
+        self.post_action_frame = spec.sanitized();
         self
     }
 
@@ -76,6 +84,7 @@ impl PressHotkeyTool {
             repeat_delay,
             snapshot: None,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
     }
 }
@@ -157,8 +166,8 @@ impl Tool for PressHotkeyTool {
                 Some(snapshot) => {
                     capture_snapshot_best_effort(
                         snapshot,
-                        POST_ACTION_FRAME_MAX_DIMENSION,
-                        POST_ACTION_FRAME_JPEG_QUALITY,
+                        self.post_action_frame.max_dimension,
+                        self.post_action_frame.jpeg_quality,
                     )
                     .await
                 }
@@ -186,8 +195,14 @@ impl Tool for PressHotkeyTool {
                         "repeat": repeat
                     }));
                     if let Some(snapshot) = &self.snapshot {
-                        let verification =
-                            verify_post_action(snapshot, before, None, self.settle_delay).await;
+                        let verification = verify_post_action_with_spec(
+                            snapshot,
+                            before,
+                            None,
+                            self.settle_delay,
+                            self.post_action_frame,
+                        )
+                        .await;
                         drop(owned_guard);
                         apply_verification(outcome, verification)
                     } else {
@@ -327,6 +342,7 @@ mod tests {
         let instruction = tool.system_instruction().unwrap();
         assert!(instruction.contains("press_hotkey"));
         assert!(instruction.contains("destructive shortcuts"));
+        assert!(!instruction.contains("frame_sent"));
 
         assert_eq!(tool.busy_status_text(), PRESS_HOTKEY_BUSY_STATUS_TEXT);
         assert!(!tool.busy_status_text().is_empty());
@@ -583,5 +599,33 @@ mod tests {
         assert_eq!(snap_err.call_count(), 1);
         assert!(err_outcome.post_action_frame.is_none());
         assert!(err_outcome.observation.is_none());
+    }
+
+    #[tokio::test]
+    async fn custom_post_action_frame_spec_passed_to_before_and_after_snapshots() {
+        struct RecordingSnapshot {
+            calls: Mutex<Vec<(u32, u8)>>,
+        }
+        impl ScreenSnapshotPort for RecordingSnapshot {
+            fn capture_snapshot(
+                &self,
+                max_dimension: u32,
+                jpeg_quality: u8,
+            ) -> anyhow::Result<platform_ports::ScreenSnapshot> {
+                self.calls.lock().unwrap().push((max_dimension, jpeg_quality));
+                Ok(make_test_jpeg_snapshot(120, 80, [10, 20, 30]))
+            }
+        }
+        let snap = Arc::new(RecordingSnapshot {
+            calls: Mutex::new(Vec::new()),
+        });
+        let tool = PressHotkeyTool::new(Arc::new(MockKeyboard::ok()))
+            .with_snapshot(Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>)
+            .with_settle_delay(Duration::ZERO)
+            .with_post_action_frame_spec(PostActionFrameSpec::HIGH_DETAIL);
+
+        let res = tool.execute(&json!({ "keys": "Enter" })).await;
+        assert!(!res.failed);
+        assert_eq!(*snap.calls.lock().unwrap(), vec![(1280, 85), (1280, 85)]);
     }
 }

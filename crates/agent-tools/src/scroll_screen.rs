@@ -14,8 +14,8 @@ use crate::grounding::{
     MAX_GROUNDING_CONTEXT_CHARS, MAX_GROUNDING_TARGET_CHARS, ScreenGrounder, parse_optional_text,
 };
 use crate::verification::{
-    DEFAULT_INPUT_SETTLE_DELAY, POST_ACTION_FRAME_JPEG_QUALITY, POST_ACTION_FRAME_MAX_DIMENSION,
-    apply_verification, capture_snapshot_best_effort, verify_post_action,
+    DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
+    capture_snapshot_best_effort, verify_post_action_with_spec,
 };
 
 pub const SCROLL_SCREEN_TOOL_NAME: &str = "scroll_screen";
@@ -27,7 +27,7 @@ pub const DEFAULT_SCROLL_AMOUNT: u32 = 3;
 const SCROLL_SCREEN_SYSTEM_INSTRUCTION: &str = "\
 Use scroll_screen to scroll up, down, left, or right; use only when it helps fulfill the user's request. \
 If scrolling a specific region (and target is available), provide target to hover over it first. \
-After scrolling, check verified (true/false/null), verification.status, verification.frame_sent, and the latest screen frame before confirming completion or detecting reaching the end/wrong area; never claim success when verified is false (ok: false / unchanged), and never pretend a post-action frame was seen when verification.frame_sent is false.";
+After scrolling, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion or detecting reaching the end/wrong area; never claim success when verified is false (ok: false / unchanged).";
 
 pub struct ScrollScreenTool {
     grounder: Option<Arc<dyn ScreenGrounder>>,
@@ -35,6 +35,7 @@ pub struct ScrollScreenTool {
     pointer: Arc<dyn PointerPort>,
     exec_lock: Arc<tokio::sync::Mutex<()>>,
     settle_delay: Duration,
+    post_action_frame: PostActionFrameSpec,
 }
 
 impl ScrollScreenTool {
@@ -63,7 +64,13 @@ impl ScrollScreenTool {
             pointer,
             exec_lock,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
+    }
+
+    pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
+        self.post_action_frame = spec.sanitized();
+        self
     }
 
     #[cfg(test)]
@@ -247,8 +254,8 @@ impl Tool for ScrollScreenTool {
             } else {
                 let snap = capture_snapshot_best_effort(
                     &self.snapshot,
-                    POST_ACTION_FRAME_MAX_DIMENSION,
-                    POST_ACTION_FRAME_JPEG_QUALITY,
+                    self.post_action_frame.max_dimension,
+                    self.post_action_frame.jpeg_quality,
                 )
                 .await;
                 (None, snap)
@@ -263,11 +270,12 @@ impl Tool for ScrollScreenTool {
 
             match scroll_res {
                 Ok((guard, Ok(()))) => {
-                    let verification = verify_post_action(
+                    let verification = verify_post_action_with_spec(
                         &self.snapshot,
                         before_snap,
                         point,
                         self.settle_delay,
+                        self.post_action_frame,
                     )
                     .await;
                     drop(guard);
@@ -470,6 +478,7 @@ mod tests {
         assert!(props_with.contains_key("context"));
         assert_eq!(with.busy_status_text(), SCROLL_SCREEN_BUSY_STATUS_TEXT);
         assert_eq!(with.error_notice_text(), SCROLL_SCREEN_ERROR_NOTICE_TEXT);
+        assert!(!with.system_instruction().unwrap().contains("frame_sent"));
     }
 
     #[tokio::test]

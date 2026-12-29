@@ -31,7 +31,8 @@ pub fn build_android_tool_registry(
             Arc::clone(&android_ports.device_control),
             Arc::clone(&input_lock),
         )
-        .with_ui_freshness(Arc::clone(&ui_freshness));
+        .with_ui_freshness(Arc::clone(&ui_freshness))
+        .with_post_action_frame_spec(tools_cfg.post_action_frame);
         if let Some(snapshot) = android_ports.common.snapshot.clone() {
             tool = tool.with_snapshot(snapshot);
         }
@@ -58,7 +59,8 @@ pub fn build_android_tool_registry(
             bail!("scroll_screen tool requires a PointerPort");
         };
         let scroll =
-            ScrollScreenTool::with_exec_lock(None, snapshot, pointer, Arc::clone(&input_lock));
+            ScrollScreenTool::with_exec_lock(None, snapshot, pointer, Arc::clone(&input_lock))
+                .with_post_action_frame_spec(tools_cfg.post_action_frame);
         registry.register(PostActionUiTreeTool::new(
             scroll,
             Arc::clone(&android_ports.device_control),
@@ -96,15 +98,18 @@ pub fn build_android_tool_registry(
         let Some(pointer) = android_ports.common.pointer.clone() else {
             bail!("click_screen tool requires a PointerPort");
         };
-        registry.register(AndroidClickScreenTool::with_exec_lock(
-            Arc::clone(&android_ports.device_control),
-            grounder,
-            snapshot,
-            pointer,
-            Arc::clone(&input_lock),
-            Arc::clone(&ui_freshness),
-            device_control_enabled,
-        ))?;
+        registry.register(
+            AndroidClickScreenTool::with_exec_lock(
+                Arc::clone(&android_ports.device_control),
+                grounder,
+                snapshot,
+                pointer,
+                Arc::clone(&input_lock),
+                Arc::clone(&ui_freshness),
+                device_control_enabled,
+            )
+            .with_post_action_frame_spec(tools_cfg.post_action_frame),
+        )?;
     }
 
     if tools_cfg.enabled_tools.drag_screen
@@ -126,7 +131,8 @@ pub fn build_android_tool_registry(
             snapshot,
             pointer,
             Arc::clone(&input_lock),
-        );
+        )
+        .with_post_action_frame_spec(tools_cfg.post_action_frame);
         registry.register(PostActionUiTreeTool::new(
             drag,
             Arc::clone(&android_ports.device_control),
@@ -164,6 +170,7 @@ mod tests {
             vlm: None,
             enabled_tools: CommonToolEnableConfig::default(),
             include_desktop_paste_hints: false,
+            ..Default::default()
         };
         let ports_vlm = build_platform_ports(Arc::clone(&host));
         let reg_vlm =

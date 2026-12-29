@@ -5,7 +5,7 @@ use agent_core::{
     DEFAULT_MAX_TOOL_CALLS_PER_TURN, MAX_MAX_TOOL_CALLS_PER_TURN, MIN_MAX_TOOL_CALLS_PER_TURN,
     SessionGuardConfig,
 };
-use agent_tools::{CommonToolEnableConfig, CommonToolsConfig};
+use agent_tools::{CommonToolEnableConfig, CommonToolsConfig, PostActionFrameSpec};
 use anyhow::{Context, Result, bail};
 use desktop_platform::parse_bool_var;
 use desktop_platform::platform::{DesktopPlatformIdentity, DisplayServer, detect_display_server};
@@ -223,6 +223,7 @@ impl AppConfig {
                 vlm,
                 enabled_tools: self.enabled_tools.common.clone(),
                 include_desktop_paste_hints: true,
+                post_action_frame: PostActionFrameSpec::HIGH_DETAIL,
             },
             press_hotkey: self.enabled_tools.press_hotkey,
         }
@@ -414,6 +415,10 @@ mod tests {
         assert!(cfg.agent.enable_reflection);
         assert_eq!(cfg.agent.guard_config.max_tool_calls_per_turn, 50);
         assert_eq!(cfg.agent.tool_execution_timeout, Duration::from_millis(45_000));
+        assert_eq!(
+            cfg.to_desktop_tools_config().common.post_action_frame,
+            PostActionFrameSpec::HIGH_DETAIL
+        );
     }
 
     #[test]

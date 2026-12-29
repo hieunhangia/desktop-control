@@ -572,6 +572,7 @@ mod tests {
                     system_control: false,
                 },
                 include_desktop_paste_hints: false,
+                post_action_frame: agent_tools::PostActionFrameSpec::HIGH_DETAIL,
             },
             device_control_enabled: true,
             agent_cfg: PromptAgentConfig {

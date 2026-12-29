@@ -2,12 +2,14 @@ use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
+use std::time::Duration;
 
 use agent_core::{
     PolicyDecision, PreCallDecision, SessionGuard, ToolDeclaration, ToolPolicy, ToolRegistry,
     ToolVisualFrame, inject_guardrail_warning,
 };
 use chrono::Local;
+use http_client::truncate_at_char_boundary;
 use llm_client::{
     ChatMessage, ChatRequest, ChatResponse, ImageAttachment, LlmClient, ToolResultMessage,
     UserContentPart,
@@ -24,14 +26,18 @@ use crate::memory::{
     meta_tool_declarations,
 };
 use crate::prompt::{
-    build_reflection_system_prompt, build_step_user_prompt, build_worker_system_prompt,
+    build_reflection_system_prompt, build_step_user_parts, build_worker_system_prompt,
     strip_thinking_tags,
 };
 use crate::trajectory::TrajectoryHistory;
 
 const EVENT_CHANNEL_CAPACITY: usize = 64;
+const FINAL_EVENT_SEND_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_SUMMARY_CHARS: usize = 240;
-const FORMAT_RETRY_PROMPT: &str = "Your previous response could not be parsed or was empty. Reply with either valid tool call(s) or a concise final text answer.";
+const MAX_REFLECTION_THOUGHT_CHARS: usize = 400;
+const MAX_REFLECTION_ARGS_CHARS: usize = 300;
+const MAX_REJECTED_SUMMARY_CHARS: usize = 200;
+const FORMAT_RETRY_PROMPT: &str = "Your previous response could not be parsed or was empty. Reply with a valid tool call (use `finish_task` or `fail_task` to conclude).";
 
 #[derive(Clone)]
 pub struct PromptAgentDeps {
@@ -84,7 +90,11 @@ pub async fn run_prompt_task(
     cancel_rx: watch::Receiver<bool>,
 ) -> PromptTaskOutcome {
     let outcome = run_prompt_task_inner(instruction, deps, config, &event_tx, &cancel_rx).await;
-    emit(&event_tx, PromptAgentEvent::TaskFinished(outcome.clone())).await;
+    let _ = tokio::time::timeout(
+        FINAL_EVENT_SEND_TIMEOUT,
+        event_tx.send(PromptAgentEvent::TaskFinished(outcome.clone())),
+    )
+    .await;
     outcome
 }
 
@@ -120,27 +130,35 @@ async fn run_prompt_task_inner(
     let mut last_assistant_text: Option<String> = None;
     let mut steps_used = 0usize;
 
-    emit(
+    if !emit_cancellable(
         event_tx,
+        cancel_rx,
         PromptAgentEvent::TaskStarted {
             instruction: instruction.clone(),
         },
     )
-    .await;
+    .await
+    {
+        return PromptTaskOutcome::Cancelled { steps_used };
+    }
 
     for step in 0..cfg.max_steps {
         if *cancel_rx.borrow() {
             return PromptTaskOutcome::Cancelled { steps_used };
         }
 
-        emit(
+        if !emit_cancellable(
             event_tx,
+            cancel_rx,
             PromptAgentEvent::StepStarted {
                 step: step + 1,
                 max_steps: cfg.max_steps,
             },
         )
-        .await;
+        .await
+        {
+            return PromptTaskOutcome::Cancelled { steps_used };
+        }
         steps_used = step + 1;
 
         let screenshot = match capture_step_screenshot(
@@ -168,7 +186,9 @@ async fn run_prompt_task_inner(
         let reflection_text = if let Some(refl_client) = &reflection_client {
             if step == 0 {
                 reflection_history.push(build_user_message(
-                    "Initial screen before any action.".to_string(),
+                    vec![UserContentPart::Text(
+                        "Initial screen before any action.".to_string(),
+                    )],
                     screenshot.clone(),
                 ));
                 reflection_history.push(ChatMessage::Assistant {
@@ -182,7 +202,10 @@ async fn run_prompt_task_inner(
                     .filter(|s| !s.trim().is_empty())
                     .map(|s| format!("Previous step result:\n{s}\n\nReflect on progress using the latest screenshot."))
                     .unwrap_or_else(|| "Reflect on progress using the latest screenshot.".to_string());
-                reflection_history.push(build_user_message(refl_user_text, screenshot.clone()));
+                reflection_history.push(build_user_message(
+                    vec![UserContentPart::Text(refl_user_text)],
+                    screenshot.clone(),
+                ));
 
                 let req = ChatRequest {
                     system_instruction: Some(reflection_system_prompt.clone()),
@@ -205,14 +228,18 @@ async fn run_prompt_task_inner(
                                 text: Some(text.clone()),
                                 tool_calls: Vec::new(),
                             });
-                            emit(
+                            if !emit_cancellable(
                                 event_tx,
+                                cancel_rx,
                                 PromptAgentEvent::Reflection {
                                     step: steps_used,
                                     text: text.clone(),
                                 },
                             )
-                            .await;
+                            .await
+                            {
+                                return PromptTaskOutcome::Cancelled { steps_used };
+                            }
                             Some(text)
                         } else {
                             let _ = reflection_history.pop();
@@ -235,19 +262,20 @@ async fn run_prompt_task_inner(
         };
 
         let notes_block = memory.format_for_prompt();
-        let worker_user_prompt = build_step_user_prompt(
+        let worker_user_parts = build_step_user_parts(
             step,
             &instruction,
             reflection_text.as_deref(),
             notes_block.as_deref(),
             context_block.as_deref(),
         );
-        worker_history.push(build_user_message(worker_user_prompt, screenshot));
+        worker_history.push(build_user_message(worker_user_parts, screenshot));
 
         let resp = match call_worker_with_retries(
             &deps.worker_client,
             &worker_system_prompt,
             worker_history.messages(),
+            &deps.tools,
             &all_tool_decls,
             cfg.worker_temperature,
             cfg.worker_max_tokens,
@@ -275,33 +303,33 @@ async fn run_prompt_task_inner(
 
         if let Some(text) = resp.text.clone() {
             last_assistant_text = Some(text.clone());
-            emit(
+            if !emit_cancellable(
                 event_tx,
+                cancel_rx,
                 PromptAgentEvent::AssistantMessage {
                     step: steps_used,
                     text,
                 },
             )
-            .await;
-        }
-
-        if resp.tool_calls.is_empty() {
-            if resp.finish_reason.as_deref().is_some_and(|r| {
-                r.eq_ignore_ascii_case("length") || r.eq_ignore_ascii_case("max_tokens")
-            }) {
-                return PromptTaskOutcome::Error {
-                    message: "Worker LLM response was truncated (max tokens reached).".to_string(),
-                    steps_used,
-                };
+            .await
+            {
+                return PromptTaskOutcome::Cancelled { steps_used };
             }
-            return PromptTaskOutcome::Completed {
-                summary: resp.text.unwrap_or_default(),
-                steps_used,
-            };
         }
 
         let mut tool_results = Vec::with_capacity(resp.tool_calls.len());
-        let mut step_summaries = Vec::with_capacity(resp.tool_calls.len());
+        let mut step_summaries = Vec::with_capacity(resp.tool_calls.len() + 1);
+        if let Some(thought) = resp
+            .text
+            .as_deref()
+            .map(strip_thinking_tags)
+            .filter(|s| !s.is_empty())
+        {
+            step_summaries.push(format!(
+                "Worker reasoning: {}",
+                truncate_at_char_boundary(&thought, MAX_REFLECTION_THOUGHT_CHARS)
+            ));
+        }
         let mut any_call_failed_or_blocked = false;
 
         for call in resp.tool_calls {
@@ -309,12 +337,16 @@ async fn run_prompt_task_inner(
                 return PromptTaskOutcome::Cancelled { steps_used };
             }
 
+            let compact_args = format_compact_args(&call.args);
+
             if !deps.tools.contains(call.name.as_str()) {
                 match call.name.as_str() {
                     FINISH_TASK_TOOL_NAME => {
                         if any_call_failed_or_blocked {
                             let err_msg = "Cannot finish_task in the same turn as a failed or blocked action; inspect the latest state first.";
-                            step_summaries.push(format!("- {FINISH_TASK_TOOL_NAME}: error ({err_msg})"));
+                            step_summaries.push(format!(
+                                "- {FINISH_TASK_TOOL_NAME}({compact_args}): error ({err_msg})"
+                            ));
                             tool_results.push(ToolResultMessage {
                                 call_id: call.id,
                                 name: call.name,
@@ -356,16 +388,21 @@ async fn run_prompt_task_inner(
                         match memory.push(raw_note) {
                             Ok(count) => {
                                 let saved = raw_note.trim().to_string();
-                                emit(
+                                if !emit_cancellable(
                                     event_tx,
+                                    cancel_rx,
                                     PromptAgentEvent::NoteSaved {
                                         step: steps_used,
                                         note: saved,
                                     },
                                 )
-                                .await;
-                                step_summaries
-                                    .push(format!("- {SAVE_NOTE_TOOL_NAME}: saved ({count})"));
+                                .await
+                                {
+                                    return PromptTaskOutcome::Cancelled { steps_used };
+                                }
+                                step_summaries.push(format!(
+                                    "- {SAVE_NOTE_TOOL_NAME}({compact_args}): saved ({count})"
+                                ));
                                 tool_results.push(ToolResultMessage {
                                     call_id: call.id,
                                     name: call.name,
@@ -374,8 +411,9 @@ async fn run_prompt_task_inner(
                             }
                             Err(msg) => {
                                 any_call_failed_or_blocked = true;
-                                step_summaries
-                                    .push(format!("- {SAVE_NOTE_TOOL_NAME}: error ({msg})"));
+                                step_summaries.push(format!(
+                                    "- {SAVE_NOTE_TOOL_NAME}({compact_args}): error ({msg})"
+                                ));
                                 tool_results.push(ToolResultMessage {
                                     call_id: call.id,
                                     name: call.name,
@@ -395,8 +433,9 @@ async fn run_prompt_task_inner(
                     PreCallDecision::Block(block) => {
                         last_post_action_frame = None;
                         any_call_failed_or_blocked = true;
-                        emit(
+                        if !emit_cancellable(
                             event_tx,
+                            cancel_rx,
                             PromptAgentEvent::GuardrailBlocked {
                                 step: steps_used,
                                 tool: call.name.clone(),
@@ -405,7 +444,10 @@ async fn run_prompt_task_inner(
                                 message: block.message.clone(),
                             },
                         )
-                        .await;
+                        .await
+                        {
+                            return PromptTaskOutcome::Cancelled { steps_used };
+                        }
                         if block.hard_stop {
                             return PromptTaskOutcome::StoppedByGuardrail {
                                 reason: block.reason,
@@ -414,9 +456,9 @@ async fn run_prompt_task_inner(
                             };
                         }
                         step_summaries.push(format!(
-                            "- {}: blocked ({})",
+                            "- {}({compact_args}): blocked ({})",
                             call.name,
-                            truncate_chars(&block.message, MAX_SUMMARY_CHARS)
+                            truncate_at_char_boundary(&block.message, MAX_SUMMARY_CHARS)
                         ));
                         tool_results.push(ToolResultMessage {
                             call_id: call.id,
@@ -439,8 +481,9 @@ async fn run_prompt_task_inner(
                     let _ = guard.after_call(sig, true, None);
                 }
                 let summary = format!("denied ({})", denial.code);
-                emit(
+                if !emit_cancellable(
                     event_tx,
+                    cancel_rx,
                     PromptAgentEvent::ToolFinished {
                         step: steps_used,
                         tool: call.name.clone(),
@@ -449,8 +492,11 @@ async fn run_prompt_task_inner(
                         summary: summary.clone(),
                     },
                 )
-                .await;
-                step_summaries.push(format!("- {}: {summary}", call.name));
+                .await
+                {
+                    return PromptTaskOutcome::Cancelled { steps_used };
+                }
+                step_summaries.push(format!("- {}({compact_args}): {summary}", call.name));
                 tool_results.push(ToolResultMessage {
                     call_id: call.id,
                     name: call.name,
@@ -459,15 +505,19 @@ async fn run_prompt_task_inner(
                 continue;
             }
 
-            emit(
+            if !emit_cancellable(
                 event_tx,
+                cancel_rx,
                 PromptAgentEvent::ToolStarted {
                     step: steps_used,
                     tool: call.name.clone(),
                     status_text: deps.tools.busy_status_text(&call.name).to_string(),
                 },
             )
-            .await;
+            .await
+            {
+                return PromptTaskOutcome::Cancelled { steps_used };
+            }
 
             let Some(outcome) = run_cancellable(
                 cancel_rx,
@@ -479,11 +529,15 @@ async fn run_prompt_task_inner(
                 return PromptTaskOutcome::Cancelled { steps_used };
             };
 
-            if outcome.failed {
-                any_call_failed_or_blocked = true;
-            }
             let verified = outcome.response.get("verified").and_then(Value::as_bool);
             let mut response = outcome.response;
+            let deferred_to_ui_tree =
+                response.get("deferred_to_ui_tree") == Some(&Value::Bool(true));
+            let ok_false_not_deferred =
+                response.get("ok") == Some(&Value::Bool(false)) && !deferred_to_ui_tree;
+            if outcome.failed || ok_false_not_deferred || verified == Some(false) {
+                any_call_failed_or_blocked = true;
+            }
             if let Some(sig) = signature
                 && let Some(warning) = guard.after_call(sig, outcome.failed, outcome.observation)
             {
@@ -492,8 +546,9 @@ async fn run_prompt_task_inner(
             last_post_action_frame = outcome.post_action_frame;
 
             let summary = summarize_tool_outcome(outcome.failed, verified, &response);
-            emit(
+            if !emit_cancellable(
                 event_tx,
+                cancel_rx,
                 PromptAgentEvent::ToolFinished {
                     step: steps_used,
                     tool: call.name.clone(),
@@ -502,8 +557,11 @@ async fn run_prompt_task_inner(
                     summary: summary.clone(),
                 },
             )
-            .await;
-            step_summaries.push(format!("- {}: {summary}", call.name));
+            .await
+            {
+                return PromptTaskOutcome::Cancelled { steps_used };
+            }
+            step_summaries.push(format!("- {}({compact_args}): {summary}", call.name));
             tool_results.push(ToolResultMessage {
                 call_id: call.id,
                 name: call.name,
@@ -533,12 +591,91 @@ fn combine_tool_declarations(registry: &ToolRegistry) -> Vec<ToolDeclaration> {
     decls
 }
 
-fn build_user_message(text: String, screenshot: Option<ImageAttachment>) -> ChatMessage {
-    let mut parts = vec![UserContentPart::Text(text)];
+fn build_user_message(
+    mut parts: Vec<UserContentPart>,
+    screenshot: Option<ImageAttachment>,
+) -> ChatMessage {
     if let Some(img) = screenshot {
         parts.push(UserContentPart::Image(img));
     }
     ChatMessage::User { parts }
+}
+
+fn format_compact_args(args: &Value) -> String {
+    truncate_at_char_boundary(&args.to_string(), MAX_REFLECTION_ARGS_CHARS)
+}
+
+fn is_truncated_finish_reason(reason: Option<&str>) -> bool {
+    reason.is_some_and(|r| {
+        r.eq_ignore_ascii_case("length") || r.eq_ignore_ascii_case("max_tokens")
+    })
+}
+
+fn validate_worker_response(resp: &ChatResponse, tools: &ToolRegistry) -> Result<(), String> {
+    if resp.tool_calls.is_empty() {
+        return Err(format!(
+            "Worker must call a tool each turn and never finish with plain text alone. Call one action tool to progress, or call `{FINISH_TASK_TOOL_NAME}` / `{FAIL_TASK_TOOL_NAME}` to conclude."
+        ));
+    }
+
+    let mut non_meta_actions = 0usize;
+    let mut terminal_calls = 0usize;
+    let mut unknown_tools = Vec::new();
+
+    for call in &resp.tool_calls {
+        if tools.contains(call.name.as_str()) {
+            non_meta_actions += 1;
+        } else {
+            match call.name.as_str() {
+                SAVE_NOTE_TOOL_NAME => {}
+                FINISH_TASK_TOOL_NAME | FAIL_TASK_TOOL_NAME => terminal_calls += 1,
+                _ => unknown_tools.push(call.name.as_str()),
+            }
+        }
+    }
+
+    if !unknown_tools.is_empty() {
+        return Err(format!(
+            "Unknown tool(s): {}. Call only declared tools or `{SAVE_NOTE_TOOL_NAME}` / `{FINISH_TASK_TOOL_NAME}` / `{FAIL_TASK_TOOL_NAME}`.",
+            unknown_tools.join(", ")
+        ));
+    }
+
+    if terminal_calls > 1 {
+        return Err(format!(
+            "Call at most one terminal tool (`{FINISH_TASK_TOOL_NAME}` or `{FAIL_TASK_TOOL_NAME}`) per turn."
+        ));
+    }
+
+    if terminal_calls == 1 && non_meta_actions > 0 {
+        return Err(format!(
+            "Do not combine `{FINISH_TASK_TOOL_NAME}` or `{FAIL_TASK_TOOL_NAME}` with an action tool in the same turn. Run the action first, verify the updated screen, then conclude."
+        ));
+    }
+
+    if non_meta_actions > 1 {
+        return Err(format!(
+            "Call at most one device/UI action tool per turn (optionally paired with `{SAVE_NOTE_TOOL_NAME}`)."
+        ));
+    }
+
+    Ok(())
+}
+
+fn summarize_rejected_response(resp: &ChatResponse) -> String {
+    if resp.tool_calls.is_empty() {
+        let raw = resp
+            .text
+            .as_deref()
+            .map(strip_thinking_tags)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "(empty)".to_string());
+        return truncate_at_char_boundary(&raw, MAX_REJECTED_SUMMARY_CHARS);
+    }
+
+    let names: Vec<&str> = resp.tool_calls.iter().map(|c| c.name.as_str()).collect();
+    let base = format!("Attempted tool calls: {}", names.join(", "));
+    truncate_at_char_boundary(&base, MAX_REJECTED_SUMMARY_CHARS)
 }
 
 async fn capture_step_screenshot(
@@ -593,6 +730,7 @@ async fn call_worker_with_retries(
     client: &LlmClient,
     system_instruction: &str,
     history_messages: &[ChatMessage],
+    registered_tools: &ToolRegistry,
     tools: &[ToolDeclaration],
     temperature: Option<f32>,
     max_tokens: Option<u32>,
@@ -600,9 +738,13 @@ async fn call_worker_with_retries(
     cancel_rx: &watch::Receiver<bool>,
 ) -> WorkerCallResult {
     let mut attempt = 0usize;
+    let mut retry_turns: Vec<ChatMessage> = Vec::new();
+    let mut pending_format_retry = false;
+
     loop {
         let mut messages = history_messages.to_vec();
-        if attempt > 0 {
+        messages.extend(retry_turns.iter().cloned());
+        if pending_format_retry {
             if let Some(ChatMessage::User { parts }) = messages.last_mut() {
                 parts.push(UserContentPart::Text(FORMAT_RETRY_PROMPT.to_string()));
             } else {
@@ -610,6 +752,7 @@ async fn call_worker_with_retries(
                     parts: vec![UserContentPart::Text(FORMAT_RETRY_PROMPT.to_string())],
                 });
             }
+            pending_format_retry = false;
         }
         let req = ChatRequest {
             system_instruction: Some(system_instruction.to_string()),
@@ -623,7 +766,38 @@ async fn call_worker_with_retries(
             return WorkerCallResult::Cancelled;
         };
         match res {
-            Ok(resp) => return WorkerCallResult::Ok(resp),
+            Ok(resp) => {
+                if resp.tool_calls.is_empty()
+                    && is_truncated_finish_reason(resp.finish_reason.as_deref())
+                {
+                    return WorkerCallResult::Err(
+                        "Worker LLM response was truncated (max tokens reached).".to_string(),
+                    );
+                }
+                match validate_worker_response(&resp, registered_tools) {
+                    Ok(()) => return WorkerCallResult::Ok(resp),
+                    Err(validation_err) => {
+                        if attempt < max_format_retries {
+                            warn!(
+                                attempt = attempt + 1,
+                                max_format_retries,
+                                error = %validation_err,
+                                "retrying worker LLM call after invalid tool turn"
+                            );
+                            retry_turns.push(ChatMessage::Assistant {
+                                text: Some(summarize_rejected_response(&resp)),
+                                tool_calls: Vec::new(),
+                            });
+                            retry_turns.push(ChatMessage::User {
+                                parts: vec![UserContentPart::Text(validation_err)],
+                            });
+                            attempt += 1;
+                            continue;
+                        }
+                        return WorkerCallResult::Err(validation_err);
+                    }
+                }
+            }
             Err(err) => {
                 if attempt < max_format_retries && llm_client::is_response_format_error(&err) {
                     warn!(
@@ -632,6 +806,7 @@ async fn call_worker_with_retries(
                         error = %err,
                         "retrying worker LLM call after format/empty response error"
                     );
+                    pending_format_retry = true;
                     attempt += 1;
                     continue;
                 }
@@ -648,7 +823,10 @@ fn summarize_tool_outcome(failed: bool, verified: Option<bool>, response: &Value
             .and_then(Value::as_str)
             .map(str::to_string)
             .unwrap_or_else(|| response.to_string());
-        return format!("failed: {}", truncate_chars(&msg, MAX_SUMMARY_CHARS));
+        return format!("failed: {}", truncate_at_char_boundary(&msg, MAX_SUMMARY_CHARS));
+    }
+    if response.get("deferred_to_ui_tree") == Some(&Value::Bool(true)) {
+        return "deferred_to_ui_tree (inspect returned ui_tree and call device_control click_node or click_screen with force_vlm=true)".to_string();
     }
     let ok_false = response.get("ok") == Some(&Value::Bool(false));
     let status = response
@@ -669,19 +847,18 @@ fn summarize_tool_outcome(failed: bool, verified: Option<bool>, response: &Value
     match verified {
         Some(true) => "ok (verified=true)".to_string(),
         Some(false) => "unchanged (ok=false, verified=false)".to_string(),
-        None => truncate_chars(&response.to_string(), MAX_SUMMARY_CHARS),
+        None => truncate_at_char_boundary(&response.to_string(), MAX_SUMMARY_CHARS),
     }
 }
 
-fn truncate_chars(input: &str, max_chars: usize) -> String {
-    match input.char_indices().nth(max_chars) {
-        None => input.to_string(),
-        Some((cutoff, _)) => format!("{}...", input[..cutoff].trim_end()),
-    }
-}
-
-async fn emit(event_tx: &mpsc::Sender<PromptAgentEvent>, event: PromptAgentEvent) {
-    let _ = event_tx.send(event).await;
+async fn emit_cancellable(
+    event_tx: &mpsc::Sender<PromptAgentEvent>,
+    cancel_rx: &watch::Receiver<bool>,
+    event: PromptAgentEvent,
+) -> bool {
+    run_cancellable(cancel_rx, event_tx.send(event))
+        .await
+        .is_some()
 }
 
 async fn run_cancellable<F>(cancel_rx: &watch::Receiver<bool>, fut: F) -> Option<F::Output>
@@ -1065,18 +1242,27 @@ mod tests {
             PromptAgentEvent::NoteSaved { step: 2, note } if note == "code=42"
         )));
 
-        // Verify reflection text was included in step 1 worker request.
+        // Verify rich Worker reasoning + tool args + reflection text were passed through.
         let reqs = captured.lock().await;
         assert_eq!(reqs.len(), 3);
         let refl_body = reqs[1].to_string();
+        assert!(refl_body.contains("Worker reasoning: Opening app"));
         assert!(refl_body.contains("click_target"));
+        assert!(refl_body.contains("OK"));
         let worker_step1_body = reqs[2].to_string();
         assert!(worker_step1_body.contains("Good progress, now save note and finish."));
     }
 
     #[tokio::test]
-    async fn plain_text_final_response_completes_without_tool_calls() {
-        let (url, _, _) = spawn_mock_llm(vec![openai_text_resp("Already done.")]).await;
+    async fn plain_text_response_is_rejected_and_retried_until_finish_task() {
+        let (url, captured, _) = spawn_mock_llm(vec![
+            openai_text_resp("Already done."),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c1", "finish_task", json!({"summary": "Confirmed"}))]),
+            ),
+        ])
+        .await;
         let deps = PromptAgentDeps {
             worker_client: make_client(url),
             reflection_client: None,
@@ -1085,16 +1271,159 @@ mod tests {
             tool_policy: None,
             context_provider: None,
         };
+        let cfg = PromptAgentConfig {
+            enable_reflection: false,
+            max_format_retries: 2,
+            ..Default::default()
+        };
         let (_handle, _rx, join) =
-            spawn_prompt_task("Check status".to_string(), deps, PromptAgentConfig::default());
+            spawn_prompt_task("Check status".to_string(), deps, cfg);
         let outcome = join.await.unwrap();
         assert_eq!(
             outcome,
             PromptTaskOutcome::Completed {
-                summary: "Already done.".to_string(),
+                summary: "Confirmed".to_string(),
                 steps_used: 1
             }
         );
+
+        let reqs = captured.lock().await;
+        assert_eq!(reqs.len(), 2);
+        let non_sys: Vec<&str> = reqs[1]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["role"].as_str())
+            .filter(|r| *r != "system")
+            .collect();
+        assert_eq!(non_sys, vec!["user", "assistant", "user"]);
+        assert!(reqs[1].to_string().contains("never finish with plain text alone"));
+    }
+
+    #[tokio::test]
+    async fn plain_text_exhausting_retries_returns_error() {
+        let (url, captured, _) = spawn_mock_llm(vec![
+            openai_text_resp("Done 1"),
+            openai_text_resp("Done 2"),
+        ])
+        .await;
+        let deps = PromptAgentDeps {
+            worker_client: make_client(url),
+            reflection_client: None,
+            tools: Arc::new(ToolRegistry::new()),
+            snapshot_port: None,
+            tool_policy: None,
+            context_provider: None,
+        };
+        let cfg = PromptAgentConfig {
+            enable_reflection: false,
+            max_format_retries: 1,
+            ..Default::default()
+        };
+        let (_handle, _rx, join) =
+            spawn_prompt_task("Check status".to_string(), deps, cfg);
+        let outcome = join.await.unwrap();
+        assert!(matches!(
+            outcome,
+            PromptTaskOutcome::Error { steps_used: 1, ref message }
+                if message.contains("never finish with plain text alone")
+        ));
+        assert_eq!(captured.lock().await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn multi_action_and_terminal_combo_turns_are_rejected_and_retried() {
+        struct WaitTool;
+        impl Tool for WaitTool {
+            fn name(&self) -> &'static str {
+                "wait"
+            }
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
+                    name: "wait".to_string(),
+                    description: "Wait".to_string(),
+                    parameters: json!({ "type": "object", "properties": {} }),
+                }
+            }
+            fn execute<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, ToolOutcome> {
+                Box::pin(async { ToolOutcome::ok(json!({ "ok": true })) })
+            }
+        }
+
+        let (url, captured, _) = spawn_mock_llm(vec![
+            // Rejected: 2 non-meta actions
+            openai_tool_calls_resp(
+                None,
+                json!([
+                    tool_call_json("c1", "click_target", json!({"target": "Go"})),
+                    tool_call_json("c2", "wait", json!({})),
+                ]),
+            ),
+            // Rejected: action + terminal
+            openai_tool_calls_resp(
+                None,
+                json!([
+                    tool_call_json("c3", "click_target", json!({"target": "Go"})),
+                    tool_call_json("c4", "finish_task", json!({"summary": "No"})),
+                ]),
+            ),
+            // Rejected: terminal + action
+            openai_tool_calls_resp(
+                None,
+                json!([
+                    tool_call_json("c5", "finish_task", json!({"summary": "No"})),
+                    tool_call_json("c6", "click_target", json!({"target": "Go"})),
+                ]),
+            ),
+            // Accepted: single terminal
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c7", "finish_task", json!({"summary": "Clean"}))]),
+            ),
+        ])
+        .await;
+
+        let tool_calls = Arc::new(AtomicUsize::new(0));
+        let mut reg = ToolRegistry::new();
+        reg.register(ClickTool {
+            calls: Arc::clone(&tool_calls),
+            with_frame: false,
+            delay: Duration::ZERO,
+            fail: false,
+        })
+        .unwrap();
+        reg.register(WaitTool).unwrap();
+
+        let deps = PromptAgentDeps {
+            worker_client: make_client(url),
+            reflection_client: None,
+            tools: Arc::new(reg),
+            snapshot_port: None,
+            tool_policy: None,
+            context_provider: None,
+        };
+        let cfg = PromptAgentConfig {
+            enable_reflection: false,
+            max_format_retries: 3,
+            ..Default::default()
+        };
+
+        let (_handle, _rx, join) =
+            spawn_prompt_task("Strict turn test".to_string(), deps, cfg);
+        let outcome = join.await.unwrap();
+        assert_eq!(
+            outcome,
+            PromptTaskOutcome::Completed {
+                summary: "Clean".to_string(),
+                steps_used: 1
+            }
+        );
+        assert_eq!(tool_calls.load(Ordering::SeqCst), 0);
+        let reqs = captured.lock().await;
+        assert_eq!(reqs.len(), 4);
+        assert!(reqs[1].to_string().contains("at most one device/UI action tool"));
+        assert!(reqs[2].to_string().contains("Do not combine"));
+        assert!(reqs[3].to_string().contains("Do not combine"));
     }
 
     #[tokio::test]
@@ -1361,12 +1690,16 @@ mod tests {
         let (url, _, _) = spawn_mock_llm(vec![
             openai_tool_calls_resp(
                 None,
-                json!([
-                    tool_call_json("c1", "click_target", json!({"target": "Go"})),
-                    tool_call_json("c2", "wait", json!({})),
-                ]),
+                json!([tool_call_json("c1", "click_target", json!({"target": "Go"}))]),
             ),
-            openai_text_resp("Done"),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c2", "wait", json!({}))]),
+            ),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c3", "finish_task", json!({"summary": "Done"}))]),
+            ),
         ])
         .await;
 
@@ -1403,15 +1736,24 @@ mod tests {
             outcome,
             PromptTaskOutcome::Completed {
                 summary: "Done".to_string(),
-                steps_used: 2
+                steps_used: 3
             }
         );
-        // Step 0 captured fresh, step 1 must ALSO capture fresh because wait had no post_action_frame.
+        // Step 0 captured fresh, step 1 reused click_target's post_action_frame,
+        // step 2 captured fresh because wait had no post_action_frame.
         assert_eq!(snapshots.calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]
-    fn summarize_tool_outcome_never_reports_unchanged_as_ok() {
+    fn summarize_tool_outcome_never_reports_unchanged_as_ok_and_handles_deferred_to_ui_tree() {
+        let deferred = summarize_tool_outcome(
+            false,
+            None,
+            &json!({ "ok": false, "action_dispatched": false, "deferred_to_ui_tree": true }),
+        );
+        assert!(deferred.starts_with("deferred_to_ui_tree"));
+        assert!(!deferred.contains("unchanged"));
+
         let s1 = summarize_tool_outcome(
             false,
             Some(false),
@@ -1437,12 +1779,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn finish_task_after_failed_tool_in_same_turn_is_rejected() {
+    async fn finish_task_after_failed_save_note_in_same_turn_is_rejected() {
         let (url, captured, _) = spawn_mock_llm(vec![
             openai_tool_calls_resp(
                 None,
                 json!([
-                    tool_call_json("c1", "click_target", json!({"target": "Bad"})),
+                    tool_call_json("c1", "save_note", json!({"note": "   "})),
                     tool_call_json("c2", "finish_task", json!({"summary": "Premature"})),
                 ]),
             ),
@@ -1453,19 +1795,10 @@ mod tests {
         ])
         .await;
 
-        let mut reg = ToolRegistry::new();
-        reg.register(ClickTool {
-            calls: Arc::new(AtomicUsize::new(0)),
-            with_frame: false,
-            delay: Duration::ZERO,
-            fail: true,
-        })
-        .unwrap();
-
         let deps = PromptAgentDeps {
             worker_client: make_client(url),
             reflection_client: None,
-            tools: Arc::new(reg),
+            tools: Arc::new(ToolRegistry::new()),
             snapshot_port: None,
             tool_policy: None,
             context_provider: None,
@@ -1535,7 +1868,10 @@ mod tests {
                 status_line: "HTTP/1.1 200 OK",
                 body: "not valid json".to_string(),
             },
-            openai_text_resp("Recovered"),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c1", "finish_task", json!({"summary": "Recovered"}))]),
+            ),
         ])
         .await;
 
@@ -1647,5 +1983,63 @@ mod tests {
             .filter(|r| *r != "system")
             .collect();
         assert_eq!(non_sys, vec!["user", "assistant", "user"]);
+    }
+
+    #[tokio::test]
+    async fn emit_cancellable_unblocks_and_cancels_when_channel_full() {
+        let (event_tx, _event_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
+        for _ in 0..EVENT_CHANNEL_CAPACITY {
+            event_tx
+                .try_send(PromptAgentEvent::StepStarted {
+                    step: 0,
+                    max_steps: 1,
+                })
+                .unwrap();
+        }
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+
+        let tx_clone = event_tx.clone();
+        let rx_clone = cancel_rx.clone();
+        let send_task = tokio::spawn(async move {
+            emit_cancellable(
+                &tx_clone,
+                &rx_clone,
+                PromptAgentEvent::TaskStarted {
+                    instruction: "blocked".to_string(),
+                },
+            )
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cancel_tx.send_replace(true);
+        let sent = tokio::time::timeout(Duration::from_secs(1), send_task)
+            .await
+            .expect("emit_cancellable must cancel promptly")
+            .unwrap();
+        assert!(!sent);
+
+        // Full run_prompt_task also returns Cancelled promptly when event channel is full.
+        let (url, _, _) = spawn_mock_llm(vec![]).await;
+        let deps = PromptAgentDeps {
+            worker_client: make_client(url),
+            reflection_client: None,
+            tools: Arc::new(ToolRegistry::new()),
+            snapshot_port: None,
+            tool_policy: None,
+            context_provider: None,
+        };
+        let task = tokio::spawn(run_prompt_task(
+            "blocked task".to_string(),
+            deps,
+            PromptAgentConfig::default(),
+            event_tx,
+            cancel_rx,
+        ));
+        let outcome = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("run_prompt_task must cancel promptly")
+            .unwrap();
+        assert_eq!(outcome, PromptTaskOutcome::Cancelled { steps_used: 0 });
     }
 }

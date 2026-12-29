@@ -12,6 +12,37 @@ pub const DEFAULT_SECONDARY_SETTLE_DELAY: Duration = Duration::from_millis(550);
 pub const POST_ACTION_FRAME_MAX_DIMENSION: u32 = 768;
 pub const POST_ACTION_FRAME_JPEG_QUALITY: u8 = 78;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostActionFrameSpec {
+    pub max_dimension: u32,
+    pub jpeg_quality: u8,
+}
+
+impl PostActionFrameSpec {
+    pub const LIVE_DEFAULT: Self = Self {
+        max_dimension: POST_ACTION_FRAME_MAX_DIMENSION,
+        jpeg_quality: POST_ACTION_FRAME_JPEG_QUALITY,
+    };
+
+    pub const HIGH_DETAIL: Self = Self {
+        max_dimension: platform_ports::DEFAULT_VLM_MAX_DIMENSION,
+        jpeg_quality: platform_ports::DEFAULT_VLM_JPEG_QUALITY,
+    };
+
+    pub fn sanitized(self) -> Self {
+        Self {
+            max_dimension: self.max_dimension.max(1),
+            jpeg_quality: self.jpeg_quality.clamp(1, 100),
+        }
+    }
+}
+
+impl Default for PostActionFrameSpec {
+    fn default() -> Self {
+        Self::LIVE_DEFAULT
+    }
+}
+
 const HINT_UNAVAILABLE: &str =
     "Post-action snapshot unavailable; inspect the latest screen frame before confirming completion.";
 const HINT_UNCHANGED: &str = "Screen did not visually change after the action. Inspect the latest screen image before claiming success; the target may have been missed, unfocused, already in that state, or still loading.";
@@ -162,25 +193,23 @@ async fn compare_post_action_snapshot(
     }
 }
 
-/// Waits for `settle_delay`, captures an after-action snapshot, compares it against `before`,
-/// and if unchanged retries once after `secondary_settle_delay` (when non-zero).
-pub async fn verify_post_action_with_retry_delay(
+/// Waits for `settle_delay`, captures an after-action snapshot using `frame_spec`, compares it
+/// against `before`, and if unchanged retries once after `secondary_settle_delay` (when non-zero).
+pub async fn verify_post_action_with_retry_delay_and_spec(
     snapshot: &Arc<dyn ScreenSnapshotPort>,
     before: Option<ScreenSnapshot>,
     focus_point: Option<NormalizedPoint>,
     settle_delay: Duration,
     secondary_settle_delay: Duration,
+    frame_spec: PostActionFrameSpec,
 ) -> PostActionVerification {
+    let spec = frame_spec.sanitized();
     if !settle_delay.is_zero() {
         tokio::time::sleep(settle_delay).await;
     }
 
-    let Some(after1) = capture_snapshot_best_effort(
-        snapshot,
-        POST_ACTION_FRAME_MAX_DIMENSION,
-        POST_ACTION_FRAME_JPEG_QUALITY,
-    )
-    .await
+    let Some(after1) =
+        capture_snapshot_best_effort(snapshot, spec.max_dimension, spec.jpeg_quality).await
     else {
         return unavailable_verification(None, None);
     };
@@ -194,12 +223,8 @@ pub async fn verify_post_action_with_retry_delay(
         && !secondary_settle_delay.is_zero()
     {
         tokio::time::sleep(secondary_settle_delay).await;
-        if let Some(after2) = capture_snapshot_best_effort(
-            snapshot,
-            POST_ACTION_FRAME_MAX_DIMENSION,
-            POST_ACTION_FRAME_JPEG_QUALITY,
-        )
-        .await
+        if let Some(after2) =
+            capture_snapshot_best_effort(snapshot, spec.max_dimension, spec.jpeg_quality).await
         {
             let mut stage2 =
                 compare_post_action_snapshot(before_arc, after2, focus_point).await;
@@ -215,24 +240,65 @@ pub async fn verify_post_action_with_retry_delay(
     stage1
 }
 
-/// Waits for `settle_delay`, captures an after-action snapshot, and compares it against `before`.
-pub async fn verify_post_action(
+/// Waits for `settle_delay`, captures an after-action snapshot using [`PostActionFrameSpec::LIVE_DEFAULT`],
+/// compares it against `before`, and if unchanged retries once after `secondary_settle_delay` (when non-zero).
+pub async fn verify_post_action_with_retry_delay(
     snapshot: &Arc<dyn ScreenSnapshotPort>,
     before: Option<ScreenSnapshot>,
     focus_point: Option<NormalizedPoint>,
     settle_delay: Duration,
+    secondary_settle_delay: Duration,
+) -> PostActionVerification {
+    verify_post_action_with_retry_delay_and_spec(
+        snapshot,
+        before,
+        focus_point,
+        settle_delay,
+        secondary_settle_delay,
+        PostActionFrameSpec::LIVE_DEFAULT,
+    )
+    .await
+}
+
+/// Waits for `settle_delay`, captures an after-action snapshot using `frame_spec`, and compares it
+/// against `before`.
+pub async fn verify_post_action_with_spec(
+    snapshot: &Arc<dyn ScreenSnapshotPort>,
+    before: Option<ScreenSnapshot>,
+    focus_point: Option<NormalizedPoint>,
+    settle_delay: Duration,
+    frame_spec: PostActionFrameSpec,
 ) -> PostActionVerification {
     let secondary_settle_delay = if settle_delay.is_zero() {
         Duration::ZERO
     } else {
         DEFAULT_SECONDARY_SETTLE_DELAY
     };
-    verify_post_action_with_retry_delay(
+    verify_post_action_with_retry_delay_and_spec(
         snapshot,
         before,
         focus_point,
         settle_delay,
         secondary_settle_delay,
+        frame_spec,
+    )
+    .await
+}
+
+/// Waits for `settle_delay`, captures an after-action snapshot using [`PostActionFrameSpec::LIVE_DEFAULT`],
+/// and compares it against `before`.
+pub async fn verify_post_action(
+    snapshot: &Arc<dyn ScreenSnapshotPort>,
+    before: Option<ScreenSnapshot>,
+    focus_point: Option<NormalizedPoint>,
+    settle_delay: Duration,
+) -> PostActionVerification {
+    verify_post_action_with_spec(
+        snapshot,
+        before,
+        focus_point,
+        settle_delay,
+        PostActionFrameSpec::LIVE_DEFAULT,
     )
     .await
 }
@@ -632,6 +698,102 @@ mod tests {
         assert_eq!(
             v.post_action_frame.unwrap().data.as_ref(),
             expected_after1_bytes.as_ref()
+        );
+    }
+
+    #[test]
+    fn post_action_frame_spec_defaults_and_sanitizes() {
+        assert_eq!(
+            PostActionFrameSpec::LIVE_DEFAULT,
+            PostActionFrameSpec {
+                max_dimension: 768,
+                jpeg_quality: 78,
+            }
+        );
+        assert_eq!(
+            PostActionFrameSpec::HIGH_DETAIL,
+            PostActionFrameSpec {
+                max_dimension: 1280,
+                jpeg_quality: 85,
+            }
+        );
+        assert_eq!(
+            PostActionFrameSpec::default(),
+            PostActionFrameSpec::LIVE_DEFAULT
+        );
+        assert_eq!(
+            PostActionFrameSpec {
+                max_dimension: 0,
+                jpeg_quality: 0,
+            }
+            .sanitized(),
+            PostActionFrameSpec {
+                max_dimension: 1,
+                jpeg_quality: 1,
+            }
+        );
+        assert_eq!(
+            PostActionFrameSpec {
+                max_dimension: 640,
+                jpeg_quality: 200,
+            }
+            .sanitized(),
+            PostActionFrameSpec {
+                max_dimension: 640,
+                jpeg_quality: 100,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn verify_post_action_with_spec_forwards_sanitized_dimensions_and_quality() {
+        struct RecordingSnapshot {
+            args: Mutex<Vec<(u32, u8)>>,
+            snap: ScreenSnapshot,
+        }
+
+        impl ScreenSnapshotPort for RecordingSnapshot {
+            fn capture_snapshot(
+                &self,
+                max_dimension: u32,
+                jpeg_quality: u8,
+            ) -> anyhow::Result<ScreenSnapshot> {
+                self.args.lock().unwrap().push((max_dimension, jpeg_quality));
+                Ok(self.snap.clone())
+            }
+        }
+
+        let snap = make_test_jpeg_snapshot(120, 80, [40, 50, 60], None);
+        let port = Arc::new(RecordingSnapshot {
+            args: Mutex::new(Vec::new()),
+            snap: snap.clone(),
+        });
+        let port_dyn = Arc::clone(&port) as Arc<dyn ScreenSnapshotPort>;
+
+        let _ = verify_post_action_with_spec(
+            &port_dyn,
+            Some(snap.clone()),
+            None,
+            Duration::ZERO,
+            PostActionFrameSpec::HIGH_DETAIL,
+        )
+        .await;
+        let _ = verify_post_action_with_retry_delay_and_spec(
+            &port_dyn,
+            Some(snap),
+            None,
+            Duration::ZERO,
+            Duration::from_millis(5),
+            PostActionFrameSpec {
+                max_dimension: 0,
+                jpeg_quality: 150,
+            },
+        )
+        .await;
+
+        assert_eq!(
+            *port.args.lock().unwrap(),
+            vec![(1280, 85), (1, 100), (1, 100)]
         );
     }
 }

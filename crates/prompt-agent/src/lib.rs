@@ -15,8 +15,8 @@ pub use memory::{
     WorkingMemory, meta_tool_declarations,
 };
 pub use prompt::{
-    build_reflection_system_prompt, build_step_user_prompt, build_worker_system_prompt,
-    strip_thinking_tags,
+    UI_CONTEXT_HEADER, build_reflection_system_prompt, build_step_user_parts,
+    build_worker_system_prompt, strip_thinking_tags,
 };
 pub use runner::{PromptAgentDeps, PromptAgentHandle, run_prompt_task, spawn_prompt_task};
 pub use trajectory::TrajectoryHistory;

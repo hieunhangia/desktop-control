@@ -14,7 +14,10 @@ use crate::grounding::{
     MAX_GROUNDING_CONTEXT_CHARS, ScreenGrounder, parse_optional_mouse_button, parse_optional_text,
     parse_required_target,
 };
-use crate::verification::{DEFAULT_INPUT_SETTLE_DELAY, apply_verification, verify_post_action};
+use crate::verification::{
+    DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
+    verify_post_action_with_spec,
+};
 
 pub const DRAG_SCREEN_TOOL_NAME: &str = "drag_screen";
 pub const DRAG_SCREEN_BUSY_STATUS_TEXT: &str = "Đang kéo thả trên màn hình...";
@@ -24,7 +27,7 @@ pub const DRAG_SCREEN_ERROR_NOTICE_TEXT: &str =
 const DRAG_SCREEN_SYSTEM_INSTRUCTION: &str = "\
 Use drag_screen only when it helps fulfill the user's request. \
 Describe both start and destination elements clearly as visible on screen. \
-After dragging, check verified (true/false/null), verification.status, verification.frame_sent, and the latest screen frame before confirming completion; never claim success when verified is false (ok: false / unchanged), and never pretend a post-action frame was seen when verification.frame_sent is false.";
+After dragging, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged).";
 
 pub struct DragScreenTool {
     grounder: Arc<dyn ScreenGrounder>,
@@ -32,6 +35,7 @@ pub struct DragScreenTool {
     pointer: Arc<dyn PointerPort>,
     exec_lock: Arc<tokio::sync::Mutex<()>>,
     settle_delay: Duration,
+    post_action_frame: PostActionFrameSpec,
 }
 
 impl DragScreenTool {
@@ -60,7 +64,13 @@ impl DragScreenTool {
             pointer,
             exec_lock,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
+    }
+
+    pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
+        self.post_action_frame = spec.sanitized();
+        self
     }
 
     #[cfg(test)]
@@ -249,11 +259,12 @@ impl Tool for DragScreenTool {
 
             match drag_res {
                 Ok((guard, Ok(()))) => {
-                    let verification = verify_post_action(
+                    let verification = verify_post_action_with_spec(
                         &self.snapshot,
                         Some(snap),
                         Some(to_pt),
                         self.settle_delay,
+                        self.post_action_frame,
                     )
                     .await;
                     drop(guard);
@@ -432,6 +443,7 @@ mod tests {
         assert_eq!(props["button"]["enum"], json!(["left", "right", "middle"]));
 
         assert!(tool.system_instruction().unwrap().contains("drag_screen"));
+        assert!(!tool.system_instruction().unwrap().contains("frame_sent"));
         assert_eq!(tool.busy_status_text(), DRAG_SCREEN_BUSY_STATUS_TEXT);
         assert_eq!(tool.error_notice_text(), DRAG_SCREEN_ERROR_NOTICE_TEXT);
     }

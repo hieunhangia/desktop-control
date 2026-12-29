@@ -14,7 +14,10 @@ use crate::grounding::{
     MAX_GROUNDING_CONTEXT_CHARS, ScreenGrounder, parse_optional_mouse_button, parse_optional_text,
     parse_required_target,
 };
-use crate::verification::{DEFAULT_INPUT_SETTLE_DELAY, apply_verification, verify_post_action};
+use crate::verification::{
+    DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
+    verify_post_action_with_spec,
+};
 
 pub const CLICK_SCREEN_TOOL_NAME: &str = "click_screen";
 pub const CLICK_SCREEN_BUSY_STATUS_TEXT: &str = "Đang tìm vị trí và nhấn chuột...";
@@ -25,7 +28,7 @@ const CLICK_SCREEN_SYSTEM_INSTRUCTION: &str = "\
 Use click_screen only when it helps fulfill the user's request. \
 Describe target specifically using its visible label, icon, or control (use context to disambiguate similar controls). \
 Do not click permanent deletion, payment, or sensitive confirmation controls without explicit user confirmation. \
-After clicking, check verified (true/false/null), verification.status, verification.frame_sent, and the latest screen frame before confirming completion; never claim success when verified is false (ok: false / unchanged), and never pretend a post-action frame was seen when verification.frame_sent is false. \
+After clicking, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged). \
 If the target is not found, explain briefly.";
 
 pub struct ClickScreenTool {
@@ -34,6 +37,7 @@ pub struct ClickScreenTool {
     pointer: Arc<dyn PointerPort>,
     exec_lock: Arc<tokio::sync::Mutex<()>>,
     settle_delay: Duration,
+    post_action_frame: PostActionFrameSpec,
 }
 
 impl ClickScreenTool {
@@ -62,7 +66,13 @@ impl ClickScreenTool {
             pointer,
             exec_lock,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
+    }
+
+    pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
+        self.post_action_frame = spec.sanitized();
+        self
     }
 
     #[cfg(test)]
@@ -210,11 +220,12 @@ impl Tool for ClickScreenTool {
 
             match click_res {
                 Ok((guard, Ok(()))) => {
-                    let verification = verify_post_action(
+                    let verification = verify_post_action_with_spec(
                         &self.snapshot,
                         Some(snap),
                         Some(point),
                         self.settle_delay,
+                        self.post_action_frame,
                     )
                     .await;
                     drop(guard);
@@ -475,6 +486,7 @@ mod tests {
         assert!(instruction.contains("click_screen"));
         assert!(instruction.contains("context"));
         assert!(instruction.contains("permanent deletion"));
+        assert!(!instruction.contains("frame_sent"));
 
         assert_eq!(tool.busy_status_text(), CLICK_SCREEN_BUSY_STATUS_TEXT);
         assert_eq!(tool.error_notice_text(), CLICK_SCREEN_ERROR_NOTICE_TEXT);
@@ -833,5 +845,43 @@ mod tests {
         let obs = after_fail.observation.unwrap();
         assert!(obs.mutates_ui);
         assert_eq!(obs.screen_changed, None);
+    }
+
+    #[tokio::test]
+    async fn custom_post_action_frame_spec_passed_to_verification_snapshot() {
+        struct RecordingSnapshot {
+            calls: Mutex<Vec<(u32, u8)>>,
+        }
+        impl ScreenSnapshotPort for RecordingSnapshot {
+            fn capture_snapshot(
+                &self,
+                max_dimension: u32,
+                jpeg_quality: u8,
+            ) -> anyhow::Result<ScreenSnapshot> {
+                self.calls.lock().unwrap().push((max_dimension, jpeg_quality));
+                Ok(ScreenSnapshot {
+                    mime_type: "image/jpeg",
+                    data: vec![0xFF, 0xD8, 0xFF].into(),
+                    width: 1280,
+                    height: 720,
+                    source_width: 1920,
+                    source_height: 1080,
+                })
+            }
+        }
+        let snap = Arc::new(RecordingSnapshot {
+            calls: Mutex::new(Vec::new()),
+        });
+        let tool = ClickScreenTool::new(
+            Arc::new(MockGrounder::found(0.5, 0.5, None)),
+            Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>,
+            Arc::new(MockPointer::ok()),
+        )
+        .with_settle_delay(Duration::ZERO)
+        .with_post_action_frame_spec(PostActionFrameSpec::HIGH_DETAIL);
+
+        let res = tool.execute(&json!({ "target": "Save" })).await;
+        assert!(!res.failed);
+        assert_eq!(*snap.calls.lock().unwrap(), vec![(1280, 85), (1280, 85)]);
     }
 }

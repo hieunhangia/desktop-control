@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_core::{DEFAULT_MAX_TOOL_CALLS_PER_TURN, DEFAULT_TOOL_EXECUTION_TIMEOUT, SessionGuardConfig};
-use agent_tools::{CommonToolEnableConfig, CommonToolsConfig};
+use agent_tools::{CommonToolEnableConfig, CommonToolsConfig, PostActionFrameSpec};
 use android_device_core::host::{AndroidDeviceHost, CoreSnapshotData};
 use llm_client::{DEFAULT_GROUNDING_TIMEOUT, DEFAULT_LLM_TIMEOUT};
 use platform_ports::{
@@ -102,6 +102,7 @@ impl PromptTaskConfig {
                 system_control: self.enabled_tools.system_control,
             },
             include_desktop_paste_hints: false,
+            post_action_frame: PostActionFrameSpec::HIGH_DETAIL,
         };
 
         let max_steps = match self.max_steps {
@@ -617,6 +618,10 @@ mod tests {
             Duration::from_millis(30_000)
         );
         assert!(valid.device_control_enabled);
+        assert_eq!(
+            valid.tools_cfg.post_action_frame,
+            PostActionFrameSpec::HIGH_DETAIL
+        );
 
         let mut zero_worker = sample_config();
         zero_worker.worker.timeout_ms = Some(0);

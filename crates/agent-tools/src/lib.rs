@@ -32,6 +32,7 @@ pub use grounding::{
 pub use scroll_screen::{SCROLL_SCREEN_TOOL_NAME, ScrollScreenTool};
 pub use system_control::{SYSTEM_CONTROL_TOOL_NAME, SystemControlTool};
 pub use type_text::{TYPE_TEXT_BUSY_STATUS_TEXT, TYPE_TEXT_TOOL_NAME, TypeTextTool};
+pub use verification::PostActionFrameSpec;
 pub use wait::{WAIT_TOOL_NAME, WaitTool};
 pub use web_search::{WEB_SEARCH_TOOL_NAME, WebSearchTool};
 
@@ -76,6 +77,7 @@ pub struct CommonToolsConfig {
     pub vlm: Option<vlm_client::VlmClientConfig>,
     pub enabled_tools: CommonToolEnableConfig,
     pub include_desktop_paste_hints: bool,
+    pub post_action_frame: PostActionFrameSpec,
 }
 
 impl fmt::Debug for CommonToolsConfig {
@@ -91,6 +93,7 @@ impl fmt::Debug for CommonToolsConfig {
                 "include_desktop_paste_hints",
                 &self.include_desktop_paste_hints,
             )
+            .field("post_action_frame", &self.post_action_frame)
             .finish()
     }
 }
@@ -102,6 +105,7 @@ impl Default for CommonToolsConfig {
             vlm: None,
             enabled_tools: CommonToolEnableConfig::default(),
             include_desktop_paste_hints: true,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
     }
 }
@@ -162,7 +166,8 @@ pub fn register_common_tools(
             bail!("type_text tool requires a TextTyper port");
         };
         let mut tool = TypeTextTool::with_exec_lock(typer, Arc::clone(input_lock))
-            .with_paste_shortcut_hints(config.include_desktop_paste_hints);
+            .with_paste_shortcut_hints(config.include_desktop_paste_hints)
+            .with_post_action_frame_spec(config.post_action_frame);
         if let Some(snapshot) = ports.snapshot.clone() {
             tool = tool.with_snapshot(snapshot);
         }
@@ -186,12 +191,15 @@ pub fn register_common_tools(
         let Some(pointer) = ports.pointer.clone() else {
             bail!("click_screen tool requires a PointerPort");
         };
-        registry.register(ClickScreenTool::with_exec_lock(
-            Arc::clone(grounder),
-            snapshot,
-            pointer,
-            Arc::clone(input_lock),
-        ))?;
+        registry.register(
+            ClickScreenTool::with_exec_lock(
+                Arc::clone(grounder),
+                snapshot,
+                pointer,
+                Arc::clone(input_lock),
+            )
+            .with_post_action_frame_spec(config.post_action_frame),
+        )?;
     }
 
     if has_scroll {
@@ -201,12 +209,15 @@ pub fn register_common_tools(
         let Some(pointer) = ports.pointer.clone() else {
             bail!("scroll_screen tool requires a PointerPort");
         };
-        registry.register(ScrollScreenTool::with_exec_lock(
-            vlm_grounder.clone(),
-            snapshot,
-            pointer,
-            Arc::clone(input_lock),
-        ))?;
+        registry.register(
+            ScrollScreenTool::with_exec_lock(
+                vlm_grounder.clone(),
+                snapshot,
+                pointer,
+                Arc::clone(input_lock),
+            )
+            .with_post_action_frame_spec(config.post_action_frame),
+        )?;
     }
 
     if has_drag && let Some(grounder) = vlm_grounder.as_ref() {
@@ -216,12 +227,15 @@ pub fn register_common_tools(
         let Some(pointer) = ports.pointer.clone() else {
             bail!("drag_screen tool requires a PointerPort");
         };
-        registry.register(DragScreenTool::with_exec_lock(
-            Arc::clone(grounder),
-            snapshot,
-            pointer,
-            Arc::clone(input_lock),
-        ))?;
+        registry.register(
+            DragScreenTool::with_exec_lock(
+                Arc::clone(grounder),
+                snapshot,
+                pointer,
+                Arc::clone(input_lock),
+            )
+            .with_post_action_frame_spec(config.post_action_frame),
+        )?;
     }
 
     if config.enabled_tools.system_control {

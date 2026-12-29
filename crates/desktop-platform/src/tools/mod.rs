@@ -112,7 +112,8 @@ where
             .expect("control ports initialized when press_hotkey is enabled");
         registry.register(
             PressHotkeyTool::with_exec_lock(Arc::clone(&ctrl.keyboard), Arc::clone(&input_lock))
-                .with_snapshot(Arc::clone(&ctrl.snapshot)),
+                .with_snapshot(Arc::clone(&ctrl.snapshot))
+                .with_post_action_frame_spec(config.common.post_action_frame),
         )?;
     }
 

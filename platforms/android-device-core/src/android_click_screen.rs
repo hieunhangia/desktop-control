@@ -7,8 +7,8 @@ use agent_tools::grounding::{
     MAX_GROUNDING_CONTEXT_CHARS, MAX_GROUNDING_TARGET_CHARS, ScreenGrounder,
 };
 use agent_tools::verification::{
-    DEFAULT_INPUT_SETTLE_DELAY, POST_ACTION_FRAME_JPEG_QUALITY, POST_ACTION_FRAME_MAX_DIMENSION,
-    apply_verification, capture_snapshot_best_effort, verify_post_action,
+    DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
+    capture_snapshot_best_effort, verify_post_action_with_spec,
 };
 use platform_ports::{
     ClickNodeTarget, DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, DeviceControlPort,
@@ -31,7 +31,7 @@ click_screen is a SLOW VISUAL FALLBACK ONLY on Android. \
 Always prefer device_control(action=\"inspect_ui\" / \"click_node\") first. \
 If click_screen returns deferred_to_ui_tree=true, pick the matching node_id from ui_tree and call device_control(action=\"click_node\", node_id=..., snapshot_id=...); only re-call click_screen with force_vlm=true if the target is genuinely absent from ui_tree (Canvas, WebView, Game, or unlabeled icon). \
 Do not tap permanent deletion, payment, or sensitive confirmation controls without explicit user confirmation. \
-After tapping, check verified (true/false/null), verification.status, verification.frame_sent, ui_tree, and the latest screen frame before claiming completion.";
+After tapping, check verified (true/false/null), verification.status, ui_tree, and the latest screenshot before claiming completion; never claim success when verified is false (ok: false / unchanged).";
 
 fn parse_required_target(args: &Value) -> Result<String, String> {
     let Some(raw) = args.get("target").and_then(Value::as_str) else {
@@ -88,6 +88,7 @@ pub struct AndroidClickScreenTool {
     freshness: Arc<UiTreeFreshness>,
     has_device_control_tool: bool,
     settle_delay: Duration,
+    post_action_frame: PostActionFrameSpec,
 }
 
 impl AndroidClickScreenTool {
@@ -110,7 +111,13 @@ impl AndroidClickScreenTool {
             freshness,
             has_device_control_tool,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
+    }
+
+    pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
+        self.post_action_frame = spec.sanitized();
+        self
     }
 
     #[cfg(test)]
@@ -263,8 +270,8 @@ impl Tool for AndroidClickScreenTool {
 
                             let before = capture_snapshot_best_effort(
                                 &self.snapshot,
-                                POST_ACTION_FRAME_MAX_DIMENSION,
-                                POST_ACTION_FRAME_JPEG_QUALITY,
+                                self.post_action_frame.max_dimension,
+                                self.post_action_frame.jpeg_quality,
                             )
                             .await;
 
@@ -294,11 +301,12 @@ impl Tool for AndroidClickScreenTool {
 
                             return match click_res {
                                 Ok((guard, Ok(()))) => {
-                                    let verification = verify_post_action(
+                                    let verification = verify_post_action_with_spec(
                                         &self.snapshot,
                                         before,
                                         Some(center),
                                         self.settle_delay,
+                                        self.post_action_frame,
                                     )
                                     .await;
                                     let ui_tree = capture_compact_ui_tree(
@@ -442,11 +450,12 @@ impl AndroidClickScreenTool {
 
         match click_res {
             Ok((guard, Ok(()))) => {
-                let verification = verify_post_action(
+                let verification = verify_post_action_with_spec(
                     &self.snapshot,
                     Some(snap),
                     Some(point),
                     self.settle_delay,
+                    self.post_action_frame,
                 )
                 .await;
                 let ui_tree = capture_compact_ui_tree(&self.device_control, &self.freshness).await;
@@ -717,6 +726,7 @@ mod tests {
         assert!(props.contains_key("double_tap"));
         assert!(props.contains_key("force_vlm"));
         assert!(!props.contains_key("button"));
+        assert!(!rig.tool.system_instruction().unwrap().contains("frame_sent"));
     }
 
     #[tokio::test]
@@ -904,5 +914,52 @@ mod tests {
         assert!(!res.failed);
         assert_eq!(res.response["method"], "vlm_fallback");
         assert_eq!(vlm.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn custom_post_action_frame_spec_passed_to_ui_tree_auto_snapshots() {
+        struct RecordingSnapshot {
+            calls: Mutex<Vec<(u32, u8)>>,
+        }
+        impl ScreenSnapshotPort for RecordingSnapshot {
+            fn capture_snapshot(
+                &self,
+                max_dimension: u32,
+                jpeg_quality: u8,
+            ) -> anyhow::Result<ScreenSnapshot> {
+                self.calls.lock().unwrap().push((max_dimension, jpeg_quality));
+                Ok(ScreenSnapshot {
+                    mime_type: "image/jpeg",
+                    data: vec![0xFF, 0xD8, 0xFF].into(),
+                    width: 1280,
+                    height: 720,
+                    source_width: 1280,
+                    source_height: 720,
+                })
+            }
+        }
+        let snap = Arc::new(RecordingSnapshot {
+            calls: Mutex::new(Vec::new()),
+        });
+        let tool = AndroidClickScreenTool::with_exec_lock(
+            Arc::new(MockDevice::new(interactive_tree())),
+            Arc::new(MockVlm {
+                calls: AtomicUsize::new(0),
+            }),
+            Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>,
+            Arc::new(MockPointer {
+                clicks: Mutex::new(Vec::new()),
+            }),
+            Arc::new(tokio::sync::Mutex::new(())),
+            Arc::new(UiTreeFreshness::default()),
+            true,
+        )
+        .with_settle_delay(Duration::ZERO)
+        .with_post_action_frame_spec(PostActionFrameSpec::HIGH_DETAIL);
+
+        let res = tool.execute(&json!({ "target": "cai dat" })).await;
+        assert!(!res.failed);
+        assert_eq!(res.response["method"], "ui_tree_auto");
+        assert_eq!(*snap.calls.lock().unwrap(), vec![(1280, 85), (1280, 85)]);
     }
 }

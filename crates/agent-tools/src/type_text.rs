@@ -4,8 +4,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::verification::{
-    DEFAULT_INPUT_SETTLE_DELAY, POST_ACTION_FRAME_JPEG_QUALITY, POST_ACTION_FRAME_MAX_DIMENSION,
-    apply_verification, capture_snapshot_best_effort, verify_post_action,
+    DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
+    capture_snapshot_best_effort, verify_post_action_with_spec,
 };
 use platform_ports::{
     PasteShortcut, ScreenSnapshotPort, TextTyper, TypeTextResult, validate_printable_text,
@@ -23,14 +23,14 @@ When the text to enter is clear, call type_text immediately without asking for c
 Pass only printable characters (letters, numbers, spaces, punctuation, symbols) at the current cursor position; never include newlines/Enter, Tab, control characters, or hotkeys. \
 Use default paste_shortcut \"ctrl_v\" for normal apps, and \"ctrl_shift_v\" (or \"shift_insert\") for terminals. \
 If it fails, explain briefly and instruct the user to type manually. \
-After typing, check verified (true/false/null), verification.status, verification.frame_sent, and the latest screen frame before confirming the text appeared in the right input field; never claim success when verified is false (ok: false / unchanged), and never pretend a post-action frame was seen when verification.frame_sent is false.";
+After typing, check verified (true/false/null), verification.status, and the latest screenshot before confirming the text appeared in the right input field; never claim success when verified is false (ok: false / unchanged).";
 
 const TYPE_TEXT_SYSTEM_INSTRUCTION_MOBILE: &str = "\
 Use type_text only when it helps fulfill the user's request. \
 When the text to enter is clear, call type_text immediately without asking for confirmation again; ask briefly only if the text is unclear or missing. \
 Pass only printable characters (letters, numbers, spaces, punctuation, symbols) at the current cursor position; never include newlines/Enter, Tab, control characters, or hotkeys. \
 If it fails, explain briefly and instruct the user to type manually. \
-After typing, check verified (true/false/null), verification.status, verification.frame_sent, and the latest screen frame before confirming the text appeared in the right input field; never claim success when verified is false (ok: false / unchanged), and never pretend a post-action frame was seen when verification.frame_sent is false.";
+After typing, check verified (true/false/null), verification.status, and the latest screenshot before confirming the text appeared in the right input field; never claim success when verified is false (ok: false / unchanged).";
 
 fn paste_shortcut_canonical(shortcut: PasteShortcut) -> &'static str {
     match shortcut {
@@ -46,6 +46,7 @@ pub struct TypeTextTool {
     snapshot: Option<Arc<dyn ScreenSnapshotPort>>,
     settle_delay: Duration,
     include_paste_shortcut_hints: bool,
+    post_action_frame: PostActionFrameSpec,
 }
 
 impl TypeTextTool {
@@ -65,6 +66,7 @@ impl TypeTextTool {
             snapshot: None,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
             include_paste_shortcut_hints: true,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
     }
 
@@ -77,6 +79,12 @@ impl TypeTextTool {
     /// Attach a [`ScreenSnapshotPort`] for best-effort post-action visual verification.
     pub fn with_snapshot(mut self, snapshot: Arc<dyn ScreenSnapshotPort>) -> Self {
         self.snapshot = Some(snapshot);
+        self
+    }
+
+    /// Override the post-action snapshot resolution and JPEG quality.
+    pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
+        self.post_action_frame = spec.sanitized();
         self
     }
 
@@ -173,8 +181,8 @@ impl Tool for TypeTextTool {
                 Some(snapshot) => {
                     capture_snapshot_best_effort(
                         snapshot,
-                        POST_ACTION_FRAME_MAX_DIMENSION,
-                        POST_ACTION_FRAME_JPEG_QUALITY,
+                        self.post_action_frame.max_dimension,
+                        self.post_action_frame.jpeg_quality,
                     )
                     .await
                 }
@@ -194,8 +202,14 @@ impl Tool for TypeTextTool {
                         "paste_shortcut": shortcut_canonical
                     }));
                     if let Some(snapshot) = &self.snapshot {
-                        let verification =
-                            verify_post_action(snapshot, before, None, self.settle_delay).await;
+                        let verification = verify_post_action_with_spec(
+                            snapshot,
+                            before,
+                            None,
+                            self.settle_delay,
+                            self.post_action_frame,
+                        )
+                        .await;
                         drop(owned_guard);
                         apply_verification(outcome, verification)
                     } else {
@@ -331,6 +345,7 @@ mod tests {
         assert!(instruction.contains("never include newlines/Enter"));
         assert!(instruction.contains("ctrl_shift_v"));
         assert!(instruction.contains("shift_insert"));
+        assert!(!instruction.contains("frame_sent"));
 
         assert_eq!(tool.busy_status_text(), TYPE_TEXT_BUSY_STATUS_TEXT);
         assert!(!tool.busy_status_text().is_empty());
@@ -363,6 +378,7 @@ mod tests {
         assert!(!instruction.contains("paste_shortcut"));
         assert!(!instruction.contains("ctrl_shift_v"));
         assert!(!instruction.contains("shift_insert"));
+        assert!(!instruction.contains("frame_sent"));
     }
 
     #[tokio::test]

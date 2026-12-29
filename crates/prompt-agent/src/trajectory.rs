@@ -1,6 +1,11 @@
 use llm_client::{ChatMessage, UserContentPart};
+use serde_json::Value;
+
+use crate::prompt::UI_CONTEXT_HEADER;
 
 const OMITTED_SCREENSHOT_PLACEHOLDER: &str = "[Earlier screenshot omitted]";
+const OMITTED_UI_CONTEXT_PLACEHOLDER: &str = "[Earlier UI context omitted]";
+const OMITTED_UI_TREE_PLACEHOLDER: &str = "[Earlier ui_tree omitted]";
 
 #[derive(Debug, Clone)]
 pub struct TrajectoryHistory {
@@ -19,6 +24,7 @@ impl TrajectoryHistory {
     pub fn push(&mut self, msg: ChatMessage) {
         self.messages.push(msg);
         self.prune_oldest_images();
+        self.prune_stale_ui_contexts();
     }
 
     pub fn pop(&mut self) -> Option<ChatMessage> {
@@ -64,6 +70,70 @@ impl TrajectoryHistory {
             }
             if !removed {
                 break;
+            }
+        }
+    }
+
+    pub fn prune_stale_ui_contexts(&mut self) {
+        let mut newest_ui_ctx: Option<(usize, usize)> = None;
+        let mut newest_tool_ui_tree: Option<usize> = None;
+
+        for (msg_idx, msg) in self.messages.iter().enumerate() {
+            match msg {
+                ChatMessage::User { parts } => {
+                    for (part_idx, part) in parts.iter().enumerate() {
+                        if let UserContentPart::Text(text) = part
+                            && text.starts_with(UI_CONTEXT_HEADER)
+                        {
+                            newest_ui_ctx = Some((msg_idx, part_idx));
+                        }
+                    }
+                }
+                ChatMessage::ToolResults { results } => {
+                    if results
+                        .iter()
+                        .any(|r| r.response.as_object().is_some_and(|m| m.contains_key("ui_tree")))
+                    {
+                        newest_tool_ui_tree = Some(msg_idx);
+                    }
+                }
+                ChatMessage::Assistant { .. } => {}
+            }
+        }
+
+        let keep_tool_ui_tree_idx = match (newest_tool_ui_tree, newest_ui_ctx) {
+            (Some(t_idx), Some((u_idx, _))) if u_idx > t_idx => None,
+            (Some(t_idx), _) => Some(t_idx),
+            (None, _) => None,
+        };
+
+        for (msg_idx, msg) in self.messages.iter_mut().enumerate() {
+            match msg {
+                ChatMessage::User { parts } => {
+                    for (part_idx, part) in parts.iter_mut().enumerate() {
+                        if let UserContentPart::Text(text) = part
+                            && text.starts_with(UI_CONTEXT_HEADER)
+                            && newest_ui_ctx != Some((msg_idx, part_idx))
+                        {
+                            *text = OMITTED_UI_CONTEXT_PLACEHOLDER.to_string();
+                        }
+                    }
+                }
+                ChatMessage::ToolResults { results } => {
+                    if keep_tool_ui_tree_idx != Some(msg_idx) {
+                        for res in results {
+                            if let Value::Object(map) = &mut res.response
+                                && map.contains_key("ui_tree")
+                            {
+                                map.insert(
+                                    "ui_tree".to_string(),
+                                    Value::String(OMITTED_UI_TREE_PLACEHOLDER.to_string()),
+                                );
+                            }
+                        }
+                    }
+                }
+                ChatMessage::Assistant { .. } => {}
             }
         }
     }
@@ -167,5 +237,123 @@ mod tests {
             parts: vec![fake_img(2)],
         });
         assert_eq!(history.image_count(), 1);
+    }
+
+    #[test]
+    fn prune_stale_ui_contexts_keeps_only_newest_user_context() {
+        let mut history = TrajectoryHistory::new(4);
+        for step in 0..3 {
+            history.push(ChatMessage::User {
+                parts: vec![
+                    UserContentPart::Text(format!("step {step}")),
+                    UserContentPart::Text(format!("{UI_CONTEXT_HEADER}snapshot={step}")),
+                ],
+            });
+        }
+
+        assert_eq!(
+            history.messages()[0],
+            ChatMessage::User {
+                parts: vec![
+                    UserContentPart::Text("step 0".to_string()),
+                    UserContentPart::Text(OMITTED_UI_CONTEXT_PLACEHOLDER.to_string()),
+                ]
+            }
+        );
+        assert_eq!(
+            history.messages()[1],
+            ChatMessage::User {
+                parts: vec![
+                    UserContentPart::Text("step 1".to_string()),
+                    UserContentPart::Text(OMITTED_UI_CONTEXT_PLACEHOLDER.to_string()),
+                ]
+            }
+        );
+        assert_eq!(
+            history.messages()[2],
+            ChatMessage::User {
+                parts: vec![
+                    UserContentPart::Text("step 2".to_string()),
+                    UserContentPart::Text(format!("{UI_CONTEXT_HEADER}snapshot=2")),
+                ]
+            }
+        );
+    }
+
+    #[test]
+    fn prune_stale_ui_contexts_handles_tool_ui_tree_retention_and_pruning() {
+        let mut history = TrajectoryHistory::new(4);
+        history.push(ChatMessage::ToolResults {
+            results: vec![ToolResultMessage {
+                call_id: Some("c0".to_string()),
+                name: "device_control".to_string(),
+                response: json!({ "ok": true, "ui_tree": { "snapshot_id": 1 } }),
+            }],
+        });
+        // User message WITHOUT UI_CONTEXT_HEADER retains step 0 ui_tree.
+        history.push(ChatMessage::User {
+            parts: vec![UserContentPart::Text("step 1 no context".to_string())],
+        });
+        match &history.messages()[0] {
+            ChatMessage::ToolResults { results } => {
+                assert_eq!(results[0].response["ui_tree"], json!({ "snapshot_id": 1 }));
+            }
+            _ => panic!("expected tool results"),
+        }
+
+        // User message WITH UI_CONTEXT_HEADER prunes step 0 ui_tree.
+        history.push(ChatMessage::User {
+            parts: vec![
+                UserContentPart::Text("step 2 with context".to_string()),
+                UserContentPart::Text(format!("{UI_CONTEXT_HEADER}snapshot=2")),
+            ],
+        });
+        match &history.messages()[0] {
+            ChatMessage::ToolResults { results } => {
+                assert_eq!(
+                    results[0].response["ui_tree"],
+                    Value::String(OMITTED_UI_TREE_PLACEHOLDER.to_string())
+                );
+            }
+            _ => panic!("expected tool results"),
+        }
+
+        // Newer ToolResults with ui_tree is retained even though an older User had UI_CONTEXT_HEADER.
+        history.push(ChatMessage::ToolResults {
+            results: vec![ToolResultMessage {
+                call_id: Some("c1".to_string()),
+                name: "device_control".to_string(),
+                response: json!({ "ok": true, "ui_tree": { "snapshot_id": 3 } }),
+            }],
+        });
+        match &history.messages()[3] {
+            ChatMessage::ToolResults { results } => {
+                assert_eq!(results[0].response["ui_tree"], json!({ "snapshot_id": 3 }));
+            }
+            _ => panic!("expected tool results"),
+        }
+        // And an even newer ToolResults prunes the previous one.
+        history.push(ChatMessage::ToolResults {
+            results: vec![ToolResultMessage {
+                call_id: Some("c2".to_string()),
+                name: "device_control".to_string(),
+                response: json!({ "ok": true, "ui_tree": { "snapshot_id": 4 } }),
+            }],
+        });
+        match &history.messages()[3] {
+            ChatMessage::ToolResults { results } => {
+                assert_eq!(
+                    results[0].response["ui_tree"],
+                    Value::String(OMITTED_UI_TREE_PLACEHOLDER.to_string())
+                );
+            }
+            _ => panic!("expected tool results"),
+        }
+        match &history.messages()[4] {
+            ChatMessage::ToolResults { results } => {
+                assert_eq!(results[0].response["ui_tree"], json!({ "snapshot_id": 4 }));
+            }
+            _ => panic!("expected tool results"),
+        }
     }
 }

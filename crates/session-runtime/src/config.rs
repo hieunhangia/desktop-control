@@ -1,6 +1,6 @@
 use std::fmt;
 
-use agent_tools::{CommonToolEnableConfig, CommonToolsConfig};
+use agent_tools::{CommonToolEnableConfig, CommonToolsConfig, PostActionFrameSpec};
 use anyhow::{Result, bail};
 use gemini_live::client::{DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_WS_URL, GeminiSessionConfig};
 use gemini_live::protocol::{MediaResolution, ThinkingLevel};
@@ -311,6 +311,7 @@ impl CoreSessionConfig {
             vlm: self.vlm.clone(),
             enabled_tools: self.enabled_tools.clone(),
             include_desktop_paste_hints: self.include_desktop_paste_hints,
+            post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         })
     }
 }
