@@ -167,7 +167,8 @@ object PromptRuntimeHub {
             return Result.failure(IllegalArgumentException(message))
         }
 
-        if (launchToken != null && isLaunchCancelled(launchToken)) {
+        val effectiveToken = launchToken ?: prepareTaskLaunch()
+        if (isLaunchCancelled(effectiveToken)) {
             resetActiveStateToCancelled()
             return Result.failure(IllegalStateException("Cancelled before start"))
         }
@@ -182,7 +183,7 @@ object PromptRuntimeHub {
         }
 
         return synchronized(lifecycleLock) {
-            if (launchToken != null && launchToken <= cancelledSeq.get()) {
+            if (effectiveToken <= cancelledSeq.get()) {
                 resetActiveStateToCancelled()
                 return@synchronized Result.failure(IllegalStateException("Cancelled before start"))
             }
@@ -206,6 +207,24 @@ object PromptRuntimeHub {
 
             try {
                 rt.runTask(trimmedInstruction, config.toBridgeConfig())
+                if (effectiveToken <= cancelledSeq.get()) {
+                    _state.update { current ->
+                        if (current.phase == PromptPhase.RUNNING) {
+                            current.copy(
+                                phase = PromptPhase.CANCELLING,
+                                statusText = "Đang hủy lệnh..."
+                            )
+                        } else {
+                            current
+                        }
+                    }
+                    try {
+                        rt.cancelTask()
+                    } catch (_: Throwable) {
+                        // Best-effort cancellation.
+                    }
+                    return@synchronized Result.failure(IllegalStateException("Cancelled during start"))
+                }
                 Result.success(Unit)
             } catch (t: Throwable) {
                 val msg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName

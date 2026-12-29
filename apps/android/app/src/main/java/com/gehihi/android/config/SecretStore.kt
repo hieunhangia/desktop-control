@@ -6,11 +6,15 @@ import android.util.Log
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+class SecretStorageException(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
 
 interface SecretCipher {
     fun encrypt(plaintext: String): String
@@ -67,6 +71,9 @@ object SecretStoreHelper {
         } catch (e: GeneralSecurityException) {
             onError(e)
             ""
+        } catch (e: ProviderException) {
+            onError(e)
+            ""
         } catch (e: IllegalArgumentException) {
             onError(e)
             ""
@@ -82,7 +89,15 @@ class AndroidKeyStoreCipher(private val keyAlias: String) : SecretCipher {
         if (plaintext.isEmpty()) {
             return ""
         }
-        return SecretStoreHelper.encryptWithKey(plaintext, getOrCreateKey())
+        return try {
+            SecretStoreHelper.encryptWithKey(plaintext, getOrCreateKey())
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "Failed to encrypt secret for alias '$keyAlias'", e)
+            throw SecretStorageException("Không thể mã hóa khóa API an toàn trên thiết bị.", e)
+        } catch (e: ProviderException) {
+            Log.e(TAG, "Keystore provider error encrypting secret for alias '$keyAlias'", e)
+            throw SecretStorageException("Không thể mã hóa khóa API an toàn trên thiết bị.", e)
+        }
     }
 
     override fun decrypt(stored: String): String {
@@ -95,6 +110,9 @@ class AndroidKeyStoreCipher(private val keyAlias: String) : SecretCipher {
             }
         } catch (e: GeneralSecurityException) {
             Log.w(TAG, "Failed to access keystore key for alias '$keyAlias'", e)
+            ""
+        } catch (e: ProviderException) {
+            Log.w(TAG, "Keystore provider error accessing key for alias '$keyAlias'", e)
             ""
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "Invalid stored secret metadata for alias '$keyAlias'", e)

@@ -2,6 +2,8 @@
 
 mod windows_impl {
     use std::ptr::{null, null_mut};
+    use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+    use std::time::Duration;
 
     use anyhow::{Context, Result, bail};
     use windows::Win32::Foundation::{
@@ -42,6 +44,7 @@ mod windows_impl {
     use platform_ports::{KeyCode, KeyCombo, KeyboardPort};
 
     const WMI_NEXT_TIMEOUT_MS: i32 = 3_000;
+    const WMI_THREAD_TIMEOUT: Duration = Duration::from_secs(5);
     const RPC_C_AUTHN_WINNT: u32 = 10;
     const RPC_C_AUTHZ_NONE: u32 = 0;
 
@@ -229,75 +232,85 @@ mod windows_impl {
     fn run_wmi_on_mta_thread<T: Send + 'static>(
         f: impl FnOnce(&IWbemServices) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let handle = std::thread::Builder::new()
+        let (tx, rx) = sync_channel(1);
+        std::thread::Builder::new()
             .name("win-wmi-brightness".to_string())
-            .spawn(move || -> Result<T> {
-                let _com = MtaComGuard::init_mta()?;
+            .spawn(move || {
+                let res = (|| -> Result<T> {
+                    let _com = MtaComGuard::init_mta()?;
 
-                // SAFETY: Standard process-wide COM security initialization for WMI; no raw
-                // pointers or custom auth identities are passed.
-                let sec_res = unsafe {
-                    CoInitializeSecurity(
-                        None,
-                        -1,
-                        None,
-                        None,
-                        RPC_C_AUTHN_LEVEL_DEFAULT,
-                        RPC_C_IMP_LEVEL_IMPERSONATE,
-                        None,
-                        EOAC_NONE,
-                        None,
-                    )
-                };
-                if let Err(err) = sec_res
-                    && err.code() != RPC_E_TOO_LATE
-                {
-                    return Err(err).context("CoInitializeSecurity failed");
-                }
-
-                // SAFETY: COM MTA is initialized on this thread; creates an in-proc WbemLocator.
-                let locator: IWbemLocator = unsafe {
-                    WinCoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)
-                        .context("CoCreateInstance(WbemLocator) failed")?
-                };
-
-                // SAFETY: `locator` is a valid `IWbemLocator` and all BSTRs live for the call.
-                let services: IWbemServices = unsafe {
-                    locator
-                        .ConnectServer(
-                            &BSTR::from(r"ROOT\WMI"),
-                            &BSTR::new(),
-                            &BSTR::new(),
-                            &BSTR::new(),
-                            0,
-                            &BSTR::new(),
+                    // SAFETY: Standard process-wide COM security initialization for WMI; no raw
+                    // pointers or custom auth identities are passed.
+                    let sec_res = unsafe {
+                        CoInitializeSecurity(
+                            None,
+                            -1,
+                            None,
+                            None,
+                            RPC_C_AUTHN_LEVEL_DEFAULT,
+                            RPC_C_IMP_LEVEL_IMPERSONATE,
+                            None,
+                            EOAC_NONE,
                             None,
                         )
-                        .context("IWbemLocator::ConnectServer(ROOT\\WMI) failed")?
-                };
+                    };
+                    if let Err(err) = sec_res
+                        && err.code() != RPC_E_TOO_LATE
+                    {
+                        return Err(err).context("CoInitializeSecurity failed");
+                    }
 
-                // SAFETY: Configures impersonation on the valid `IWbemServices` proxy.
-                unsafe {
-                    CoSetProxyBlanket(
-                        &services,
-                        RPC_C_AUTHN_WINNT,
-                        RPC_C_AUTHZ_NONE,
-                        None,
-                        RPC_C_AUTHN_LEVEL_CALL,
-                        RPC_C_IMP_LEVEL_IMPERSONATE,
-                        None,
-                        EOAC_NONE,
-                    )
-                    .context("CoSetProxyBlanket failed")?;
-                }
+                    // SAFETY: COM MTA is initialized on this thread; creates an in-proc WbemLocator.
+                    let locator: IWbemLocator = unsafe {
+                        WinCoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)
+                            .context("CoCreateInstance(WbemLocator) failed")?
+                    };
 
-                f(&services)
+                    // SAFETY: `locator` is a valid `IWbemLocator` and all BSTRs live for the call.
+                    let services: IWbemServices = unsafe {
+                        locator
+                            .ConnectServer(
+                                &BSTR::from(r"ROOT\WMI"),
+                                &BSTR::new(),
+                                &BSTR::new(),
+                                &BSTR::new(),
+                                0,
+                                &BSTR::new(),
+                                None,
+                            )
+                            .context("IWbemLocator::ConnectServer(ROOT\\WMI) failed")?
+                    };
+
+                    // SAFETY: Configures impersonation on the valid `IWbemServices` proxy.
+                    unsafe {
+                        CoSetProxyBlanket(
+                            &services,
+                            RPC_C_AUTHN_WINNT,
+                            RPC_C_AUTHZ_NONE,
+                            None,
+                            RPC_C_AUTHN_LEVEL_CALL,
+                            RPC_C_IMP_LEVEL_IMPERSONATE,
+                            None,
+                            EOAC_NONE,
+                        )
+                        .context("CoSetProxyBlanket failed")?;
+                    }
+
+                    f(&services)
+                })();
+                let _ = tx.send(res);
             })
             .context("Failed to spawn WMI MTA thread")?;
 
-        match handle.join() {
+        match rx.recv_timeout(WMI_THREAD_TIMEOUT) {
             Ok(res) => res,
-            Err(_) => bail!("WMI MTA thread panicked"),
+            Err(RecvTimeoutError::Timeout) => {
+                bail!(
+                    "WMI MTA thread timed out after {}s",
+                    WMI_THREAD_TIMEOUT.as_secs()
+                );
+            }
+            Err(RecvTimeoutError::Disconnected) => bail!("WMI MTA thread panicked"),
         }
     }
 

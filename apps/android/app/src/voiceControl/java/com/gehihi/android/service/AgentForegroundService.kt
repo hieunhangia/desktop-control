@@ -280,15 +280,10 @@ class AgentForegroundService : Service() {
                 val acc = AgentAccessibilityService.instance
                 if (shouldCapturePeriodicScreenFrame(current) && acc != null) {
                     try {
-                        val snap = try {
-                            applyOverlayHiddenForSnapshot(true)
-                            acc.captureRawSnapshot(
-                                maxDimension = STREAM_MAX_DIMENSION,
-                                jpegQuality = STREAM_JPEG_QUALITY
-                            )
-                        } finally {
-                            applyOverlayHiddenForSnapshot(false)
-                        }
+                        val snap = acc.captureRawSnapshot(
+                            maxDimension = STREAM_MAX_DIMENSION,
+                            jpegQuality = STREAM_JPEG_QUALITY
+                        )
                         AgentRuntimeHub.sendVideoFrame(snap.mimeType, snap.jpegBytes)
                     } catch (ce: CancellationException) {
                         throw ce

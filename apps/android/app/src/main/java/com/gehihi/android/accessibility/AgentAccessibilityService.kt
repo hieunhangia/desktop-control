@@ -388,7 +388,7 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
 
         // Fallback: copy to clipboard and paste into the focused node
         val previousClip = try {
-            readClipboardPlainTextOnMain()
+            readPrimaryClipOnMain()
         } catch (_: Exception) {
             null
         }
@@ -439,11 +439,9 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         return resultRef.get() as T
     }
 
-    private fun readClipboardPlainTextOnMain(): CharSequence? = runOnMainSync("đọc clipboard") {
+    private fun readPrimaryClipOnMain(): ClipData? = runOnMainSync("đọc clipboard") {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = clipboard.primaryClip ?: return@runOnMainSync null
-        if (clip.itemCount <= 0) return@runOnMainSync null
-        clip.getItemAt(0).text
+        clipboard.primaryClip
     }
 
     private fun setClipboardTextOnMain(text: CharSequence, sensitive: Boolean) {
@@ -460,13 +458,11 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         }
     }
 
-    private fun restoreClipboardOnMain(previousClip: CharSequence?) {
+    private fun restoreClipboardOnMain(previousClip: ClipData?) {
         runOnMainSync("khôi phục clipboard") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            if (!previousClip.isNullOrEmpty()) {
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText(VariantIdentity.CLIPBOARD_LABEL, previousClip)
-                )
+            if (previousClip != null) {
+                clipboard.setPrimaryClip(previousClip)
             } else {
                 clipboard.clearPrimaryClip()
             }

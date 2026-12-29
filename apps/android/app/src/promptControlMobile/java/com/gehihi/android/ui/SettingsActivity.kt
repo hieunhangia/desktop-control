@@ -12,6 +12,7 @@ import com.gehihi.android.config.EnabledToolsConfig
 import com.gehihi.android.config.LlmProviderSpec
 import com.gehihi.android.config.PromptAgentConfig
 import com.gehihi.android.config.PromptAgentConfigStore
+import com.gehihi.android.config.SecretStorageException
 import com.gehihi.android.databinding.ActivitySettingsBinding
 import com.gehihi.android.databinding.IncludeLlmEndpointFieldsBinding
 import com.gehihi.android.service.PromptRuntimeHub
@@ -423,7 +424,12 @@ class SettingsActivity : AppCompatActivity() {
                 .setMessage(R.string.dialog_reset_defaults_message)
                 .setNegativeButton(R.string.btn_cancel, null)
                 .setPositiveButton(R.string.btn_reset_confirm) { _, _ ->
-                    val defaults = configStore.resetToDefaults(preserveApiKeys = true)
+                    val defaults = try {
+                        configStore.resetToDefaults(preserveApiKeys = true)
+                    } catch (e: SecretStorageException) {
+                        showFeedback(e.message ?: "Không thể lưu cấu hình an toàn.", isError = true)
+                        return@setPositiveButton
+                    }
                     savedConfig = defaults.normalized()
                     PromptRuntimeHub.setTapIndicatorEnabled(savedConfig.showTapIndicator)
                     PromptRuntimeHub.setAllowAiToSeeOverlay(savedConfig.allowAiToSeeOverlay)
@@ -447,7 +453,12 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
 
-        configStore.save(candidate)
+        try {
+            configStore.save(candidate)
+        } catch (e: SecretStorageException) {
+            showFeedback(e.message ?: "Không thể lưu cấu hình an toàn.", isError = true)
+            return
+        }
         savedConfig = candidate.normalized()
         PromptRuntimeHub.setTapIndicatorEnabled(savedConfig.showTapIndicator)
         PromptRuntimeHub.setAllowAiToSeeOverlay(savedConfig.allowAiToSeeOverlay)

@@ -12,6 +12,7 @@ import com.gehihi.android.config.AgentConfigStore
 import com.gehihi.android.config.CoreAgentConfig
 import com.gehihi.android.config.CoreAgentConfigData
 import com.gehihi.android.config.EnabledToolsConfig
+import com.gehihi.android.config.SecretStorageException
 import com.gehihi.android.databinding.ActivitySettingsBinding
 import com.gehihi.android.service.AgentRuntimeHub
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -300,7 +301,12 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
                 .setMessage(R.string.dialog_reset_defaults_message)
                 .setNegativeButton(R.string.btn_cancel, null)
                 .setPositiveButton(R.string.btn_reset_confirm) { _, _ ->
-                    val defaults = configStore.resetToDefaults(preserveApiKeys = true)
+                    val defaults = try {
+                        configStore.resetToDefaults(preserveApiKeys = true)
+                    } catch (e: SecretStorageException) {
+                        showFeedback(e.message ?: "Không thể lưu cấu hình an toàn.", isError = true)
+                        return@setPositiveButton
+                    }
                     savedConfig = defaults.normalized()
                     AgentRuntimeHub.setTapIndicatorEnabled(savedConfig.showTapIndicator)
                     AgentRuntimeHub.setAllowAiToSeeOverlay(savedConfig.allowAiToSeeOverlay)
@@ -332,7 +338,12 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
             return
         }
 
-        configStore.save(candidate)
+        try {
+            configStore.save(candidate)
+        } catch (e: SecretStorageException) {
+            showFeedback(e.message ?: "Không thể lưu cấu hình an toàn.", isError = true)
+            return
+        }
         savedConfig = candidate.normalized()
         AgentRuntimeHub.setTapIndicatorEnabled(savedConfig.showTapIndicator)
         AgentRuntimeHub.setAllowAiToSeeOverlay(savedConfig.allowAiToSeeOverlay)

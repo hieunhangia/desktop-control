@@ -171,3 +171,44 @@
         assert!(ctrl.scroll(None, ScrollDirection::Up, 21).is_err());
         assert!(ctrl.capture_snapshot(0, 85).is_err());
     }
+
+    #[test]
+    fn clipboard_state_rollback_respects_state_gen() {
+        let mut st = ClipboardState::default();
+        st.apply_owner_changed(false, vec!["text/plain".to_string()]);
+        assert_eq!(st.state_gen, 1);
+
+        // SetText succeeds in snapshot, fails D-Bus call with no intervening event -> rolls back.
+        let (prev, g1) = st.apply_set_text("draft".to_string());
+        assert_eq!(st.owned_text.as_deref(), Some("draft"));
+        assert!(st.session_is_owner);
+        assert!(st.rollback_if_gen(g1, prev));
+        assert_eq!(st.owned_text, None);
+        assert!(!st.session_is_owner);
+        assert_eq!(st.available_mimes, vec!["text/plain".to_string()]);
+
+        // SetText fails after a newer SelectionOwnerChanged -> must NOT clobber external owner.
+        let (prev2, g2) = st.apply_set_text("stale".to_string());
+        st.apply_owner_changed(false, vec!["image/png".to_string()]);
+        assert!(!st.rollback_if_gen(g2, prev2));
+        assert_eq!(st.owned_text, None);
+        assert!(!st.session_is_owner);
+        assert_eq!(st.available_mimes, vec!["image/png".to_string()]);
+
+        // Clear fails with no intervening event -> rolls back owned text.
+        let (_prev3, _g3) = st.apply_set_text("keep-me".to_string());
+        let (prev_clear, g_clear) = st.apply_clear();
+        assert_eq!(st.owned_text, None);
+        assert!(!st.session_is_owner);
+        assert!(st.rollback_if_gen(g_clear, prev_clear));
+        assert_eq!(st.owned_text.as_deref(), Some("keep-me"));
+        assert!(st.session_is_owner);
+
+        // Clear fails after a newer SelectionOwnerChanged -> must NOT clobber external owner.
+        let (prev_clear2, g_clear2) = st.apply_clear();
+        st.apply_owner_changed(false, vec!["text/html".to_string()]);
+        assert!(!st.rollback_if_gen(g_clear2, prev_clear2));
+        assert_eq!(st.owned_text, None);
+        assert!(!st.session_is_owner);
+        assert_eq!(st.available_mimes, vec!["text/html".to_string()]);
+    }

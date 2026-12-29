@@ -50,6 +50,18 @@ fn load_restore_token(path: &Path) -> Option<String> {
     }
 }
 
+struct TempFileGuard {
+    path: Option<PathBuf>,
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 fn save_restore_token(path: &Path, token: &str) -> Result<()> {
     let trimmed = token.trim();
     if trimmed.is_empty() {
@@ -71,6 +83,9 @@ fn save_restore_token(path: &Path, token: &str) -> Result<()> {
         .and_then(|n| n.to_str())
         .unwrap_or(DEFAULT_TOKEN_FILE_NAME);
     let tmp_path = parent.join(format!(".{file_name}.tmp.{}.{nonce}", std::process::id()));
+    let mut tmp_guard = TempFileGuard {
+        path: Some(tmp_path.clone()),
+    };
 
     {
         let mut opts = OpenOptions::new();
@@ -103,6 +118,7 @@ fn save_restore_token(path: &Path, token: &str) -> Result<()> {
             path.display()
         )
     })?;
+    tmp_guard.path = None;
 
     Ok(())
 }
@@ -220,5 +236,28 @@ mod tests {
             restore_token_path_with("   \t  ", DEFAULT_TOKEN_FILE_NAME, Some(xdg), Some(home)),
             None
         );
+    }
+
+    #[test]
+    fn save_restore_token_cleans_up_temp_file_on_rename_failure() {
+        let dir = unique_test_dir("rename_fail");
+        let target_dir = dir.join("wayland_restore_token");
+        fs::create_dir_all(&target_dir).unwrap();
+        fs::write(target_dir.join("blocker"), "occupied").unwrap();
+
+        let err = save_restore_token(&target_dir, "token-should-cleanup");
+        assert!(err.is_err(), "renaming file over non-empty directory must fail");
+
+        let entries: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !entries.iter().any(|name| name.contains(".tmp.")),
+            "leftover temp token file found: {entries:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

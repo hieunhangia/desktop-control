@@ -219,15 +219,16 @@ impl PromptAndroidRuntimeCore {
         let fwd_active = Arc::clone(&self.active);
 
         let join = rt.spawn(async move {
-            let mut saw_finished = false;
+            let mut buffered_finished: Option<PromptAgentEvent> = None;
             while let Some(event) = event_rx.recv().await {
                 if matches!(event, PromptAgentEvent::TaskFinished(_)) {
-                    saw_finished = true;
+                    buffered_finished = Some(event);
+                } else {
+                    (fwd_sink)(event);
                 }
-                (fwd_sink)(event);
             }
             let join_res = task_join.await;
-            if !saw_finished {
+            let finished_event = buffered_finished.unwrap_or_else(|| {
                 let outcome = match join_res {
                     Err(join_err) if join_err.is_panic() => PromptTaskOutcome::Error {
                         message: "Prompt task panicked unexpectedly".to_string(),
@@ -235,14 +236,15 @@ impl PromptAndroidRuntimeCore {
                     },
                     _ => PromptTaskOutcome::Cancelled { steps_used: 0 },
                 };
-                (fwd_sink)(PromptAgentEvent::TaskFinished(outcome));
-            }
+                PromptAgentEvent::TaskFinished(outcome)
+            });
             fwd_running.store(false, Ordering::SeqCst);
             if let Ok(mut guard) = fwd_active.lock()
                 && guard.as_ref().is_some_and(|t| t.task_gen == task_gen)
             {
                 let _ = guard.take();
             }
+            (fwd_sink)(finished_event);
         });
 
         *active_guard = Some(ActiveTask {
@@ -1114,5 +1116,76 @@ mod tests {
         drop(rt);
         assert!(t0.elapsed() < Duration::from_secs(4));
         release.store(true, Ordering::SeqCst);
+    }
+
+    #[tokio::test]
+    async fn is_running_is_false_synchronously_inside_task_finished_callback() {
+        let rt_slot: Arc<Mutex<Option<Arc<PromptAndroidRuntimeCore>>>> =
+            Arc::new(Mutex::new(None));
+        let rt_slot_cb = Arc::clone(&rt_slot);
+        let saw_running_in_cb = Arc::new(AtomicBool::new(false));
+        let saw_running_cb = Arc::clone(&saw_running_in_cb);
+        let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+
+        let host = Arc::new(TestDeviceHost::with_sample_tree());
+        let rt = Arc::new(
+            PromptAndroidRuntimeCore::new(
+                Arc::clone(&host) as Arc<dyn AndroidDeviceHost>,
+                Arc::new(move |ev| {
+                    if matches!(ev, PromptAgentEvent::TaskFinished(_)) {
+                        let running = rt_slot_cb
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .is_some_and(|r| r.is_running());
+                        if running {
+                            saw_running_cb.store(true, Ordering::SeqCst);
+                        }
+                        let _ = done_tx.send(running);
+                    }
+                }),
+            )
+            .unwrap(),
+        );
+        *rt_slot.lock().unwrap() = Some(Arc::clone(&rt));
+
+        for iter in 0..20 {
+            let finish_resp = json!({
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "content": "done",
+                        "tool_calls": [{
+                            "id": format!("call_{iter}"),
+                            "type": "function",
+                            "function": {
+                                "name": "finish_task",
+                                "arguments": "{\"summary\":\"ok\"}"
+                            }
+                        }]
+                    }
+                }]
+            })
+            .to_string();
+            let (base_url, _captured, server) =
+                spawn_mock_openai(vec![finish_resp], Duration::ZERO).await;
+
+            rt.run_task(format!("Task {iter}"), base_params(base_url))
+                .expect("immediate re-launch must succeed");
+            let running_in_cb = tokio::time::timeout(Duration::from_secs(5), done_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(
+                !running_in_cb,
+                "rt.is_running() must be false inside TaskFinished callback (iter {iter})"
+            );
+            server.abort();
+        }
+
+        assert!(!saw_running_in_cb.load(Ordering::SeqCst));
+        assert!(!rt.is_running());
+        *rt_slot.lock().unwrap() = None;
+        let _ = tokio::task::spawn_blocking(move || drop(rt)).await;
     }
 }

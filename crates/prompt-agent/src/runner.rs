@@ -129,6 +129,7 @@ async fn run_prompt_task_inner(
     let mut last_post_action_frame: Option<ToolVisualFrame> = None;
     let mut last_step_summary: Option<String> = None;
     let mut last_action_marker: Option<ActionMarker> = None;
+    let mut last_reflection_image_step: Option<usize> = None;
     let mut last_assistant_text: Option<String> = None;
     let mut steps_used = 0usize;
 
@@ -195,6 +196,9 @@ async fn run_prompt_task_inner(
                     )],
                     screenshot.clone(),
                 ));
+                if screenshot.is_some() {
+                    last_reflection_image_step = Some(0);
+                }
                 reflection_history.push(ChatMessage::Assistant {
                     text: Some("Observed initial screen.".to_string()),
                     tool_calls: Vec::new(),
@@ -202,10 +206,13 @@ async fn run_prompt_task_inner(
                 None
             } else {
                 let mut marker_legend: Option<&'static str> = None;
+                let mut prev_unannotated_img: Option<ImageAttachment> = None;
                 if cfg.max_trajectory_images >= 2
+                    && last_reflection_image_step == Some(step - 1)
                     && let Some(marker) = pending_action_marker
                     && let Some(prev_img) = reflection_history.last_user_image()
                 {
+                    let orig_img = prev_img.clone();
                     let quality = cfg.screenshot_jpeg_quality;
                     let task = tokio::task::spawn_blocking(move || {
                         annotate_image_bytes(&prev_img.data, marker, quality)
@@ -219,6 +226,7 @@ async fn run_prompt_task_inner(
                                 mime_type: "image/jpeg".to_string(),
                                 data: annotated_bytes,
                             }) {
+                                prev_unannotated_img = Some(orig_img);
                                 marker_legend = Some(marker.reflection_legend());
                             }
                         }
@@ -270,6 +278,7 @@ async fn run_prompt_task_inner(
                             .map(strip_thinking_tags)
                             .filter(|s| !s.is_empty());
                         if let Some(text) = cleaned {
+                            last_reflection_image_step = screenshot.as_ref().map(|_| step);
                             reflection_history.push(ChatMessage::Assistant {
                                 text: Some(text.clone()),
                                 tool_calls: Vec::new(),
@@ -289,11 +298,17 @@ async fn run_prompt_task_inner(
                             Some(text)
                         } else {
                             let _ = reflection_history.pop();
+                            if let Some(orig) = prev_unannotated_img {
+                                let _ = reflection_history.replace_last_user_image(orig);
+                            }
                             None
                         }
                     }
                     Some(Err(err)) => {
                         let _ = reflection_history.pop();
+                        if let Some(orig) = prev_unannotated_img {
+                            let _ = reflection_history.replace_last_user_image(orig);
+                        }
                         warn!(
                             step = steps_used,
                             error = %err,
@@ -379,7 +394,21 @@ async fn run_prompt_task_inner(
         let mut any_call_failed_or_blocked = false;
         let mut step_action_marker: Option<ActionMarker> = None;
 
-        for call in resp.tool_calls {
+        let mut ordered_calls = resp.tool_calls;
+        ordered_calls.sort_by_key(|call| {
+            if !deps.tools.contains(call.name.as_str())
+                && matches!(
+                    call.name.as_str(),
+                    FINISH_TASK_TOOL_NAME | FAIL_TASK_TOOL_NAME
+                )
+            {
+                1u8
+            } else {
+                0u8
+            }
+        });
+
+        for call in ordered_calls {
             if *cancel_rx.borrow() {
                 return PromptTaskOutcome::Cancelled { steps_used };
             }
@@ -2316,5 +2345,210 @@ mod tests {
         assert_eq!(refl_imgs.len(), 1);
         assert_eq!(worker_imgs.len(), 1);
         assert_eq!(refl_imgs[0], worker_imgs[0]);
+    }
+
+    #[tokio::test]
+    async fn reflection_failure_restores_unmarked_image_and_skips_marker_on_next_step() {
+        let step0_jpeg = make_solid_jpeg_bytes(200, 200, [100, 100, 100]);
+        let step1_jpeg = make_solid_jpeg_bytes(200, 200, [40, 80, 120]);
+        let step2_jpeg = make_solid_jpeg_bytes(200, 200, [10, 150, 60]);
+        let legend = ActionMarker::Point { x: 0.5, y: 0.5 }.reflection_legend();
+
+        let (worker_url, worker_captured, _wsrv) = spawn_mock_llm(vec![
+            openai_tool_calls_resp(
+                Some("Step 0 click"),
+                json!([tool_call_json("c1", "click_screen", json!({"target": "First"}))]),
+            ),
+            openai_tool_calls_resp(
+                Some("Step 1 click"),
+                json!([tool_call_json("c2", "click_screen", json!({"target": "Second"}))]),
+            ),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c3", "finish_task", json!({"summary": "Done"}))]),
+            ),
+        ])
+        .await;
+
+        struct SequentialClickTool {
+            frames: Mutex<VecDeque<Bytes>>,
+        }
+        impl Tool for SequentialClickTool {
+            fn name(&self) -> &'static str {
+                "click_screen"
+            }
+            fn declaration(&self) -> ToolDeclaration {
+                ToolDeclaration {
+                    name: "click_screen".to_string(),
+                    description: "Click by visual target".to_string(),
+                    parameters: json!({
+                        "type": "object",
+                        "properties": { "target": { "type": "string" } },
+                        "required": ["target"]
+                    }),
+                }
+            }
+            fn execute<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, ToolOutcome> {
+                Box::pin(async move {
+                    let post_frame = self
+                        .frames
+                        .lock()
+                        .await
+                        .pop_front()
+                        .expect("expected post action frame");
+                    ToolOutcome::ok(json!({
+                        "ok": true,
+                        "verified": true,
+                        "x": 0.5,
+                        "y": 0.5,
+                        "verification": { "status": "changed" }
+                    }))
+                    .with_post_action_frame("image/jpeg", post_frame)
+                })
+            }
+        }
+
+        // Step 1 reflection fails (HTTP 400); Step 2 reflection succeeds.
+        let (refl_url, refl_captured, _rsrv) = spawn_mock_llm(vec![
+            MockResponse {
+                status_line: "HTTP/1.1 400 Bad Request",
+                body: json!({"error": "reflection down"}).to_string(),
+            },
+            openai_text_resp("Step 2 reflection succeeded."),
+        ])
+        .await;
+
+        let mut reg = ToolRegistry::new();
+        reg.register(SequentialClickTool {
+            frames: Mutex::new(VecDeque::from([step1_jpeg, step2_jpeg])),
+        })
+        .unwrap();
+
+        let deps = PromptAgentDeps {
+            worker_client: make_client(worker_url),
+            reflection_client: Some(make_client(refl_url)),
+            tools: Arc::new(reg),
+            snapshot_port: Some(Arc::new(RealJpegSnapshotPort {
+                data: step0_jpeg,
+            })),
+            tool_policy: None,
+            context_provider: None,
+        };
+        let cfg = PromptAgentConfig {
+            enable_reflection: true,
+            max_trajectory_images: 3,
+            ..Default::default()
+        };
+
+        let (_handle, _rx, join) =
+            spawn_prompt_task("Two clicks".to_string(), deps, cfg);
+        let outcome = join.await.unwrap();
+        assert_eq!(
+            outcome,
+            PromptTaskOutcome::Completed {
+                summary: "Done".to_string(),
+                steps_used: 3
+            }
+        );
+
+        let worker_reqs = worker_captured.lock().await;
+        let refl_reqs = refl_captured.lock().await;
+        assert_eq!(worker_reqs.len(), 3);
+        assert_eq!(refl_reqs.len(), 2);
+
+        let original_step0_url = extract_image_urls(&worker_reqs[0])[0].clone();
+        // Step 2 reflection must NOT have legend (Step 1 image was absent after failure).
+        assert!(!refl_reqs[1].to_string().contains(legend));
+        // Step 0 image in Step 2 reflection must be restored to original unmarked bytes.
+        let step2_refl_imgs = extract_image_urls(&refl_reqs[1]);
+        assert_eq!(step2_refl_imgs.len(), 2);
+        assert_eq!(step2_refl_imgs[0], original_step0_url);
+    }
+
+    #[tokio::test]
+    async fn finish_task_before_save_note_executes_note_first_and_failed_note_blocks_finish() {
+        // Case A: [finish_task, save_note(valid)] -> NoteSaved emitted before Completed.
+        let (url_ok, _, _srv_ok) = spawn_mock_llm(vec![openai_tool_calls_resp(
+            None,
+            json!([
+                tool_call_json("c1", "finish_task", json!({"summary": "Done with note"})),
+                tool_call_json("c2", "save_note", json!({"note": "important=99"})),
+            ]),
+        )])
+        .await;
+
+        let deps_ok = PromptAgentDeps {
+            worker_client: make_client(url_ok),
+            reflection_client: None,
+            tools: Arc::new(ToolRegistry::new()),
+            snapshot_port: None,
+            tool_policy: None,
+            context_provider: None,
+        };
+        let cfg = PromptAgentConfig {
+            enable_reflection: false,
+            ..Default::default()
+        };
+        let (_h, rx, join) =
+            spawn_prompt_task("Save and finish".to_string(), deps_ok, cfg.clone());
+        let outcome_ok = join.await.unwrap();
+        let events = drain_events(rx).await;
+        assert_eq!(
+            outcome_ok,
+            PromptTaskOutcome::Completed {
+                summary: "Done with note".to_string(),
+                steps_used: 1
+            }
+        );
+        let note_pos = events
+            .iter()
+            .position(|e| matches!(e, PromptAgentEvent::NoteSaved { note, .. } if note == "important=99"))
+            .expect("NoteSaved must be emitted even when save_note follows finish_task");
+        let done_pos = events
+            .iter()
+            .position(|e| matches!(e, PromptAgentEvent::TaskFinished(_)))
+            .expect("TaskFinished must be emitted");
+        assert!(note_pos < done_pos);
+
+        // Case B: [finish_task, save_note(empty)] -> failed save_note blocks finish_task.
+        let (url_fail, captured_fail, _srv_fail) = spawn_mock_llm(vec![
+            openai_tool_calls_resp(
+                None,
+                json!([
+                    tool_call_json("c1", "finish_task", json!({"summary": "Premature"})),
+                    tool_call_json("c2", "save_note", json!({"note": "   "})),
+                ]),
+            ),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c3", "finish_task", json!({"summary": "Verified"}))]),
+            ),
+        ])
+        .await;
+
+        let deps_fail = PromptAgentDeps {
+            worker_client: make_client(url_fail),
+            reflection_client: None,
+            tools: Arc::new(ToolRegistry::new()),
+            snapshot_port: None,
+            tool_policy: None,
+            context_provider: None,
+        };
+        let (_h2, _rx2, join2) =
+            spawn_prompt_task("Save empty and finish".to_string(), deps_fail, cfg);
+        let outcome_fail = join2.await.unwrap();
+        assert_eq!(
+            outcome_fail,
+            PromptTaskOutcome::Completed {
+                summary: "Verified".to_string(),
+                steps_used: 2
+            }
+        );
+        let reqs = captured_fail.lock().await;
+        assert!(
+            reqs[1]
+                .to_string()
+                .contains("Cannot finish_task in the same turn as a failed or blocked action")
+        );
     }
 }

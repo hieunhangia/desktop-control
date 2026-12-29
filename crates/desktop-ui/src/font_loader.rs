@@ -67,12 +67,7 @@ pub fn load_vietnamese_system_font() -> Option<(&'static str, Vec<u8>)> {
             }
         }
 
-        if let Ok(output) = std::process::Command::new("fc-match")
-            .args(["-f", "%{file}", "sans-serif:lang=vi"])
-            .output()
-            && output.status.success()
-        {
-            let matched = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if let Some(matched) = run_fc_match_bounded() {
             let lower = matched.to_ascii_lowercase();
             if (lower.ends_with(".ttf") || lower.ends_with(".otf"))
                 && let Some(bytes) = read_font_file_checked(Path::new(&matched))
@@ -87,4 +82,59 @@ pub fn load_vietnamese_system_font() -> Option<(&'static str, Vec<u8>)> {
     {
         None
     }
+}
+
+#[cfg(target_os = "linux")]
+fn run_fc_match_bounded() -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    const FC_MATCH_TIMEOUT: Duration = Duration::from_secs(2);
+    const POLL_INTERVAL: Duration = Duration::from_millis(20);
+    const MAX_OUTPUT_BYTES: u64 = 4096;
+
+    let mut child = Command::new("fc-match")
+        .args(["-f", "%{file}", "sans-serif:lang=vi"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::Builder::new()
+        .name("fc-match-reader".to_string())
+        .spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stdout.by_ref().take(MAX_OUTPUT_BYTES).read_to_end(&mut buf);
+            buf
+        })
+        .ok();
+
+    let deadline = Instant::now() + FC_MATCH_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(POLL_INTERVAL);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+
+    let bytes = reader.and_then(|h| h.join().ok())?;
+    if !status?.success() {
+        return None;
+    }
+    let matched = String::from_utf8_lossy(&bytes).trim().to_string();
+    (!matched.is_empty()).then_some(matched)
 }

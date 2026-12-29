@@ -275,8 +275,8 @@ impl WindowsCaptureHandle {
             .spawn(move || {
                 let mut recovery = CaptureRecoveryState::new();
                 let mut session: Option<CaptureSession> = None;
+                let mut reported_active = false;
                 let target_fps = target_fps_from_interval(config.capture_interval);
-                let _ = event_tx.try_send(ScreenEvent::StateChanged { active: true });
 
                 while thread_running.load(Ordering::Acquire) {
                     let frame_result = (|| -> Result<()> {
@@ -285,8 +285,10 @@ impl WindowsCaptureHandle {
                         }
                         let active_session = session.as_mut().expect("session initialized above");
                         let frame = active_session.next_frame()?;
-                        if recovery.on_success() {
+                        let recovered = recovery.on_success();
+                        if !reported_active || recovered {
                             let _ = event_tx.try_send(ScreenEvent::StateChanged { active: true });
+                            reported_active = true;
                         }
                         let _ = encode_and_emit_frame(frame, &config, &event_tx);
                         Ok(())
@@ -308,6 +310,7 @@ impl WindowsCaptureHandle {
                                 let _ = event_tx.try_send(ScreenEvent::Error(msg));
                                 let _ = event_tx
                                     .try_send(ScreenEvent::StateChanged { active: false });
+                                reported_active = false;
                             }
                             wait_for_retry_backoff(&thread_running, backoff)
                         }

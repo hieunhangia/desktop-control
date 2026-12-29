@@ -224,6 +224,58 @@ struct ClipboardState {
     owned_text: Option<String>,
     session_is_owner: bool,
     available_mimes: Vec<String>,
+    state_gen: u64,
+}
+
+impl ClipboardState {
+    fn snapshot(&self) -> (Option<String>, bool, Vec<String>) {
+        (
+            self.owned_text.clone(),
+            self.session_is_owner,
+            self.available_mimes.clone(),
+        )
+    }
+
+    fn apply_set_text(&mut self, text: String) -> ((Option<String>, bool, Vec<String>), u64) {
+        let prev = self.snapshot();
+        self.state_gen = self.state_gen.wrapping_add(1);
+        self.owned_text = Some(text);
+        self.session_is_owner = true;
+        self.available_mimes = ADVERTISED_TEXT_MIMES
+            .iter()
+            .map(|&m| m.to_string())
+            .collect();
+        (prev, self.state_gen)
+    }
+
+    fn apply_clear(&mut self) -> ((Option<String>, bool, Vec<String>), u64) {
+        let prev = self.snapshot();
+        self.state_gen = self.state_gen.wrapping_add(1);
+        self.owned_text = None;
+        self.session_is_owner = false;
+        self.available_mimes.clear();
+        (prev, self.state_gen)
+    }
+
+    fn apply_owner_changed(&mut self, is_owner: bool, mimes: Vec<String>) {
+        self.state_gen = self.state_gen.wrapping_add(1);
+        self.session_is_owner = is_owner;
+        self.available_mimes = mimes;
+        if !is_owner {
+            self.owned_text = None;
+        }
+    }
+
+    fn rollback_if_gen(&mut self, my_gen: u64, prev: (Option<String>, bool, Vec<String>)) -> bool {
+        if self.state_gen == my_gen {
+            self.owned_text = prev.0;
+            self.session_is_owner = prev.1;
+            self.available_mimes = prev.2;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 enum PortalCommand {
@@ -577,7 +629,7 @@ async fn try_connect_and_run_portal(
             .context("RemoteDesktop.Start response failed")
     );
 
-    let clipboard_enabled = clipboard_requested && start_response.is_clipboard_enabled();
+    let mut clipboard_enabled = clipboard_requested && start_response.is_clipboard_enabled();
     if !clipboard_enabled {
         owner_changed = None;
         transfer_req = None;
@@ -646,6 +698,7 @@ async fn try_connect_and_run_portal(
     let _ = ready_tx.send(Ok(control_stream));
 
     let state = Arc::new(AsyncMutex::new(ClipboardState::default()));
+    let clipboard_op_lock = Arc::new(AsyncMutex::new(()));
     let mut cmd_rx = cmd_rx;
 
     loop {
@@ -693,57 +746,69 @@ async fn try_connect_and_run_portal(
                             let _ = reply.send(Err(anyhow!("{CLIPBOARD_UNSUPPORTED_MSG}")));
                             continue;
                         }
-                        let prev_state = {
-                            let mut guard = state.lock().await;
-                            let prev = (guard.owned_text.clone(), guard.session_is_owner, guard.available_mimes.clone());
-                            guard.owned_text = Some(text);
-                            guard.session_is_owner = true;
-                            guard.available_mimes = ADVERTISED_TEXT_MIMES.iter().map(|&m| m.to_string()).collect();
-                            prev
-                        };
+                        let clipboard = Arc::clone(&clipboard);
+                        let session = Arc::clone(&session);
+                        let state = Arc::clone(&state);
+                        let op_lock = Arc::clone(&clipboard_op_lock);
+                        tokio::spawn(async move {
+                            let _op_guard = op_lock.lock().await;
+                            let (prev_state, my_gen) = {
+                                let mut guard = state.lock().await;
+                                guard.apply_set_text(text)
+                            };
 
-                        let res = tokio::time::timeout(
-                            timeout,
-                            clipboard.set_selection(
-                                &session,
-                                SetSelectionOptions::default().set_mime_types(ADVERTISED_TEXT_MIMES),
-                            ),
-                        )
-                        .await
-                        .context("timed out calling Clipboard.SetSelection")
-                        .and_then(|r| r.context("Clipboard.SetSelection failed"));
+                            let res = tokio::time::timeout(
+                                timeout,
+                                clipboard.set_selection(
+                                    &session,
+                                    SetSelectionOptions::default()
+                                        .set_mime_types(ADVERTISED_TEXT_MIMES),
+                                ),
+                            )
+                            .await
+                            .context("timed out calling Clipboard.SetSelection")
+                            .and_then(|r| r.context("Clipboard.SetSelection failed"));
 
-                        if res.is_err() {
-                            let mut guard = state.lock().await;
-                            guard.owned_text = prev_state.0;
-                            guard.session_is_owner = prev_state.1;
-                            guard.available_mimes = prev_state.2;
-                        }
-                        let _ = reply.send(res);
+                            if res.is_err() {
+                                let mut guard = state.lock().await;
+                                guard.rollback_if_gen(my_gen, prev_state);
+                            }
+                            let _ = reply.send(res);
+                        });
                     }
                     PortalCommand::ClipboardClear { timeout, reply } => {
                         if !clipboard_enabled {
                             let _ = reply.send(Err(anyhow!("{CLIPBOARD_UNSUPPORTED_MSG}")));
                             continue;
                         }
-                        {
-                            let mut guard = state.lock().await;
-                            guard.owned_text = None;
-                            guard.session_is_owner = false;
-                            guard.available_mimes.clear();
-                        }
+                        let clipboard = Arc::clone(&clipboard);
+                        let session = Arc::clone(&session);
+                        let state = Arc::clone(&state);
+                        let op_lock = Arc::clone(&clipboard_op_lock);
+                        tokio::spawn(async move {
+                            let _op_guard = op_lock.lock().await;
+                            let (prev_state, my_gen) = {
+                                let mut guard = state.lock().await;
+                                guard.apply_clear()
+                            };
 
-                        let res = tokio::time::timeout(
-                            timeout,
-                            clipboard.set_selection(
-                                &session,
-                                SetSelectionOptions::default().set_mime_types(&[]),
-                            ),
-                        )
-                        .await
-                        .context("timed out clearing Clipboard.SetSelection")
-                        .and_then(|r| r.context("Clipboard.SetSelection clear failed"));
-                        let _ = reply.send(res);
+                            let res = tokio::time::timeout(
+                                timeout,
+                                clipboard.set_selection(
+                                    &session,
+                                    SetSelectionOptions::default().set_mime_types(&[]),
+                                ),
+                            )
+                            .await
+                            .context("timed out clearing Clipboard.SetSelection")
+                            .and_then(|r| r.context("Clipboard.SetSelection clear failed"));
+
+                            if res.is_err() {
+                                let mut guard = state.lock().await;
+                                guard.rollback_if_gen(my_gen, prev_state);
+                            }
+                            let _ = reply.send(res);
+                        });
                     }
                     PortalCommand::Shutdown => {
                         break;
@@ -765,22 +830,26 @@ async fn try_connect_and_run_portal(
             }
             sig = next_optional_signal(&mut owner_changed) => {
                 let Some((sig_session, details)) = sig else {
-                    break;
+                    tracing::warn!("Wayland Clipboard.SelectionOwnerChanged stream ended; disabling portal clipboard");
+                    owner_changed = None;
+                    transfer_req = None;
+                    clipboard_enabled = false;
+                    continue;
                 };
                 if session_object_path(&sig_session).as_deref() == Some(session_path.as_str()) {
                     let is_owner = details.session_is_owner().unwrap_or(false);
                     let mimes = details.mime_types().to_vec();
                     let mut guard = state.lock().await;
-                    guard.session_is_owner = is_owner;
-                    guard.available_mimes = mimes;
-                    if !is_owner {
-                        guard.owned_text = None;
-                    }
+                    guard.apply_owner_changed(is_owner, mimes);
                 }
             }
             sig = next_optional_signal(&mut transfer_req) => {
                 let Some((sig_session, mime_type, serial)) = sig else {
-                    break;
+                    tracing::warn!("Wayland Clipboard.SelectionTransfer stream ended; disabling portal clipboard");
+                    owner_changed = None;
+                    transfer_req = None;
+                    clipboard_enabled = false;
+                    continue;
                 };
                 if session_object_path(&sig_session).as_deref() == Some(session_path.as_str()) {
                     let clipboard = Arc::clone(&clipboard);
@@ -1449,7 +1518,8 @@ impl TextTyper for LazyWaylandControl {
                 Ok(true) => return Ok(TypeTextResult { chars_typed }),
                 Ok(false) => {}
                 Err(err) => {
-                    tracing::debug!(error = %err, "EIS TextUtf8 failed; falling back to clipboard paste");
+                    self.clear_if_dead(&session);
+                    return Err(err);
                 }
             }
         }
