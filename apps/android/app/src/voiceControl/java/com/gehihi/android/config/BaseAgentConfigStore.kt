@@ -4,9 +4,16 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
-abstract class BaseAgentConfigStore(context: Context) {
+abstract class BaseAgentConfigStore(
+    context: Context,
+    private val secretCipher: SecretCipher =
+        AndroidKeyStoreCipher(SecretStoreHelper.defaultAlias(VariantIdentity.PREFS_NAME))
+) {
     protected val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(VariantIdentity.PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun loadSecret(key: String): String =
+        secretCipher.decrypt(prefs.getString(key, "").orEmpty())
 
     fun load(): AgentConfig = buildConfig(loadCore(), prefs)
 
@@ -69,13 +76,13 @@ abstract class BaseAgentConfigStore(context: Context) {
             }
 
         return CoreAgentConfigData(
-            geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, "") ?: "",
+            geminiApiKey = loadSecret(KEY_GEMINI_API_KEY),
             voice = prefs.getString(KEY_VOICE, VariantIdentity.DEFAULT_VOICE)
                 ?.takeIf { it.isNotBlank() }
                 ?: VariantIdentity.DEFAULT_VOICE,
             thinkingLevel = thinkingLevel,
             mediaResolution = mediaResolution,
-            tavilyApiKey = prefs.getString(KEY_TAVILY_API_KEY, "") ?: "",
+            tavilyApiKey = loadSecret(KEY_TAVILY_API_KEY),
             maxToolCallsPerTurn = prefs.getInt(
                 KEY_MAX_TOOL_CALLS_PER_TURN,
                 CoreAgentConfig.DEFAULT_MAX_TOOL_CALLS_PER_TURN
@@ -96,7 +103,7 @@ abstract class BaseAgentConfigStore(context: Context) {
             groundingProvider = groundingProvider,
             groundingBaseUrl = groundingBaseUrl,
             groundingModel = prefs.getString(KEY_GROUNDING_MODEL, "") ?: "",
-            groundingApiKey = prefs.getString(KEY_GROUNDING_API_KEY, "") ?: "",
+            groundingApiKey = loadSecret(KEY_GROUNDING_API_KEY),
             groundingTimeoutMs = prefs.getString(KEY_GROUNDING_TIMEOUT_MS, "") ?: "",
             showTapIndicator = prefs.getBoolean(KEY_SHOW_TAP_INDICATOR, true),
             allowAiToSeeOverlay = prefs.getBoolean(KEY_ALLOW_AI_TO_SEE_OVERLAY, false)
@@ -111,11 +118,11 @@ abstract class BaseAgentConfigStore(context: Context) {
             } else {
                 config.groundingBaseUrl.trim()
             }
-        editor.putString(KEY_GEMINI_API_KEY, config.geminiApiKey.trim())
+        editor.putString(KEY_GEMINI_API_KEY, secretCipher.encrypt(config.geminiApiKey.trim()))
         editor.putString(KEY_VOICE, config.voice.trim())
         editor.putString(KEY_THINKING_LEVEL, config.thinkingLevel.trim().lowercase())
         editor.putString(KEY_MEDIA_RESOLUTION, config.mediaResolution.trim().lowercase())
-        editor.putString(KEY_TAVILY_API_KEY, config.tavilyApiKey.trim())
+        editor.putString(KEY_TAVILY_API_KEY, secretCipher.encrypt(config.tavilyApiKey.trim()))
         editor.putInt(KEY_MAX_TOOL_CALLS_PER_TURN, config.maxToolCallsPerTurn)
         editor.putBoolean(KEY_TOOL_WEB_SEARCH, config.enabledTools.webSearch)
         editor.putBoolean(KEY_TOOL_TYPE_TEXT, config.enabledTools.typeText)
@@ -128,7 +135,7 @@ abstract class BaseAgentConfigStore(context: Context) {
         editor.putString(KEY_GROUNDING_PROVIDER, groundingProvider)
         editor.putString(KEY_GROUNDING_BASE_URL, groundingBaseUrl)
         editor.putString(KEY_GROUNDING_MODEL, config.groundingModel.trim())
-        editor.putString(KEY_GROUNDING_API_KEY, config.groundingApiKey.trim())
+        editor.putString(KEY_GROUNDING_API_KEY, secretCipher.encrypt(config.groundingApiKey.trim()))
         editor.putString(KEY_GROUNDING_TIMEOUT_MS, config.groundingTimeoutMs.trim())
         editor.putBoolean(KEY_SHOW_TAP_INDICATOR, config.showTapIndicator)
         editor.putBoolean(KEY_ALLOW_AI_TO_SEE_OVERLAY, config.allowAiToSeeOverlay)

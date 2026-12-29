@@ -416,6 +416,7 @@ impl Tool for DeviceControlTool {
                     };
                 }
                 ParsedArgs::InspectUi { query, max_nodes } => {
+                    let is_full_tree = query.is_none();
                     let port = Arc::clone(&self.port);
                     let res = tokio::task::spawn_blocking(move || {
                         port.inspect_ui(query.as_deref(), max_nodes)
@@ -423,7 +424,9 @@ impl Tool for DeviceControlTool {
                     .await;
                     return match res {
                         Ok(Ok(tree)) => {
-                            self.ui_freshness.record(&tree);
+                            if is_full_tree {
+                                self.ui_freshness.record(&tree);
+                            }
                             let interactive_count = count_interactive_nodes(&tree.nodes);
                             let suggest_vlm_fallback = interactive_count == 0;
                             ToolOutcome::ok(json!({
@@ -1110,13 +1113,26 @@ mod tests {
             truncated: false,
             nodes: vec![],
         }));
-        let empty_tool = DeviceControlTool::new(empty_mock as Arc<dyn DeviceControlPort>);
+        let filtered_freshness = Arc::new(UiTreeFreshness::default());
+        let empty_tool = DeviceControlTool::new(empty_mock as Arc<dyn DeviceControlPort>)
+            .with_ui_freshness(Arc::clone(&filtered_freshness));
         let empty_res = empty_tool
             .execute(&json!({ "action": "inspect_ui", "query": "wifi", "max_nodes": 20 }))
             .await;
         assert!(!empty_res.failed);
         assert_eq!(empty_res.response["interactive_count"], 0);
         assert_eq!(empty_res.response["suggest_vlm_fallback"], true);
+        // Filtered inspect_ui(query=...) must NOT mark the full UI tree fresh.
+        assert!(!filtered_freshness.is_fresh());
+        assert_eq!(filtered_freshness.snapshot_id(), None);
+
+        // Full inspect_ui(query=None) on the same freshness tracker DOES mark it fresh.
+        let full_res = empty_tool
+            .execute(&json!({ "action": "inspect_ui", "max_nodes": 20 }))
+            .await;
+        assert!(!full_res.failed);
+        assert!(filtered_freshness.is_fresh());
+        assert_eq!(filtered_freshness.snapshot_id(), Some(2));
 
         // Case 3: non-interactive text nodes only -> suggest_vlm_fallback == true
         let non_interactive_mock = Arc::new(MockDeviceControl::with_ui_tree(UiTreeSnapshot {

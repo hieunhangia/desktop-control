@@ -9,6 +9,7 @@ import com.gehihi.android.config.VariantIdentity
 import com.gehihi.android.system.AndroidSystemController
 import com.gehihi.android.uniffi.PromptAndroidRuntime
 import com.gehihi.android.uniffi.PromptBridgeEvent
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,8 +20,8 @@ object PromptRuntimeHub {
     val state: StateFlow<PromptUiState> = _state.asStateFlow()
 
     private val lifecycleLock = Any()
-    private var launchSeq: Long = 0L
-    private var cancelledSeq: Long = 0L
+    private val launchSeq = AtomicLong(0L)
+    private val cancelledSeq = AtomicLong(0L)
 
     @Volatile
     private var runtime: PromptAndroidRuntime? = null
@@ -108,14 +109,9 @@ object PromptRuntimeHub {
         }
     }
 
-    fun prepareTaskLaunch(): Long = synchronized(lifecycleLock) {
-        launchSeq += 1
-        launchSeq
-    }
+    fun prepareTaskLaunch(): Long = launchSeq.incrementAndGet()
 
-    fun isLaunchCancelled(token: Long): Boolean = synchronized(lifecycleLock) {
-        token <= cancelledSeq
-    }
+    fun isLaunchCancelled(token: Long): Boolean = token <= cancelledSeq.get()
 
     fun isNativeRunning(): Boolean = try {
         runtime?.isRunning() == true
@@ -186,7 +182,7 @@ object PromptRuntimeHub {
         }
 
         return synchronized(lifecycleLock) {
-            if (launchToken != null && launchToken <= cancelledSeq) {
+            if (launchToken != null && launchToken <= cancelledSeq.get()) {
                 resetActiveStateToCancelled()
                 return@synchronized Result.failure(IllegalStateException("Cancelled before start"))
             }
@@ -220,27 +216,25 @@ object PromptRuntimeHub {
     }
 
     fun cancelTask() {
-        synchronized(lifecycleLock) {
-            cancelledSeq = maxOf(cancelledSeq, launchSeq)
-            if (!isNativeRunning()) {
-                resetActiveStateToCancelled()
-                return
+        cancelledSeq.updateAndGet { maxOf(it, launchSeq.get()) }
+        if (!isNativeRunning()) {
+            resetActiveStateToCancelled()
+            return
+        }
+        _state.update { current ->
+            if (current.phase == PromptPhase.RUNNING) {
+                current.copy(
+                    phase = PromptPhase.CANCELLING,
+                    statusText = "Đang hủy lệnh..."
+                )
+            } else {
+                current
             }
-            _state.update { current ->
-                if (current.phase == PromptPhase.RUNNING) {
-                    current.copy(
-                        phase = PromptPhase.CANCELLING,
-                        statusText = "Đang hủy lệnh..."
-                    )
-                } else {
-                    current
-                }
-            }
-            try {
-                runtime?.cancelTask()
-            } catch (_: Throwable) {
-                // Best-effort cancellation.
-            }
+        }
+        try {
+            runtime?.cancelTask()
+        } catch (_: Throwable) {
+            // Best-effort cancellation.
         }
     }
 

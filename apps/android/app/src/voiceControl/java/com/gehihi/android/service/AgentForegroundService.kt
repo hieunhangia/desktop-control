@@ -211,11 +211,7 @@ class AgentForegroundService : Service() {
         ).also { agentOverlay = it }
         overlay.show()
         AgentRuntimeHub.attachOverlayVisibilityHook { hidden ->
-            AgentRuntimeHub.shouldHideFloatingOverlayForSnapshot(
-                hidden = hidden,
-                allowAiToSeeOverlay = AgentRuntimeHub.isAllowAiToSeeOverlay()
-            )?.let { agentOverlay?.setTemporarilyHiddenSync(it) }
-            tapIndicatorOverlay?.setTemporarilyHiddenSync(hidden)
+            applyOverlayHiddenForSnapshot(hidden)
         }
         AgentRuntimeHub.attachConfigUpdateHook { updated ->
             agentOverlay?.onConfigUpdated(updated)
@@ -267,6 +263,14 @@ class AgentForegroundService : Service() {
         }
     }
 
+    private fun applyOverlayHiddenForSnapshot(hidden: Boolean) {
+        AgentRuntimeHub.shouldHideFloatingOverlayForSnapshot(
+            hidden = hidden,
+            allowAiToSeeOverlay = AgentRuntimeHub.isAllowAiToSeeOverlay()
+        )?.let { agentOverlay?.setTemporarilyHiddenSync(it) }
+        tapIndicatorOverlay?.setTemporarilyHiddenSync(hidden)
+    }
+
     private fun startScreenStream() {
         screenStreamJob?.cancel()
         screenStreamJob = serviceScope.launch(Dispatchers.IO) {
@@ -276,10 +280,15 @@ class AgentForegroundService : Service() {
                 val acc = AgentAccessibilityService.instance
                 if (shouldCapturePeriodicScreenFrame(current) && acc != null) {
                     try {
-                        val snap = acc.captureRawSnapshot(
-                            maxDimension = STREAM_MAX_DIMENSION,
-                            jpegQuality = STREAM_JPEG_QUALITY
-                        )
+                        val snap = try {
+                            applyOverlayHiddenForSnapshot(true)
+                            acc.captureRawSnapshot(
+                                maxDimension = STREAM_MAX_DIMENSION,
+                                jpegQuality = STREAM_JPEG_QUALITY
+                            )
+                        } finally {
+                            applyOverlayHiddenForSnapshot(false)
+                        }
                         AgentRuntimeHub.sendVideoFrame(snap.mimeType, snap.jpegBytes)
                     } catch (ce: CancellationException) {
                         throw ce

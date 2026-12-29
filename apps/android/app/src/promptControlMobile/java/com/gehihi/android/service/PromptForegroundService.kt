@@ -41,13 +41,14 @@ class PromptForegroundService : Service() {
     private var cancelFallbackJob: Job? = null
     private var taskActiveInService: Boolean = false
     private var sawActivePhase: Boolean = false
+    @Volatile
     private var shuttingDown: Boolean = false
     private var lastNotifiedPhase: PromptPhase? = null
     private var lastNotifiedStatusText: String? = null
 
     companion object {
         private const val TAG = "PromptForegroundService"
-        private const val CANCEL_FALLBACK_TIMEOUT_MS = 3000L
+        private const val CANCEL_FALLBACK_TIMEOUT_MS = 3500L
 
         const val CHANNEL_ID = VariantIdentity.NOTIFICATION_CHANNEL_ID
         const val NOTIFICATION_ID = 2001
@@ -193,17 +194,25 @@ class PromptForegroundService : Service() {
     }
 
     private fun handleCancel() {
-        PromptRuntimeHub.cancelTask()
-        if (!PromptRuntimeHub.state.value.isActive) {
-            shutdownService()
-        } else {
-            cancelFallbackJob?.cancel()
-            cancelFallbackJob = serviceScope.launch {
-                delay(CANCEL_FALLBACK_TIMEOUT_MS)
-                if (!shuttingDown) {
-                    PromptRuntimeHub.cancelTask()
-                    PromptRuntimeHub.forceIdleOnCancelTimeout()
-                    shutdownService()
+        cancelFallbackJob?.cancel()
+        cancelFallbackJob = serviceScope.launch(Dispatchers.IO) {
+            PromptRuntimeHub.cancelTask()
+            if (!PromptRuntimeHub.state.value.isActive) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (!shuttingDown) {
+                        shutdownService()
+                    }
+                }
+                return@launch
+            }
+            delay(CANCEL_FALLBACK_TIMEOUT_MS)
+            if (!shuttingDown && PromptRuntimeHub.state.value.isActive) {
+                PromptRuntimeHub.cancelTask()
+                PromptRuntimeHub.forceIdleOnCancelTimeout()
+                withContext(Dispatchers.Main.immediate) {
+                    if (!shuttingDown) {
+                        shutdownService()
+                    }
                 }
             }
         }

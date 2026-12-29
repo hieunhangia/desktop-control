@@ -3,6 +3,7 @@ package com.gehihi.android.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -91,6 +93,8 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         private const val LONG_PRESS_DURATION_MS = 600L
         private const val DRAG_DURATION_MS = 450L
         private const val MAX_TREE_DEPTH = 40
+        private const val MAX_RAW_NODES = 1500
+        private const val CLIPBOARD_PASTE_RESTORE_DELAY_MS = 150L
         private const val NODE_MATCH_TOLERANCE_PX = 24.0
     }
 
@@ -132,6 +136,9 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
     }
 
     private fun dispatchGestureAndWait(description: GestureDescription, opName: String) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            throw IllegalStateException("Không thể chờ cử chỉ trực tiếp trên luồng chính (main thread).")
+        }
         val latch = CountDownLatch(1)
         val errorRef = AtomicReference<String?>(null)
 
@@ -380,27 +387,44 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         }
 
         // Fallback: copy to clipboard and paste into the focused node
-        setClipboardTextOnMain(text)
-        val pasteOk = focusedNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-        if (!pasteOk) {
-            throw IllegalStateException("Không thể nhập văn bản vào ô đang chọn.")
+        val previousClip = try {
+            readClipboardPlainTextOnMain()
+        } catch (_: Exception) {
+            null
+        }
+        var pasteOk = false
+        setClipboardTextOnMain(text, sensitive = true)
+        try {
+            pasteOk = focusedNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            if (!pasteOk) {
+                throw IllegalStateException("Không thể nhập văn bản vào ô đang chọn.")
+            }
+        } finally {
+            if (pasteOk) {
+                try {
+                    Thread.sleep(CLIPBOARD_PASTE_RESTORE_DELAY_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+            try {
+                restoreClipboardOnMain(previousClip)
+            } catch (_: Exception) {
+                // Best-effort restore; never mask paste outcome.
+            }
         }
     }
 
-    private fun setClipboardTextOnMain(text: String) {
-        val writeAction = {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText(VariantIdentity.CLIPBOARD_LABEL, text))
-        }
+    private fun <T> runOnMainSync(opLabel: String, action: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            writeAction()
-            return
+            return action()
         }
         val latch = CountDownLatch(1)
+        val resultRef = AtomicReference<T?>(null)
         val errorRef = AtomicReference<Throwable?>(null)
         mainHandler.post {
             try {
-                writeAction()
+                resultRef.set(action())
             } catch (t: Throwable) {
                 errorRef.set(t)
             } finally {
@@ -408,9 +432,45 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
             }
         }
         if (!latch.await(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            throw IllegalStateException("Hết thời gian chờ khi ghi clipboard để dán văn bản.")
+            throw IllegalStateException("Hết thời gian chờ khi $opLabel.")
         }
         errorRef.get()?.let { throw it }
+        @Suppress("UNCHECKED_CAST")
+        return resultRef.get() as T
+    }
+
+    private fun readClipboardPlainTextOnMain(): CharSequence? = runOnMainSync("đọc clipboard") {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = clipboard.primaryClip ?: return@runOnMainSync null
+        if (clip.itemCount <= 0) return@runOnMainSync null
+        clip.getItemAt(0).text
+    }
+
+    private fun setClipboardTextOnMain(text: CharSequence, sensitive: Boolean) {
+        runOnMainSync("ghi clipboard để dán văn bản") {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText(VariantIdentity.CLIPBOARD_LABEL, text).apply {
+                if (sensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    description.extras = PersistableBundle().apply {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                }
+            }
+            clipboard.setPrimaryClip(clip)
+        }
+    }
+
+    private fun restoreClipboardOnMain(previousClip: CharSequence?) {
+        runOnMainSync("khôi phục clipboard") {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            if (!previousClip.isNullOrEmpty()) {
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText(VariantIdentity.CLIPBOARD_LABEL, previousClip)
+                )
+            } else {
+                clipboard.clearPrimaryClip()
+            }
+        }
     }
 
     override fun navigate(action: String) {
@@ -483,15 +543,24 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
             node.isChecked
         }
 
-    private fun snapshotRawNode(node: AccessibilityNodeInfo, depth: Int = 0): RawUiNode {
+    private fun snapshotRawNode(
+        node: AccessibilityNodeInfo,
+        remainingNodes: IntArray,
+        depth: Int = 0
+    ): RawUiNode? {
+        if (remainingNodes[0] <= 0) {
+            return null
+        }
+        remainingNodes[0] -= 1
         val rect = Rect()
         node.getBoundsInScreen(rect)
-        val children = if (depth < MAX_TREE_DEPTH) {
+        val children = if (depth < MAX_TREE_DEPTH && remainingNodes[0] > 0) {
             val count = node.childCount
-            val list = ArrayList<RawUiNode>(count)
+            val list = ArrayList<RawUiNode>(minOf(count, remainingNodes[0]))
             for (i in 0 until count) {
+                if (remainingNodes[0] <= 0) break
                 val child = node.getChild(i) ?: continue
-                list.add(snapshotRawNode(child, depth + 1))
+                snapshotRawNode(child, remainingNodes, depth + 1)?.let { list.add(it) }
             }
             list
         } else {
@@ -521,7 +590,8 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
 
     override fun inspectUi(query: String?, maxNodes: Int): UiTreeSnapshotData {
         val (width, height) = getDisplaySize()
-        val rawRoots = collectLiveWindowRoots().map { snapshotRawNode(it) }
+        val remainingNodes = intArrayOf(MAX_RAW_NODES)
+        val rawRoots = collectLiveWindowRoots().mapNotNull { snapshotRawNode(it, remainingNodes) }
         val sid = nextSnapshotId.incrementAndGet()
         val snapshot = UiTreeExtractor.extract(
             windowRoots = rawRoots,
@@ -567,15 +637,14 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         } else {
             val trimmedQuery = query?.trim()?.takeIf { it.isNotEmpty() }
                 ?: throw IllegalArgumentException("Cần cung cấp node_id hoặc query để click_node.")
+            val (displayWidth, displayHeight) = getDisplaySize()
             val fresh = inspectUi(query = null, maxNodes = UiTreeExtractor.MAX_NODES_CAP)
-            val cached = lastUiSnapshot
-                ?: throw IllegalStateException("Chưa có dữ liệu cây UI. Hãy gọi inspect_ui trước.")
             target = UiTreeExtractor.resolveNodeMatch(fresh.nodes, trimmedQuery)
                 ?: throw IllegalStateException(
                     "Không tìm thấy phần tử khớp với '$trimmedQuery' trên cây UI. Nếu nút là hình ảnh/Canvas/WebView, hãy thử click_screen."
                 )
-            width = cached.screenWidth
-            height = cached.screenHeight
+            width = displayWidth
+            height = displayHeight
         }
 
         val centerX = (target.bounds.x + target.bounds.width / 2.0).coerceIn(0.0, 1.0)

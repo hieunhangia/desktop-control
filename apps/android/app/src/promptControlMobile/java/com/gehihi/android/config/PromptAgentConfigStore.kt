@@ -4,9 +4,16 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
-class PromptAgentConfigStore(context: Context) {
+class PromptAgentConfigStore(
+    context: Context,
+    private val secretCipher: SecretCipher =
+        AndroidKeyStoreCipher(SecretStoreHelper.defaultAlias(VariantIdentity.PREFS_NAME))
+) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(VariantIdentity.PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun loadSecret(key: String): String =
+        secretCipher.decrypt(prefs.getString(key, "").orEmpty())
 
     fun load(): PromptAgentConfig {
         val workerProvider = LlmProviderSpec.normalizeProvider(
@@ -41,7 +48,7 @@ class PromptAgentConfigStore(context: Context) {
             workerBaseUrl = workerBaseUrl,
             workerModel = prefs.getString(KEY_WORKER_MODEL, PromptAgentConfig.DEFAULT_WORKER_MODEL)
                 ?: PromptAgentConfig.DEFAULT_WORKER_MODEL,
-            workerApiKey = prefs.getString(KEY_WORKER_API_KEY, "").orEmpty(),
+            workerApiKey = loadSecret(KEY_WORKER_API_KEY),
             workerTimeoutMs = prefs.getString(KEY_WORKER_TIMEOUT_MS, "").orEmpty(),
             enableReflection = prefs.getBoolean(KEY_ENABLE_REFLECTION, true),
             reflectionProvider = reflectionProvider,
@@ -52,7 +59,7 @@ class PromptAgentConfigStore(context: Context) {
                 ""
             },
             reflectionApiKey = if (reflectionProvider.isNotEmpty()) {
-                prefs.getString(KEY_REFLECTION_API_KEY, "").orEmpty()
+                loadSecret(KEY_REFLECTION_API_KEY)
             } else {
                 ""
             },
@@ -69,7 +76,7 @@ class PromptAgentConfigStore(context: Context) {
                 ""
             },
             groundingApiKey = if (groundingProvider.isNotEmpty()) {
-                prefs.getString(KEY_GROUNDING_API_KEY, "").orEmpty()
+                loadSecret(KEY_GROUNDING_API_KEY)
             } else {
                 ""
             },
@@ -78,7 +85,7 @@ class PromptAgentConfigStore(context: Context) {
             } else {
                 ""
             },
-            tavilyApiKey = prefs.getString(KEY_TAVILY_API_KEY, "").orEmpty(),
+            tavilyApiKey = loadSecret(KEY_TAVILY_API_KEY),
             maxSteps = prefs.getInt(KEY_MAX_STEPS, PromptAgentConfig.DEFAULT_MAX_STEPS)
                 .coerceIn(PromptAgentConfig.MIN_MAX_STEPS, PromptAgentConfig.MAX_MAX_STEPS),
             maxTrajectoryImages = prefs.getInt(
@@ -117,20 +124,20 @@ class PromptAgentConfigStore(context: Context) {
             putString(KEY_WORKER_PROVIDER, norm.workerProvider)
             putString(KEY_WORKER_BASE_URL, norm.workerBaseUrl)
             putString(KEY_WORKER_MODEL, norm.workerModel)
-            putString(KEY_WORKER_API_KEY, norm.workerApiKey)
+            putString(KEY_WORKER_API_KEY, secretCipher.encrypt(norm.workerApiKey))
             putString(KEY_WORKER_TIMEOUT_MS, norm.workerTimeoutMs)
             putBoolean(KEY_ENABLE_REFLECTION, norm.enableReflection)
             putString(KEY_REFLECTION_PROVIDER, norm.reflectionProvider)
             putString(KEY_REFLECTION_BASE_URL, norm.reflectionBaseUrl)
             putString(KEY_REFLECTION_MODEL, norm.reflectionModel)
-            putString(KEY_REFLECTION_API_KEY, norm.reflectionApiKey)
+            putString(KEY_REFLECTION_API_KEY, secretCipher.encrypt(norm.reflectionApiKey))
             putString(KEY_REFLECTION_TIMEOUT_MS, norm.reflectionTimeoutMs)
             putString(KEY_GROUNDING_PROVIDER, norm.groundingProvider)
             putString(KEY_GROUNDING_BASE_URL, norm.groundingBaseUrl)
             putString(KEY_GROUNDING_MODEL, norm.groundingModel)
-            putString(KEY_GROUNDING_API_KEY, norm.groundingApiKey)
+            putString(KEY_GROUNDING_API_KEY, secretCipher.encrypt(norm.groundingApiKey))
             putString(KEY_GROUNDING_TIMEOUT_MS, norm.groundingTimeoutMs)
-            putString(KEY_TAVILY_API_KEY, norm.tavilyApiKey)
+            putString(KEY_TAVILY_API_KEY, secretCipher.encrypt(norm.tavilyApiKey))
             putInt(KEY_MAX_STEPS, norm.maxSteps)
             putInt(KEY_MAX_TRAJECTORY_IMAGES, norm.maxTrajectoryImages)
             putInt(KEY_MAX_TOOL_CALLS_PER_TURN, norm.maxToolCallsPerTurn)

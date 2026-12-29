@@ -90,7 +90,12 @@ impl PromptTaskConfig {
         };
 
         let tools_cfg = CommonToolsConfig {
-            tavily_api_key: self.tavily_api_key.clone(),
+            tavily_api_key: self
+                .tavily_api_key
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
             vlm: None,
             enabled_tools: CommonToolEnableConfig {
                 web_search: self.enabled_tools.web_search,
@@ -737,9 +742,28 @@ mod tests {
         let mut missing_tavily = sample_config();
         missing_tavily.tavily_api_key = None;
         let params = missing_tavily.to_task_params().unwrap();
+        assert_eq!(params.tools_cfg.tavily_api_key, None);
         let err = core.run_task("search something".to_string(), params).unwrap_err();
         assert!(err.to_string().contains("tavily_api_key"));
         assert!(!core.is_running());
+
+        // Whitespace-only tavily_api_key normalizes to None and fails cleanly when web_search is enabled.
+        let mut blank_tavily = sample_config();
+        blank_tavily.tavily_api_key = Some("   ".to_string());
+        let blank_params = blank_tavily.to_task_params().unwrap();
+        assert_eq!(blank_params.tools_cfg.tavily_api_key, None);
+        let err_blank = core
+            .run_task("search something".to_string(), blank_params)
+            .unwrap_err();
+        assert!(err_blank.to_string().contains("tavily_api_key"));
+        assert!(!core.is_running());
+
+        // Whitespace-only tavily_api_key is ignored when web_search is disabled.
+        let mut blank_disabled = sample_config();
+        blank_disabled.tavily_api_key = Some("   ".to_string());
+        blank_disabled.enabled_tools.web_search = false;
+        let blank_disabled_params = blank_disabled.to_task_params().unwrap();
+        assert_eq!(blank_disabled_params.tools_cfg.tavily_api_key, None);
     }
 
     #[test]

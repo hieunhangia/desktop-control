@@ -16,12 +16,13 @@ use llm_client::{LlmClient, LlmClientConfig};
 use platform_ports::DeviceControlPort;
 use prompt_agent::{
     ContextProvider, PromptAgentConfig, PromptAgentDeps, PromptAgentEvent, PromptAgentHandle,
-    PromptAgentPlatform, spawn_prompt_task,
+    PromptAgentPlatform, PromptTaskOutcome, spawn_prompt_task,
 };
 use tokio::runtime::{Builder, Runtime};
-use tokio::task::JoinHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 const STOP_TIMEOUT: Duration = Duration::from_millis(1500);
+const CANCEL_ABORT_TIMEOUT: Duration = Duration::from_millis(2500);
 const MAX_UI_TREE_CONTEXT_CHARS: usize = 6000;
 
 /// Provides the current compact Android Accessibility UI tree to the Worker LLM alongside screenshots.
@@ -105,6 +106,7 @@ pub struct PromptMobileTaskParams {
 struct ActiveTask {
     task_gen: u64,
     handle: PromptAgentHandle,
+    task_abort: AbortHandle,
     join: JoinHandle<()>,
     running: Arc<AtomicBool>,
 }
@@ -117,10 +119,12 @@ pub struct PromptAndroidRuntimeCore {
     event_sink: PromptEventSink,
     active: Arc<Mutex<Option<ActiveTask>>>,
     next_gen: AtomicU64,
+    cancel_abort_timeout: Duration,
 }
 
 impl PromptAndroidRuntimeCore {
     pub fn new(host: Arc<dyn AndroidDeviceHost>, event_sink: PromptEventSink) -> Result<Self> {
+        http_client::ensure_rustls_crypto_provider();
         let rt = Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("android-prompt-bridge")
@@ -134,7 +138,14 @@ impl PromptAndroidRuntimeCore {
             event_sink,
             active: Arc::new(Mutex::new(None)),
             next_gen: AtomicU64::new(1),
+            cancel_abort_timeout: CANCEL_ABORT_TIMEOUT,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_cancel_abort_timeout(mut self, timeout: Duration) -> Self {
+        self.cancel_abort_timeout = timeout;
+        self
     }
 
     pub fn run_task(&self, instruction: String, params: PromptMobileTaskParams) -> Result<()> {
@@ -199,6 +210,7 @@ impl PromptAndroidRuntimeCore {
             .ok_or_else(|| anyhow::anyhow!("PromptAndroidRuntime has been shut down"))?;
         let _rt_guard = rt.enter();
         let (handle, mut event_rx, task_join) = spawn_prompt_task(instruction, deps, agent_cfg);
+        let task_abort = task_join.abort_handle();
 
         let task_gen = self.next_gen.fetch_add(1, Ordering::Relaxed);
         let running = Arc::new(AtomicBool::new(true));
@@ -207,10 +219,24 @@ impl PromptAndroidRuntimeCore {
         let fwd_active = Arc::clone(&self.active);
 
         let join = rt.spawn(async move {
+            let mut saw_finished = false;
             while let Some(event) = event_rx.recv().await {
+                if matches!(event, PromptAgentEvent::TaskFinished(_)) {
+                    saw_finished = true;
+                }
                 (fwd_sink)(event);
             }
-            let _ = task_join.await;
+            let join_res = task_join.await;
+            if !saw_finished {
+                let outcome = match join_res {
+                    Err(join_err) if join_err.is_panic() => PromptTaskOutcome::Error {
+                        message: "Prompt task panicked unexpectedly".to_string(),
+                        steps_used: 0,
+                    },
+                    _ => PromptTaskOutcome::Cancelled { steps_used: 0 },
+                };
+                (fwd_sink)(PromptAgentEvent::TaskFinished(outcome));
+            }
             fwd_running.store(false, Ordering::SeqCst);
             if let Ok(mut guard) = fwd_active.lock()
                 && guard.as_ref().is_some_and(|t| t.task_gen == task_gen)
@@ -222,6 +248,7 @@ impl PromptAndroidRuntimeCore {
         *active_guard = Some(ActiveTask {
             task_gen,
             handle,
+            task_abort,
             join,
             running,
         });
@@ -230,10 +257,39 @@ impl PromptAndroidRuntimeCore {
     }
 
     pub fn cancel_task(&self) {
-        if let Ok(guard) = self.active.lock()
-            && let Some(active) = guard.as_ref()
-        {
-            active.handle.cancel();
+        let target = self.active.lock().ok().and_then(|guard| {
+            guard.as_ref().map(|active| {
+                (
+                    active.handle.clone(),
+                    active.task_abort.clone(),
+                    Arc::clone(&active.running),
+                    active.task_gen,
+                )
+            })
+        });
+        let Some((handle, task_abort, running, task_gen)) = target else {
+            return;
+        };
+        handle.cancel();
+        if let Some(rt) = self.rt.as_ref() {
+            let active_arc = Arc::clone(&self.active);
+            let timeout = self.cancel_abort_timeout;
+            rt.spawn(async move {
+                tokio::time::sleep(timeout).await;
+                if running.load(Ordering::SeqCst) {
+                    let still_current = active_arc
+                        .lock()
+                        .ok()
+                        .is_some_and(|guard| guard.as_ref().is_some_and(|t| t.task_gen == task_gen));
+                    if still_current {
+                        tracing::warn!(
+                            task_gen,
+                            "prompt task did not exit after cancel timeout; aborting"
+                        );
+                        task_abort.abort();
+                    }
+                }
+            });
         }
     }
 
@@ -256,17 +312,24 @@ impl Drop for PromptAndroidRuntimeCore {
         if tokio::runtime::Handle::try_current().is_ok() {
             if let Some(active) = taken {
                 active.handle.cancel();
+                active.task_abort.abort();
                 active.join.abort();
             }
             rt.shutdown_background();
         } else {
             if let Some(mut active) = taken {
                 active.handle.cancel();
-                let _ = rt.block_on(async move {
-                    tokio::time::timeout(STOP_TIMEOUT, &mut active.join).await
+                rt.block_on(async move {
+                    if tokio::time::timeout(STOP_TIMEOUT, &mut active.join)
+                        .await
+                        .is_err()
+                    {
+                        active.task_abort.abort();
+                        active.join.abort();
+                    }
                 });
             }
-            drop(rt);
+            rt.shutdown_timeout(STOP_TIMEOUT);
         }
     }
 }
@@ -283,7 +346,6 @@ mod tests {
         BrightnessInfo, ClickNodeResult, InstalledAppInfo, LaunchedAppInfo, SystemStatus,
         UiBounds, UiNodeInfo, UiTreeSnapshot, VolumeInfo,
     };
-    use prompt_agent::PromptTaskOutcome;
     use serde_json::{Value, json};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -822,5 +884,235 @@ mod tests {
         let host = Arc::new(TestDeviceHost::with_sample_tree());
         let rt = PromptAndroidRuntimeCore::new(host, Arc::new(|_| {})).unwrap();
         drop(rt);
+    }
+
+    #[tokio::test]
+    async fn cancel_watchdog_aborts_hung_task_and_allows_subsequent_run() {
+        struct BlockingInspectHost {
+            block_first: AtomicBool,
+            entered_tx: tokio::sync::watch::Sender<bool>,
+            release: Arc<tokio::sync::Notify>,
+        }
+
+        impl AndroidDeviceHost for BlockingInspectHost {
+            fn tap(&self, _x: f64, _y: f64, _b: String, _d: bool) -> Result<()> {
+                Ok(())
+            }
+            fn scroll(
+                &self,
+                _x: Option<f64>,
+                _y: Option<f64>,
+                _d: String,
+                _t: u32,
+            ) -> Result<()> {
+                Ok(())
+            }
+            fn drag(&self, _fx: f64, _fy: f64, _tx: f64, _ty: f64) -> Result<()> {
+                Ok(())
+            }
+            fn capture_snapshot(&self, _max_dim: u32, _q: u8) -> Result<CoreSnapshotData> {
+                Ok(CoreSnapshotData {
+                    mime_type: "image/jpeg".to_string(),
+                    jpeg_bytes: vec![0xFF, 0xD8, 0xFF, 0xD9],
+                    width: 100,
+                    height: 200,
+                    source_width: 100,
+                    source_height: 200,
+                })
+            }
+            fn type_text(&self, _t: String) -> Result<()> {
+                Ok(())
+            }
+            fn clipboard_get(&self) -> Result<Option<String>> {
+                Ok(None)
+            }
+            fn clipboard_set(&self, _t: String) -> Result<()> {
+                Ok(())
+            }
+            fn clipboard_clear(&self) -> Result<()> {
+                Ok(())
+            }
+            fn get_brightness(&self) -> Result<BrightnessInfo> {
+                bail!("unused")
+            }
+            fn set_brightness(&self, _p: u8) -> Result<BrightnessInfo> {
+                bail!("unused")
+            }
+            fn get_volume(&self) -> Result<VolumeInfo> {
+                bail!("unused")
+            }
+            fn set_volume(&self, _p: u8) -> Result<VolumeInfo> {
+                bail!("unused")
+            }
+            fn set_mute(&self, _m: Option<bool>) -> Result<VolumeInfo> {
+                bail!("unused")
+            }
+            fn media_action(&self, _a: String) -> Result<()> {
+                Ok(())
+            }
+            fn get_system_status(&self) -> Result<SystemStatus> {
+                bail!("unused")
+            }
+            fn device_navigate(&self, _a: String) -> Result<()> {
+                Ok(())
+            }
+            fn device_open_app(&self, _q: String) -> Result<LaunchedAppInfo> {
+                bail!("unused")
+            }
+            fn device_list_apps(
+                &self,
+                _f: Option<String>,
+                _l: u32,
+            ) -> Result<Vec<InstalledAppInfo>> {
+                Ok(vec![])
+            }
+            fn device_open_settings(&self, _t: String) -> Result<()> {
+                Ok(())
+            }
+            fn device_inspect_ui(
+                &self,
+                _q: Option<String>,
+                _m: u32,
+            ) -> Result<UiTreeSnapshot> {
+                if self.block_first.swap(false, Ordering::SeqCst) {
+                    let _ = self.entered_tx.send(true);
+                    let rt = Builder::new_current_thread().enable_all().build().unwrap();
+                    rt.block_on(self.release.notified());
+                }
+                Ok(UiTreeSnapshot {
+                    snapshot_id: 1,
+                    package_name: Some("com.example".to_string()),
+                    window_count: 1,
+                    total_nodes: 0,
+                    truncated: false,
+                    nodes: vec![],
+                })
+            }
+            fn device_click_node(
+                &self,
+                _s: Option<u64>,
+                _n: Option<u32>,
+                _q: Option<String>,
+                _l: bool,
+            ) -> Result<ClickNodeResult> {
+                bail!("unused")
+            }
+        }
+
+        let finish_resp = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": "done",
+                    "tool_calls": [{
+                        "id": "call_done",
+                        "type": "function",
+                        "function": {
+                            "name": "finish_task",
+                            "arguments": "{\"summary\":\"second succeeded\"}"
+                        }
+                    }]
+                }
+            }]
+        })
+        .to_string();
+        let (base_url, _captured, server) =
+            spawn_mock_openai(vec![finish_resp], Duration::ZERO).await;
+
+        let (entered_tx, mut entered_rx) = tokio::sync::watch::channel(false);
+        let release = Arc::new(tokio::sync::Notify::new());
+        let host = Arc::new(BlockingInspectHost {
+            block_first: AtomicBool::new(true),
+            entered_tx,
+            release: Arc::clone(&release),
+        });
+
+        let events = Arc::new(Mutex::new(Vec::<PromptAgentEvent>::new()));
+        let events_c = Arc::clone(&events);
+        let (finished_tx, mut finished_rx) = tokio::sync::mpsc::unbounded_channel();
+
+        let rt = Arc::new(
+            PromptAndroidRuntimeCore::new(
+                Arc::clone(&host) as Arc<dyn AndroidDeviceHost>,
+                Arc::new(move |ev| {
+                    let done_outcome = match &ev {
+                        PromptAgentEvent::TaskFinished(o) => Some(o.clone()),
+                        _ => None,
+                    };
+                    events_c.lock().unwrap().push(ev);
+                    if let Some(o) = done_outcome {
+                        let _ = finished_tx.send(o);
+                    }
+                }),
+            )
+            .unwrap()
+            .with_cancel_abort_timeout(Duration::from_millis(80)),
+        );
+
+        rt.run_task("Hung task".to_string(), base_params(base_url.clone()))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), entered_rx.wait_for(|v| *v))
+            .await
+            .unwrap()
+            .unwrap();
+
+        rt.cancel_task();
+        let first_outcome = tokio::time::timeout(Duration::from_secs(2), finished_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            first_outcome,
+            PromptTaskOutcome::Cancelled { .. }
+        ));
+        assert!(!rt.is_running());
+
+        // Subsequent task must succeed cleanly even while the old spawn_blocking call hasn't exited.
+        rt.run_task("Second task".to_string(), base_params(base_url))
+            .unwrap();
+        let second_outcome = tokio::time::timeout(Duration::from_secs(5), finished_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            second_outcome,
+            PromptTaskOutcome::Completed { summary, .. } if summary == "second succeeded"
+        ));
+        assert!(!rt.is_running());
+
+        // Verify Drop uses bounded shutdown even if a blocking callback is still stuck.
+        server.abort();
+        let start_drop = std::time::Instant::now();
+        tokio::task::spawn_blocking(move || drop(rt)).await.unwrap();
+        assert!(start_drop.elapsed() < Duration::from_secs(4));
+        release.notify_waiters();
+    }
+
+    #[test]
+    fn drop_bounded_shutdown_does_not_hang_on_stuck_blocking_callback() {
+        let rt = PromptAndroidRuntimeCore::new(
+            Arc::new(TestDeviceHost::with_sample_tree()),
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let started = Arc::new(std::sync::Barrier::new(2));
+        let started_bg = Arc::clone(&started);
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let release_bg = Arc::clone(&release);
+
+        if let Some(tokio_rt) = rt.rt.as_ref() {
+            tokio_rt.spawn_blocking(move || {
+                started_bg.wait();
+                while !release_bg.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+        }
+        started.wait();
+
+        let t0 = std::time::Instant::now();
+        drop(rt);
+        assert!(t0.elapsed() < Duration::from_secs(4));
+        release.store(true, Ordering::SeqCst);
     }
 }

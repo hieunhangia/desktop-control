@@ -197,8 +197,8 @@ open class BaseHostRequestDispatcher(
             block()
         } catch (be: BridgeException) {
             throw be
-        } catch (t: Throwable) {
-            val msg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        } catch (e: Exception) {
+            val msg = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             throw BridgeException.Message(msg)
         }
     }

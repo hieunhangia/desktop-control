@@ -197,4 +197,26 @@ class PromptAgentConfigTest {
         assertTrue(rendered.contains("groundingApiKey=[REDACTED]"))
         assertTrue(rendered.contains("tavilyApiKey=[REDACTED]"))
     }
+
+    @Test
+    fun isDifferentFromDefaults_preserveApiKeys_keepsNormalizedDefaultsBehavior() {
+        val onlyKeys = PromptAgentConfig.defaults().copy(
+            workerApiKey = "wk",
+            tavilyApiKey = "tvly"
+        )
+        assertFalse(onlyKeys.isDifferentFromDefaults(preserveApiKeys = true))
+        assertTrue(onlyKeys.isDifferentFromDefaults(preserveApiKeys = false))
+
+        val withOptionalOverrideKey = onlyKeys.copy(
+            reflectionProvider = "",
+            reflectionApiKey = "rk",
+            groundingProvider = "",
+            groundingApiKey = "gk"
+        )
+        // normalized() intentionally clears reflection/grounding keys when provider is blank.
+        assertFalse(withOptionalOverrideKey.isDifferentFromDefaults(preserveApiKeys = true))
+
+        val withNonDefaultStepCount = onlyKeys.copy(maxSteps = 42)
+        assertTrue(withNonDefaultStepCount.isDifferentFromDefaults(preserveApiKeys = true))
+    }
 }
