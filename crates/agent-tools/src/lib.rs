@@ -18,7 +18,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use agent_core::ToolRegistry;
 use platform_ports::{
-    ClipboardPort, PointerPort, ScreenSnapshotPort, SystemControlPort, TextTyper,
+    ClipboardPort, KeyboardPort, PointerPort, ScreenSnapshotPort, SystemControlPort, TextTyper,
 };
 use tavily_client::TavilyClient;
 
@@ -67,6 +67,7 @@ pub struct CommonToolPorts {
     pub clipboard: Option<Arc<dyn ClipboardPort>>,
     pub pointer: Option<Arc<dyn PointerPort>>,
     pub snapshot: Option<Arc<dyn ScreenSnapshotPort>>,
+    pub keyboard: Option<Arc<dyn KeyboardPort>>,
     pub system_control: Option<Arc<dyn SystemControlPort>>,
     pub grounder: Option<Arc<dyn ScreenGrounder>>,
 }
@@ -119,7 +120,10 @@ pub fn register_common_tools(
 ) -> Result<()> {
     let needs_vlm_grounder = config.enabled_tools.click_screen
         || config.enabled_tools.scroll_screen
-        || config.enabled_tools.drag_screen;
+        || config.enabled_tools.drag_screen
+        || (config.enabled_tools.type_text
+            && ports.pointer.is_some()
+            && ports.snapshot.is_some());
     let vlm_grounder: Option<Arc<dyn ScreenGrounder>> = if needs_vlm_grounder {
         if let Some(custom) = ports.grounder.clone() {
             Some(custom)
@@ -170,6 +174,16 @@ pub fn register_common_tools(
             .with_post_action_frame_spec(config.post_action_frame);
         if let Some(snapshot) = ports.snapshot.clone() {
             tool = tool.with_snapshot(snapshot);
+        }
+        if let Some(keyboard) = ports.keyboard.clone() {
+            tool = tool.with_keyboard(keyboard);
+        }
+        if let (Some(grounder), Some(pointer), Some(_)) = (
+            vlm_grounder.as_ref(),
+            ports.pointer.clone(),
+            ports.snapshot.as_ref(),
+        ) {
+            tool = tool.with_focus_targeting(Arc::clone(grounder), pointer);
         }
         registry.register(tool)?;
     }
@@ -402,12 +416,20 @@ mod tests {
         }
     }
 
+    struct StubKeyboard;
+    impl KeyboardPort for StubKeyboard {
+        fn press_combo(&self, _combo: &platform_ports::KeyCombo) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
     fn all_stub_ports() -> CommonToolPorts {
         CommonToolPorts {
             typer: Some(Arc::new(StubTyper)),
             clipboard: Some(Arc::new(StubClipboard)),
             pointer: Some(Arc::new(StubPointer::new())),
             snapshot: Some(Arc::new(StubSnapshot)),
+            keyboard: Some(Arc::new(StubKeyboard)),
             system_control: Some(Arc::new(StubSystem)),
             grounder: None,
         }
@@ -946,5 +968,60 @@ mod tests {
             ..with_key
         };
         assert!(format!("{without_key:?}").contains("tavily_api_key: None"));
+    }
+
+    #[test]
+    fn register_common_tools_wires_type_text_keyboard_and_grounder() {
+        let mut reg_no_grounder = ToolRegistry::new();
+        register_common_tools(
+            &mut reg_no_grounder,
+            &Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            &all_stub_ports(),
+        )
+        .unwrap();
+        let decl_no_g = reg_no_grounder
+            .declarations()
+            .into_iter()
+            .find(|d| d.name == TYPE_TEXT_TOOL_NAME)
+            .unwrap();
+        let props_no_g = decl_no_g.parameters["properties"].as_object().unwrap();
+        assert!(props_no_g.contains_key("overwrite"));
+        assert!(props_no_g.contains_key("submit"));
+        assert!(!props_no_g.contains_key("target"));
+        assert!(!props_no_g.contains_key("context"));
+
+        let mut ports = all_stub_ports();
+        ports.grounder = Some(Arc::new(StubGrounder));
+        let mut reg_with_grounder = ToolRegistry::new();
+        register_common_tools(
+            &mut reg_with_grounder,
+            &Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            &ports,
+        )
+        .unwrap();
+        let decl_g = reg_with_grounder
+            .declarations()
+            .into_iter()
+            .find(|d| d.name == TYPE_TEXT_TOOL_NAME)
+            .unwrap();
+        let props_g = decl_g.parameters["properties"].as_object().unwrap();
+        assert!(props_g.contains_key("overwrite"));
+        assert!(props_g.contains_key("submit"));
+        assert!(props_g.contains_key("target"));
+        assert!(props_g.contains_key("context"));
     }
 }

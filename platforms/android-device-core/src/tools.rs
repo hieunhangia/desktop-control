@@ -5,7 +5,7 @@ use std::sync::Arc;
 use agent_core::ToolRegistry;
 use agent_tools::{
     CommonToolsConfig, DragScreenTool, GroundingPlatformHint, LlmScreenGrounder, ScreenGrounder,
-    ScrollScreenTool, register_common_tools,
+    ScrollScreenTool, TypeTextTool, register_common_tools,
 };
 use anyhow::{Context, Result, bail};
 use llm_client::{LlmClient, LlmClientConfig};
@@ -39,8 +39,9 @@ pub fn build_android_tool_registry(
         registry.register(tool)?;
     }
 
-    // Register non-pointer common tools; Android registers custom UI-tree-first pointer tools below.
+    // Register non-pointer common tools; Android registers custom UI-tree-first type/pointer tools below.
     let mut non_pointer_cfg = tools_cfg.clone();
+    non_pointer_cfg.enabled_tools.type_text = false;
     non_pointer_cfg.enabled_tools.click_screen = false;
     non_pointer_cfg.enabled_tools.scroll_screen = false;
     non_pointer_cfg.enabled_tools.drag_screen = false;
@@ -50,6 +51,68 @@ pub fn build_android_tool_registry(
         &non_pointer_cfg,
         &android_ports.common,
     )?;
+
+    let vlm_grounder: Option<Arc<dyn ScreenGrounder>> = if tools_cfg.enabled_tools.click_screen
+        || tools_cfg.enabled_tools.drag_screen
+        || tools_cfg.enabled_tools.type_text
+    {
+        match grounding_cfg {
+            Some(cfg) => {
+                let client =
+                    LlmClient::new(cfg).context("failed to initialize mobile LLM grounder")?;
+                let grounder = LlmScreenGrounder::new(client, GroundingPlatformHint::Mobile);
+                Some(Arc::new(grounder) as Arc<dyn ScreenGrounder>)
+            }
+            None => {
+                tracing::info!(
+                    "Skipping visual pointer tools (click_screen/drag_screen) because mobile grounding is not configured"
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    if tools_cfg.enabled_tools.type_text {
+        let Some(typer) = android_ports.common.typer.clone() else {
+            bail!("type_text tool requires a TextTyper port");
+        };
+        let mut type_tool = TypeTextTool::with_exec_lock(typer, Arc::clone(&input_lock))
+            .with_paste_shortcut_hints(false)
+            .with_post_action_frame_spec(tools_cfg.post_action_frame);
+        if let Some(snapshot) = android_ports.common.snapshot.clone() {
+            type_tool = type_tool.with_snapshot(snapshot);
+        }
+        if let (Some(_snapshot), Some(pointer)) = (
+            android_ports.common.snapshot.as_ref(),
+            android_ports.common.pointer.clone(),
+        ) && (device_control_enabled || vlm_grounder.is_some())
+        {
+            let grounder: Arc<dyn ScreenGrounder> = if device_control_enabled {
+                Arc::new(UiTreeFirstGrounder::new(
+                    Arc::clone(&android_ports.device_control),
+                    vlm_grounder.clone(),
+                    Arc::clone(&ui_freshness),
+                ))
+            } else {
+                vlm_grounder
+                    .clone()
+                    .expect("vlm_grounder is Some when device_control_enabled is false")
+            };
+            type_tool = type_tool.with_focus_targeting(grounder, pointer);
+        }
+        if device_control_enabled {
+            registry.register(PostActionUiTreeTool::new(
+                type_tool,
+                Arc::clone(&android_ports.device_control),
+                Arc::clone(&input_lock),
+                Arc::clone(&ui_freshness),
+            ))?;
+        } else {
+            registry.register(type_tool)?;
+        }
+    }
 
     if tools_cfg.enabled_tools.scroll_screen {
         let Some(snapshot) = android_ports.common.snapshot.clone() else {
@@ -68,26 +131,6 @@ pub fn build_android_tool_registry(
             Arc::clone(&ui_freshness),
         ))?;
     }
-
-    let vlm_grounder: Option<Arc<dyn ScreenGrounder>> =
-        if tools_cfg.enabled_tools.click_screen || tools_cfg.enabled_tools.drag_screen {
-            match grounding_cfg {
-                Some(cfg) => {
-                    let client = LlmClient::new(cfg)
-                        .context("failed to initialize mobile LLM grounder")?;
-                    let grounder = LlmScreenGrounder::new(client, GroundingPlatformHint::Mobile);
-                    Some(Arc::new(grounder) as Arc<dyn ScreenGrounder>)
-                }
-                None => {
-                    tracing::info!(
-                        "Skipping visual pointer tools (click_screen/drag_screen) because mobile grounding is not configured"
-                    );
-                    None
-                }
-            }
-        } else {
-            None
-        };
 
     if tools_cfg.enabled_tools.click_screen
         && let Some(grounder) = vlm_grounder.clone()
@@ -123,7 +166,7 @@ pub fn build_android_tool_registry(
         };
         let hybrid_grounder = Arc::new(UiTreeFirstGrounder::new(
             Arc::clone(&android_ports.device_control),
-            grounder,
+            Some(grounder),
             Arc::clone(&ui_freshness),
         ));
         let drag = DragScreenTool::with_exec_lock(
@@ -266,5 +309,74 @@ mod tests {
         };
         let reg = build_android_tool_registry(&all_disabled_cfg, false, None, &ports).unwrap();
         assert_eq!(reg.names(), vec![agent_tools::WAIT_TOOL_NAME]);
+    }
+
+    #[tokio::test]
+    async fn android_type_text_schema_and_post_action_ui_tree() {
+        let host = Arc::new(MockHost::new()) as Arc<dyn AndroidDeviceHost>;
+        let ports = build_platform_ports(Arc::clone(&host));
+        let cfg = CommonToolsConfig {
+            enabled_tools: CommonToolEnableConfig {
+                web_search: false,
+                type_text: true,
+                clipboard: false,
+                click_screen: false,
+                scroll_screen: false,
+                drag_screen: false,
+                system_control: false,
+            },
+            include_desktop_paste_hints: false,
+            ..Default::default()
+        };
+
+        // device_control_enabled = true, grounding_cfg = None -> exposes target/context, omits desktop args, attaches ui_tree
+        let reg = build_android_tool_registry(&cfg, true, None, &ports).unwrap();
+        let type_decl = reg
+            .declarations()
+            .into_iter()
+            .find(|d| d.name == agent_tools::TYPE_TEXT_TOOL_NAME)
+            .unwrap();
+        let props = type_decl.parameters["properties"].as_object().unwrap();
+        assert!(props.contains_key("text"));
+        assert!(props.contains_key("target"));
+        assert!(props.contains_key("context"));
+        assert!(!props.contains_key("paste_shortcut"));
+        assert!(!props.contains_key("overwrite"));
+        assert!(!props.contains_key("submit"));
+
+        let res = reg
+            .execute(
+                agent_tools::TYPE_TEXT_TOOL_NAME,
+                &serde_json::json!({ "text": "hello" }),
+            )
+            .await;
+        assert!(!res.failed);
+        assert!(res.response.get("paste_shortcut").is_none());
+        assert_eq!(res.response["ui_tree"]["snapshot_id"], 1);
+
+        // device_control_enabled = false, grounding_cfg = None -> omits target/context and ui_tree
+        let reg_no_dc = build_android_tool_registry(&cfg, false, None, &ports).unwrap();
+        let decl_no_dc = reg_no_dc
+            .declarations()
+            .into_iter()
+            .find(|d| d.name == agent_tools::TYPE_TEXT_TOOL_NAME)
+            .unwrap();
+        let props_no_dc = decl_no_dc.parameters["properties"].as_object().unwrap();
+        assert!(props_no_dc.contains_key("text"));
+        assert!(!props_no_dc.contains_key("target"));
+        assert!(!props_no_dc.contains_key("context"));
+        assert!(!props_no_dc.contains_key("paste_shortcut"));
+        assert!(!props_no_dc.contains_key("overwrite"));
+        assert!(!props_no_dc.contains_key("submit"));
+
+        let res_no_dc = reg_no_dc
+            .execute(
+                agent_tools::TYPE_TEXT_TOOL_NAME,
+                &serde_json::json!({ "text": "hello" }),
+            )
+            .await;
+        assert!(!res_no_dc.failed);
+        assert!(res_no_dc.response.get("paste_shortcut").is_none());
+        assert!(res_no_dc.response.get("ui_tree").is_none());
     }
 }

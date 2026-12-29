@@ -192,6 +192,7 @@ pub fn build_platform_ports(host: Arc<dyn AndroidDeviceHost>) -> AndroidPorts {
             clipboard: Some(Arc::clone(&adapter) as Arc<dyn ClipboardPort>),
             pointer: Some(Arc::clone(&adapter) as Arc<dyn PointerPort>),
             snapshot: Some(Arc::clone(&adapter) as Arc<dyn ScreenSnapshotPort>),
+            keyboard: None,
             system_control: Some(Arc::clone(&adapter) as Arc<dyn SystemControlPort>),
             grounder: None,
         },

@@ -502,17 +502,17 @@ impl<T: Tool> Tool for PostActionUiTreeTool<T> {
     }
 }
 
-/// Grounder that resolves elements from the Accessibility UI tree first and only falls back to VLM.
+/// Grounder that resolves elements from the Accessibility UI tree first and optionally falls back to VLM.
 pub struct UiTreeFirstGrounder {
     device_control: Arc<dyn DeviceControlPort>,
-    vlm: Arc<dyn ScreenGrounder>,
+    vlm: Option<Arc<dyn ScreenGrounder>>,
     freshness: Arc<UiTreeFreshness>,
 }
 
 impl UiTreeFirstGrounder {
     pub fn new(
         device_control: Arc<dyn DeviceControlPort>,
-        vlm: Arc<dyn ScreenGrounder>,
+        vlm: Option<Arc<dyn ScreenGrounder>>,
         freshness: Arc<UiTreeFreshness>,
     ) -> Self {
         Self {
@@ -557,7 +557,17 @@ impl ScreenGrounder for UiTreeFirstGrounder {
                 }
             }
 
-            self.vlm.locate(target, context, snapshot).await
+            match &self.vlm {
+                Some(vlm) => vlm.locate(target, context, snapshot).await,
+                None => Ok(GroundingResult {
+                    found: false,
+                    point: None,
+                    reason: Some(
+                        "no unique UI tree node matched target; use device_control(inspect_ui/click_node) first"
+                            .to_string(),
+                    ),
+                }),
+            }
         })
     }
 }
@@ -843,8 +853,8 @@ mod tests {
         });
         let freshness = Arc::new(UiTreeFreshness::default());
         let grounder = UiTreeFirstGrounder::new(
-            port,
-            Arc::clone(&vlm) as Arc<dyn ScreenGrounder>,
+            Arc::clone(&port) as Arc<dyn DeviceControlPort>,
+            Some(Arc::clone(&vlm) as Arc<dyn ScreenGrounder>),
             Arc::clone(&freshness),
         );
 
@@ -863,6 +873,48 @@ mod tests {
         let miss = grounder.locate("red star icon", None, &snap).await.unwrap();
         assert!(miss.found);
         assert_eq!(vlm.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn grounder_without_vlm_matches_unique_node_and_returns_not_found_on_miss() {
+        let snap = ScreenSnapshot {
+            mime_type: "image/jpeg",
+            data: vec![0xFF, 0xD8, 0xFF].into(),
+            width: 100,
+            height: 200,
+            source_width: 100,
+            source_height: 200,
+        };
+        let port = Arc::new(StubDevicePort::with_tree(UiTreeSnapshot {
+            snapshot_id: 9,
+            package_name: Some("com.example".to_string()),
+            window_count: 1,
+            total_nodes: 3,
+            truncated: false,
+            nodes: vec![
+                node(5, Some("Tìm kiếm"), None, None, true),
+                node(6, Some("Hủy"), None, None, true),
+                node(7, Some("Hủy"), None, None, true),
+            ],
+        }));
+        let freshness = Arc::new(UiTreeFreshness::default());
+        let grounder = UiTreeFirstGrounder::new(port, None, Arc::clone(&freshness));
+
+        let hit = grounder.locate("tim kiem", None, &snap).await.unwrap();
+        assert!(hit.found);
+        assert!(hit.point.is_some());
+        assert!(hit.reason.unwrap().starts_with("ui_tree_match:"));
+        assert_eq!(freshness.snapshot_id(), Some(9));
+
+        let amb = grounder.locate("Hủy", None, &snap).await.unwrap();
+        assert!(!amb.found);
+        assert!(amb.point.is_none());
+        assert!(amb.reason.unwrap().contains("no unique UI tree node matched"));
+
+        let miss = grounder.locate("red star icon", None, &snap).await.unwrap();
+        assert!(!miss.found);
+        assert!(miss.point.is_none());
+        assert!(miss.reason.unwrap().contains("device_control(inspect_ui/click_node)"));
     }
 
     #[tokio::test]

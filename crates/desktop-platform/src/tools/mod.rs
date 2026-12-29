@@ -97,6 +97,7 @@ where
         clipboard: control_ports.as_ref().map(|p| Arc::clone(&p.clipboard)),
         pointer: control_ports.as_ref().map(|p| Arc::clone(&p.pointer)),
         snapshot: snapshot_port.clone(),
+        keyboard: control_ports.as_ref().map(|p| Arc::clone(&p.keyboard)),
         system_control,
         grounder: custom_grounder,
     };
@@ -476,5 +477,44 @@ mod tests {
                 decl.name
             );
         }
+
+        let type_decl = decls
+            .iter()
+            .find(|d| d.name == TYPE_TEXT_TOOL_NAME)
+            .unwrap();
+        let type_props = type_decl.parameters["properties"].as_object().unwrap();
+        assert!(type_props.contains_key("paste_shortcut"));
+        assert!(type_props.contains_key("overwrite"));
+        assert!(type_props.contains_key("submit"));
+        assert!(type_props.contains_key("target"));
+        assert!(type_props.contains_key("context"));
+
+        let no_vlm_reg = build_core_desktop_tools(
+            TEST_IDENTITY,
+            &CoreDesktopToolsConfig {
+                common: CommonToolsConfig {
+                    vlm: None,
+                    enabled_tools: CommonToolEnableConfig {
+                        web_search: false,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let no_vlm_type_decl = no_vlm_reg
+            .declarations()
+            .into_iter()
+            .find(|d| d.name == TYPE_TEXT_TOOL_NAME)
+            .unwrap();
+        let no_vlm_props = no_vlm_type_decl.parameters["properties"]
+            .as_object()
+            .unwrap();
+        assert!(no_vlm_props.contains_key("overwrite"));
+        assert!(no_vlm_props.contains_key("submit"));
+        assert!(!no_vlm_props.contains_key("target"));
+        assert!(!no_vlm_props.contains_key("context"));
     }
 }
