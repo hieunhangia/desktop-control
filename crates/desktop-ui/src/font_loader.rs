@@ -131,10 +131,10 @@ fn run_fc_match_bounded() -> Option<String> {
         }
     };
 
-    let bytes = reader.and_then(|h| h.join().ok())?;
     if !status?.success() {
         return None;
     }
+    let bytes = reader.and_then(|h| h.join().ok())?;
     let matched = String::from_utf8_lossy(&bytes).trim().to_string();
     (!matched.is_empty()).then_some(matched)
 }

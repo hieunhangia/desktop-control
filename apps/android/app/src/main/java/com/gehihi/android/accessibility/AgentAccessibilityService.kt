@@ -95,6 +95,8 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         private const val MAX_TREE_DEPTH = 40
         private const val MAX_RAW_NODES = 1500
         private const val CLIPBOARD_PASTE_RESTORE_DELAY_MS = 150L
+        private const val FOCUS_RETRY_ATTEMPTS = 3
+        private const val FOCUS_RETRY_DELAY_MS = 80L
         private const val NODE_MATCH_TOLERANCE_PX = 24.0
     }
 
@@ -373,15 +375,32 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         return resultRef.get() ?: throw IllegalStateException("Không nhận được dữ liệu ảnh màn hình.")
     }
 
-    override fun typeText(text: String) {
-        val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+    private fun findFocusedInputNode(): AccessibilityNodeInfo? =
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+
+    override fun typeText(text: String) {
+        var focusedNode = findFocusedInputNode()
+        if (focusedNode == null && Looper.myLooper() != Looper.getMainLooper()) {
+            var attempts = 0
+            while (focusedNode == null && attempts < FOCUS_RETRY_ATTEMPTS) {
+                attempts++
+                try {
+                    Thread.sleep(FOCUS_RETRY_DELAY_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+                focusedNode = findFocusedInputNode()
+            }
+        }
+        val targetNode = focusedNode
             ?: throw IllegalStateException("Không có ô nhập liệu nào đang được chọn để gõ văn bản.")
 
         val setTextArgs = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        val setTextOk = focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setTextArgs)
+        val setTextOk = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setTextArgs)
         if (setTextOk) {
             return
         }
@@ -395,7 +414,7 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         var pasteOk = false
         setClipboardTextOnMain(text, sensitive = true)
         try {
-            pasteOk = focusedNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            pasteOk = targetNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             if (!pasteOk) {
                 throw IllegalStateException("Không thể nhập văn bản vào ô đang chọn.")
             }
@@ -462,7 +481,11 @@ class AgentAccessibilityService : AccessibilityService(), AccessibilityActions {
         runOnMainSync("khôi phục clipboard") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             if (previousClip != null) {
-                clipboard.setPrimaryClip(previousClip)
+                try {
+                    clipboard.setPrimaryClip(previousClip)
+                } catch (_: SecurityException) {
+                    clipboard.clearPrimaryClip()
+                }
             } else {
                 clipboard.clearPrimaryClip()
             }

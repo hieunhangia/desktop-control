@@ -3,6 +3,7 @@ package com.gehihi.android.config
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -97,6 +98,9 @@ class AndroidKeyStoreCipher(private val keyAlias: String) : SecretCipher {
         } catch (e: ProviderException) {
             Log.e(TAG, "Keystore provider error encrypting secret for alias '$keyAlias'", e)
             throw SecretStorageException("Không thể mã hóa khóa API an toàn trên thiết bị.", e)
+        } catch (e: IOException) {
+            Log.e(TAG, "Keystore I/O error encrypting secret for alias '$keyAlias'", e)
+            throw SecretStorageException("Không thể mã hóa khóa API an toàn trên thiết bị.", e)
         }
     }
 
@@ -113,6 +117,9 @@ class AndroidKeyStoreCipher(private val keyAlias: String) : SecretCipher {
             ""
         } catch (e: ProviderException) {
             Log.w(TAG, "Keystore provider error accessing key for alias '$keyAlias'", e)
+            ""
+        } catch (e: IOException) {
+            Log.w(TAG, "Keystore I/O error accessing key for alias '$keyAlias'", e)
             ""
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "Invalid stored secret metadata for alias '$keyAlias'", e)

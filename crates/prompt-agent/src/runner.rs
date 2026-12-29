@@ -378,7 +378,6 @@ async fn run_prompt_task_inner(
             }
         }
 
-        let mut tool_results = Vec::with_capacity(resp.tool_calls.len());
         let mut step_summaries = Vec::with_capacity(resp.tool_calls.len() + 1);
         if let Some(thought) = resp
             .text
@@ -394,8 +393,9 @@ async fn run_prompt_task_inner(
         let mut any_call_failed_or_blocked = false;
         let mut step_action_marker: Option<ActionMarker> = None;
 
-        let mut ordered_calls = resp.tool_calls;
-        ordered_calls.sort_by_key(|call| {
+        let mut ordered_calls: Vec<(usize, _)> =
+            resp.tool_calls.into_iter().enumerate().collect();
+        ordered_calls.sort_by_key(|(_, call)| {
             if !deps.tools.contains(call.name.as_str())
                 && matches!(
                     call.name.as_str(),
@@ -408,7 +408,10 @@ async fn run_prompt_task_inner(
             }
         });
 
-        for call in ordered_calls {
+        let mut indexed_tool_results: Vec<(usize, ToolResultMessage)> =
+            Vec::with_capacity(ordered_calls.len());
+
+        for (orig_idx, call) in ordered_calls {
             if *cancel_rx.borrow() {
                 return PromptTaskOutcome::Cancelled { steps_used };
             }
@@ -423,11 +426,14 @@ async fn run_prompt_task_inner(
                             step_summaries.push(format!(
                                 "- {FINISH_TASK_TOOL_NAME}({compact_args}): error ({err_msg})"
                             ));
-                            tool_results.push(ToolResultMessage {
-                                call_id: call.id,
-                                name: call.name,
-                                response: json!({ "error": err_msg }),
-                            });
+                            indexed_tool_results.push((
+                                orig_idx,
+                                ToolResultMessage {
+                                    call_id: call.id,
+                                    name: call.name,
+                                    response: json!({ "error": err_msg }),
+                                },
+                            ));
                             continue;
                         }
                         let summary = call
@@ -479,22 +485,28 @@ async fn run_prompt_task_inner(
                                 step_summaries.push(format!(
                                     "- {SAVE_NOTE_TOOL_NAME}({compact_args}): saved ({count})"
                                 ));
-                                tool_results.push(ToolResultMessage {
-                                    call_id: call.id,
-                                    name: call.name,
-                                    response: json!({ "ok": true, "notes_count": count }),
-                                });
+                                indexed_tool_results.push((
+                                    orig_idx,
+                                    ToolResultMessage {
+                                        call_id: call.id,
+                                        name: call.name,
+                                        response: json!({ "ok": true, "notes_count": count }),
+                                    },
+                                ));
                             }
                             Err(msg) => {
                                 any_call_failed_or_blocked = true;
                                 step_summaries.push(format!(
                                     "- {SAVE_NOTE_TOOL_NAME}({compact_args}): error ({msg})"
                                 ));
-                                tool_results.push(ToolResultMessage {
-                                    call_id: call.id,
-                                    name: call.name,
-                                    response: json!({ "error": msg }),
-                                });
+                                indexed_tool_results.push((
+                                    orig_idx,
+                                    ToolResultMessage {
+                                        call_id: call.id,
+                                        name: call.name,
+                                        response: json!({ "error": msg }),
+                                    },
+                                ));
                             }
                         }
                         continue;
@@ -537,11 +549,14 @@ async fn run_prompt_task_inner(
                             call.name,
                             truncate_at_char_boundary(&block.message, MAX_SUMMARY_CHARS)
                         ));
-                        tool_results.push(ToolResultMessage {
-                            call_id: call.id,
-                            name: call.name,
-                            response: block.to_response_value(),
-                        });
+                        indexed_tool_results.push((
+                            orig_idx,
+                            ToolResultMessage {
+                                call_id: call.id,
+                                name: call.name,
+                                response: block.to_response_value(),
+                            },
+                        ));
                         continue;
                     }
                 }
@@ -575,11 +590,14 @@ async fn run_prompt_task_inner(
                     return PromptTaskOutcome::Cancelled { steps_used };
                 }
                 step_summaries.push(format!("- {}({compact_args}): {summary}", call.name));
-                tool_results.push(ToolResultMessage {
-                    call_id: call.id,
-                    name: call.name,
-                    response: denial.to_response_value(),
-                });
+                indexed_tool_results.push((
+                    orig_idx,
+                    ToolResultMessage {
+                        call_id: call.id,
+                        name: call.name,
+                        response: denial.to_response_value(),
+                    },
+                ));
                 continue;
             }
 
@@ -645,13 +663,21 @@ async fn run_prompt_task_inner(
                 return PromptTaskOutcome::Cancelled { steps_used };
             }
             step_summaries.push(format!("- {}({compact_args}): {summary}", call.name));
-            tool_results.push(ToolResultMessage {
-                call_id: call.id,
-                name: call.name,
-                response,
-            });
+            indexed_tool_results.push((
+                orig_idx,
+                ToolResultMessage {
+                    call_id: call.id,
+                    name: call.name,
+                    response,
+                },
+            ));
         }
 
+        indexed_tool_results.sort_by_key(|(idx, _)| *idx);
+        let tool_results: Vec<ToolResultMessage> = indexed_tool_results
+            .into_iter()
+            .map(|(_, res)| res)
+            .collect();
         worker_history.push(ChatMessage::ToolResults {
             results: tool_results,
         });
@@ -2549,6 +2575,97 @@ mod tests {
             reqs[1]
                 .to_string()
                 .contains("Cannot finish_task in the same turn as a failed or blocked action")
+        );
+    }
+
+    #[tokio::test]
+    async fn reordered_tool_calls_without_ids_preserve_positional_tool_result_order() {
+        let (url, captured, _srv) = spawn_mock_llm(vec![
+            openai_tool_calls_resp(
+                None,
+                json!([
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "finish_task",
+                            "arguments": json!({"summary": "Premature"}).to_string()
+                        }
+                    },
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "save_note",
+                            "arguments": json!({"note": "   "}).to_string()
+                        }
+                    },
+                ]),
+            ),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c3", "finish_task", json!({"summary": "Verified"}))]),
+            ),
+        ])
+        .await;
+
+        let deps = PromptAgentDeps {
+            worker_client: make_client(url),
+            reflection_client: None,
+            tools: Arc::new(ToolRegistry::new()),
+            snapshot_port: None,
+            tool_policy: None,
+            context_provider: None,
+        };
+        let cfg = PromptAgentConfig {
+            enable_reflection: false,
+            ..Default::default()
+        };
+
+        let (_h, _rx, join) =
+            spawn_prompt_task("Save empty without ids and finish".to_string(), deps, cfg);
+        let outcome = join.await.unwrap();
+        assert_eq!(
+            outcome,
+            PromptTaskOutcome::Completed {
+                summary: "Verified".to_string(),
+                steps_used: 2
+            }
+        );
+
+        let reqs = captured.lock().await;
+        let msgs = reqs[1]["messages"].as_array().unwrap();
+        let assistant_calls = msgs
+            .iter()
+            .find(|m| m["role"] == "assistant")
+            .unwrap()["tool_calls"]
+            .as_array()
+            .unwrap();
+        let tool_results: Vec<&Value> = msgs.iter().filter(|m| m["role"] == "tool").collect();
+
+        assert_eq!(assistant_calls.len(), 2);
+        assert_eq!(tool_results.len(), 2);
+        assert_eq!(assistant_calls[0]["function"]["name"], "finish_task");
+        assert_eq!(assistant_calls[1]["function"]["name"], "save_note");
+        assert_eq!(assistant_calls[0]["id"], "call_0_0");
+        assert_eq!(assistant_calls[1]["id"], "call_0_1");
+        assert_eq!(tool_results[0]["tool_call_id"], assistant_calls[0]["id"]);
+        assert_eq!(tool_results[1]["tool_call_id"], assistant_calls[1]["id"]);
+        assert!(
+            tool_results[0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Cannot finish_task in the same turn as a failed or blocked action")
+        );
+        assert!(
+            tool_results[1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("error")
+        );
+        assert!(
+            !tool_results[1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Cannot finish_task")
         );
     }
 }

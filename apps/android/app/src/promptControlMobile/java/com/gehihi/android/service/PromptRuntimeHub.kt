@@ -209,7 +209,7 @@ object PromptRuntimeHub {
                 rt.runTask(trimmedInstruction, config.toBridgeConfig())
                 if (effectiveToken <= cancelledSeq.get()) {
                     _state.update { current ->
-                        if (current.phase == PromptPhase.RUNNING) {
+                        if (current.phase == PromptPhase.RUNNING || current.phase == PromptPhase.IDLE) {
                             current.copy(
                                 phase = PromptPhase.CANCELLING,
                                 statusText = "Đang hủy lệnh..."
