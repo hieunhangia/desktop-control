@@ -5,8 +5,8 @@ Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằ
 ## Điểm nổi bật dùng chung
 
 - **Thoại 2 chiều & chia sẻ màn hình (`gewibu-voice-control-*`, `gehihi-voice-control-*`):** Giao tiếp giọng nói độ trễ thấp với Gemini 4 Live (barge-in, chào mở đầu theo khung giờ) cùng chia sẻ màn hình ~1 FPS trên native Wayland, Windows và Android.
-- **Điều khiển bằng câu lệnh văn bản (`prompt-control-desktop`, `prompt-control-mobile`):** Vòng lặp HTTP request-response kiểu **Agent-S3** (Worker LLM + Reflection LLM tùy chọn + cửa sổ ảnh lịch sử *Trajectory Image Windowing* + bộ nhớ làm việc `save_note` / `finish_task` / `fail_task`), không mở luồng thoại realtime và không dùng micro.
-- **Độ tin cậy dùng chung (`voice-control` & `prompt-control`):** Retry/backoff HTTP lỗi tạm thời (`http-client`), xác minh sau thao tác 2 giai đoạn (`agent-tools`: `450 ms` + `550 ms`), giới hạn timeout thực thi từng tool (`agent-core` / `live-session` / `prompt-agent`), và **`llm-client` thống nhất 3 nhà cung cấp** (`openai-compatible`, `google-ai-studio`, `gemini-platform-express`; hai provider Google dùng endpoint cố định).
+- **Điều khiển bằng câu lệnh văn bản (`prompt-control-desktop`, `prompt-control-mobile`):** Vòng lặp HTTP request-response kiểu **Agent-S3** (Worker LLM + Reflection LLM tùy chọn, kỷ luật 1 hành động mỗi lượt với kết thúc tường minh `finish_task` / `fail_task`, đánh dấu mũi tên/tâm thao tác trực quan trên ảnh Reflection, tỉa gọn ngữ cảnh UI cũ, `PostActionFrameSpec::HIGH_DETAIL` `1280px / q85`, *Trajectory Image Windowing* + `save_note`), không mở luồng thoại realtime và không dùng micro.
+- **Độ tin cậy & nhập liệu dùng chung (`voice-control` & `prompt-control`):** Retry/backoff HTTP lỗi tạm thời (`http-client`), xác minh sau thao tác 2 giai đoạn (`agent-tools`: `450 ms` + `550 ms`), `type_text` nguyên tử (`target`/`overwrite`/`submit`), `hold_keys` trên Desktop cho `click_screen`/`drag_screen`/`press_hotkey` (giải phóng RAII LIFO), giới hạn timeout thực thi từng tool (`agent-core` / `live-session` / `prompt-agent`), **`llm-client` thống nhất 3 nhà cung cấp** (`openai-compatible`, `google-ai-studio`, `gemini-platform-express`), và mã hóa API key Android bằng **`AndroidKeyStore` AES-256-GCM**.
 - **Âm thanh thuần Rust (chỉ nhánh `voice-control`):** Khử tiếng vọng WebRTC AEC3 / NS / AGC2 (`sonora`) + `cpal` + `EchoGuard`.
 - **Kiến trúc 3 tầng & cô lập biến thể:** `crates/` → `platforms/` → `apps/`, tách rõ persona qua `crates/variant-gewibu-voice-control` / `crates/variant-gehihi-voice-control`, tách lõi không thoại (`agent-core`, `llm-client`, `prompt-agent`, `desktop-platform`, `android-device-core`) và tính năng tùy chọn bằng Cargo features (`avatar`, `voice-fx`, `playback-reference`, `cursor-tracking`).
 - **Ứng dụng Android (API 30+ / Android 11+):** 3 flavor độc lập (`gewibuVoiceControlMobile`, `gehihiVoiceControlMobile`, `promptControlMobile`), code thoại tách riêng tại `src/voiceControl/`, điều khiển thiết bị qua `AccessibilityService` (`android-device-core` UI-tree-first + fallback `llm-client` grounding), cầu nối **UniFFI 0.32** tách riêng (`android-bridge-{core,gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}` + `:uniffi-bindings-{gewibu-voice-control-mobile,gehihi-voice-control-mobile,prompt-control-mobile}`), căn chỉnh trang nhớ 16KB cho Android 15+.
@@ -14,9 +14,11 @@ Trợ lý giọng nói và điều khiển màn hình tiếng Việt viết bằ
 ## Khởi động nhanh
 
 1. Cài đặt thư viện hệ thống theo hướng dẫn tại [Cài đặt, Phát triển & Build](docs/setup-and-build.md).
-2. Tạo file cấu hình và điền khóa API theo biến thể: `GEMINI_API_KEY` (tùy chọn `GEMINI_VOICE`) cho nhánh `voice-control`, hoặc `PROMPT_LLM_*` (`PROMPT_LLM_PROVIDER`, `PROMPT_LLM_MODEL`, cùng `PROMPT_LLM_BASE_URL`/`PROMPT_LLM_API_KEY` tùy provider) cho `prompt-control-desktop`:
+2. Sao chép file mẫu `.env` tương ứng theo biến thể và điền khóa API (`GEMINI_API_KEY` cho nhánh `voice-control`, hoặc `PROMPT_LLM_*` cho `prompt-control-desktop`):
    ```bash
-   cp .env.example .env
+   cp .env.gewibu-voice-control-desktop.example .env
+   cp .env.gehihi-voice-control-desktop.example .env
+   cp .env.prompt-control-desktop.example .env
    ```
 3. *(Riêng `gewibu-voice-control-desktop`)* Đặt model `.vrm` / PMX vào `avatars/` và tối thiểu `idle.vrma` vào `avatars/animations/` (xem [Nhân vật 3D & Hoạt ảnh](docs/avatar-and-animation.md)).
 4. Chạy Desktop theo biến thể:

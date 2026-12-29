@@ -134,7 +134,13 @@ Tùy chọn nhà cung cấp **LLM Grounding** (dropdown):
   - Bắt buộc: **`Model`** và **`API Key`**.
   - Endpoint cố định: `https://aiplatform.googleapis.com`; tùy chọn **`Timeout ms`** (mặc định `20000`).
 
-Các provider đều dùng chung **universal JSON coordinate prompt chuẩn hóa `0..=1000`** qua `crates/llm-client`. Điều khiển giao diện vẫn theo nguyên tắc **UI-tree-first** (`inspect_ui` / `click_node` là chính) và chỉ gọi LLM Grounding làm fallback trực quan qua `click_screen` / `drag_screen` khi cần — không tải model cục bộ hay suy luận trên thiết bị.
+Các provider đều dùng chung **universal JSON coordinate prompt chuẩn hóa `0..=1000`** qua `crates/llm-client`. Điều khiển giao diện vẫn theo nguyên tắc **UI-tree-first** (`inspect_ui` / `click_node` là chính) và chỉ gọi LLM Grounding làm fallback trực quan qua `click_screen` / `drag_screen` khi cần — không tải model cục bộ hay suy luận trên thiết bị. Công cụ `type_text` trên Android hỗ trợ `target` + `context` (tìm theo UI-tree-first, có fallback LLM grounder tùy chọn) và tự đính kèm `ui_tree` gọn sau thao tác.
+
+### Bảo mật & độ tin cậy runtime
+
+- **Mã hóa API key tại chỗ (`SecretStore.kt`):** Lưu trữ API key bằng **`AndroidKeyStore` AES-256-GCM** (tiền tố `enc:v1:`), tự động nâng cấp dữ liệu plaintext cũ lên dạng mã hóa khi lưu lại, kết hợp `allowBackup="false"` và quy tắc loại trừ sao lưu.
+- **`AgentAccessibilityService`:** Áp trần duyệt cây thô (`MAX_RAW_NODES = 1500`, `MAX_TREE_DEPTH = 40`), guard thực thi gesture trên main thread, retry focus ô nhập ngoài main thread cho `typeText`, gắn cờ nội dung nhạy cảm (`ClipDescription.EXTRA_IS_SENSITIVE` trên API 33+) và bảo toàn toàn bộ `ClipData` khi fallback qua `ACTION_PASTE`.
+- **Hủy tác vụ & chống nhấp nháy overlay:** `PromptRuntimeHub` / `PromptForegroundService` hủy không khóa qua `AtomicLong` kết hợp watchdog `2.5s` phía Rust; ở nhánh thoại, `AgentForegroundService` chỉ tạm ẩn overlay khi chụp ảnh grounding/xác minh tường minh (không ẩn theo luồng màn hình 1 FPS) để tránh hiện tượng nhấp nháy 1 Hz.
 
 **Quyền cần cấp:**
 - `gewibuVoiceControlMobile` / `gehihiVoiceControlMobile` (**5 quyền**):

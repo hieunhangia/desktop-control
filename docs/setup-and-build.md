@@ -34,7 +34,10 @@ Cần cài đặt Rust toolchain cùng các thư viện phát triển cho PipeWi
 ## 2. Chạy phát triển & Kiểm thử
 
 ```bash
-cp .env.example .env
+# Sao chép file mẫu .env tương ứng theo biến thể cần chạy:
+cp .env.gewibu-voice-control-desktop.example .env
+cp .env.gehihi-voice-control-desktop.example .env
+cp .env.prompt-control-desktop.example .env
 
 # Chạy biến thể gewibu voice control desktop (cần avatars/animations/idle.vrma nếu dùng model 3D)
 cargo run -p gewibu-voice-control-desktop

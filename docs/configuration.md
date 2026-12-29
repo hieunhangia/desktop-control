@@ -1,9 +1,11 @@
 # Cấu hình `.env`, Voice FX & Prompt Control
 
-Sao chép `.env.example` thành `.env` và điền thông tin phù hợp:
+Sao chép đúng tệp mẫu theo biến thể Desktop thành `.env` và điền thông tin phù hợp:
 
 ```bash
-cp .env.example .env
+cp .env.gewibu-voice-control-desktop.example .env
+cp .env.gehihi-voice-control-desktop.example .env
+cp .env.prompt-control-desktop.example .env
 ```
 
 ## 1. Biến môi trường dùng chung cho nhánh thoại (`gewibu-voice-control-desktop` & `gehihi-voice-control-desktop`)
@@ -23,12 +25,12 @@ cp .env.example .env
 | `VLM_API_KEY` | Không | *(trống)* | *(Chỉ Desktop)* API key tùy chọn cho endpoint VLM (không fallback về `GEMINI_API_KEY`). |
 | `VLM_TIMEOUT_MS` | Không | `15000` | *(Chỉ Desktop)* Timeout gọi VLM theo mili-giây (số nguyên dương > 0). |
 | `TOOL_WEB_SEARCH_ENABLED` | Không | `true` | Bật/tắt tool `web_search` (vẫn yêu cầu `TAVILY_API_KEY`). |
-| `TOOL_TYPE_TEXT_ENABLED` | Không | `true` | Bật/tắt tool `type_text`. |
-| `TOOL_PRESS_HOTKEY_ENABLED` | Không | `true` | Bật/tắt tool `press_hotkey`. |
+| `TOOL_TYPE_TEXT_ENABLED` | Không | `true` | Bật/tắt tool `type_text` (gồm gõ nguyên tử `target`+`context`, `overwrite`, `submit`, `paste_shortcut`; phần `target` dùng grounder đã cấu hình). |
+| `TOOL_PRESS_HOTKEY_ENABLED` | Không | `true` | Bật/tắt tool `press_hotkey` (hỗ trợ `hold_keys` tối đa 4 phím với RAII LIFO release xuyên suốt `repeat`). |
 | `TOOL_CLIPBOARD_ENABLED` | Không | `true` | Bật/tắt tool `clipboard`. |
-| `TOOL_CLICK_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `click_screen` (vẫn yêu cầu `VLM_PROFILE` + `VLM_BASE_URL`). |
+| `TOOL_CLICK_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `click_screen` (hỗ trợ `hold_keys` tối đa 4 phím; yêu cầu `VLM_PROFILE` + `VLM_BASE_URL`). |
 | `TOOL_SCROLL_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `scroll_screen`. |
-| `TOOL_DRAG_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `drag_screen` (vẫn yêu cầu `VLM_PROFILE` + `VLM_BASE_URL`). |
+| `TOOL_DRAG_SCREEN_ENABLED` | Không | `true` | Bật/tắt tool `drag_screen` (hỗ trợ `hold_keys` tối đa 4 phím; yêu cầu `VLM_PROFILE` + `VLM_BASE_URL`). |
 | `TOOL_SYSTEM_CONTROL_ENABLED` | Không | `true` | Bật/tắt tool `system_control` (độ sáng, âm lượng, mute, media, trạng thái pin/hệ thống). |
 | `AGENT_MAX_TOOL_CALLS_PER_TURN` | Không | `50` | Giới hạn cứng số lượt gọi tool cho mỗi tác vụ/lượt trả lời (`1..=500`), hoạt động cùng các cơ chế chống lặp và trì trệ tích hợp sẵn. |
 | `GEHIHI_HIDE_FROM_CAPTURE` | Không | `false` | *(Chỉ Windows)* Ẩn cửa sổ/thanh công cụ trợ lý khỏi ảnh chụp màn hình, quay màn hình và chia sẻ màn hình (`true`/`false`). |
@@ -80,7 +82,7 @@ Khi bật Cargo feature `voice-fx` (trong `gewibu-voice-control-desktop` và `an
 | `REFLECTION_LLM_BASE_URL` | Theo provider | *(trống)* | Bắt buộc khi Reflection là `openai-compatible`. |
 | `REFLECTION_LLM_API_KEY` | Tùy chọn* | *(trống)* | API key riêng cho Reflection LLM. |
 | `REFLECTION_LLM_TIMEOUT_MS` | Không | `60000` | Timeout gọi Reflection LLM tính bằng mili-giây. |
-| `GROUNDING_LLM_PROVIDER` | Tùy chọn* | *(trống)* | Nhà cung cấp LLM grounding cho `click_screen` / `drag_screen`. **Loại trừ lẫn nhau** với nhóm `VLM_*`. |
+| `GROUNDING_LLM_PROVIDER` | Tùy chọn* | *(trống)* | Nhà cung cấp LLM grounding cho `click_screen`, `drag_screen`, và định vị ô nhập khi `type_text` có `target`. **Loại trừ lẫn nhau** với nhóm `VLM_*` (chỉ được cấu hình 1 trong 2 nhóm; nếu không bật sẽ từ chối khởi động khi khai báo cả hai). |
 | `GROUNDING_LLM_MODEL` | Tùy chọn* | *(trống)* | Tên model grounding (ví dụ `gemini-2.5-flash`). |
 | `GROUNDING_LLM_BASE_URL` | Theo provider | *(trống)* | Bắt buộc khi `openai-compatible`; các provider Google dùng endpoint cố định. |
 | `GROUNDING_LLM_API_KEY` | Tùy chọn* | *(trống)* | API key cho grounding LLM. |
