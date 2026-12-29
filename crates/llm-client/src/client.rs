@@ -438,9 +438,18 @@ fn serialize_openai_tool_result(
     }))
 }
 
-fn push_gemini_user_parts(contents: &mut Vec<Value>, g_parts: Vec<Value>) {
+fn is_gemini_tool_result_turn(entry: &Value) -> bool {
+    entry.get("role").and_then(Value::as_str) == Some("user")
+        && entry
+            .get("parts")
+            .and_then(Value::as_array)
+            .is_some_and(|parts| parts.iter().any(|p| p.get("functionResponse").is_some()))
+}
+
+fn push_gemini_user_parts(contents: &mut Vec<Value>, g_parts: Vec<Value>, is_tool_result: bool) {
     if let Some(prev) = contents.last_mut()
         && prev.get("role").and_then(Value::as_str) == Some("user")
+        && is_gemini_tool_result_turn(prev) == is_tool_result
         && let Some(prev_parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
     {
         prev_parts.extend(g_parts);
@@ -493,7 +502,7 @@ fn build_gemini_request_body(req: &ChatRequest) -> Result<Value> {
                         }
                     }
                 }
-                push_gemini_user_parts(&mut contents, g_parts);
+                push_gemini_user_parts(&mut contents, g_parts, false);
             }
             ChatMessage::Assistant { text, tool_calls } => {
                 let mut g_parts = Vec::new();
@@ -543,7 +552,7 @@ fn build_gemini_request_body(req: &ChatRequest) -> Result<Value> {
                     }
                     g_parts.push(json!({ "functionResponse": fr }));
                 }
-                push_gemini_user_parts(&mut contents, g_parts);
+                push_gemini_user_parts(&mut contents, g_parts, true);
             }
         }
     }
@@ -1720,19 +1729,22 @@ mod tests {
 
         let body = build_gemini_request_body(&req).unwrap();
         let contents = body["contents"].as_array().unwrap();
-        assert_eq!(contents.len(), 3);
+        assert_eq!(contents.len(), 4);
         assert_eq!(contents[0]["role"], "user");
         assert_eq!(contents[0]["parts"].as_array().unwrap().len(), 2);
         assert_eq!(contents[1]["role"], "model");
         // Blank text omitted when tool_calls are present.
         assert_eq!(contents[1]["parts"].as_array().unwrap().len(), 1);
         assert_eq!(contents[1]["parts"][0]["functionCall"]["id"], "fc-99");
-        // ToolResults + User coalesced into one "user" entry.
+        // Keep functionResponse isolated from follow-up User text/image parts (Vertex AI v1 rejects mixed turns).
         assert_eq!(contents[2]["role"], "user");
-        let trailing_parts = contents[2]["parts"].as_array().unwrap();
-        assert_eq!(trailing_parts.len(), 2);
-        assert_eq!(trailing_parts[0]["functionResponse"]["id"], "fc-99");
-        assert_eq!(trailing_parts[1]["text"], "follow-up");
+        let tool_parts = contents[2]["parts"].as_array().unwrap();
+        assert_eq!(tool_parts.len(), 1);
+        assert_eq!(tool_parts[0]["functionResponse"]["id"], "fc-99");
+        assert_eq!(contents[3]["role"], "user");
+        let user_parts = contents[3]["parts"].as_array().unwrap();
+        assert_eq!(user_parts.len(), 1);
+        assert_eq!(user_parts[0]["text"], "follow-up");
     }
 
     #[test]
