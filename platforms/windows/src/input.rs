@@ -96,7 +96,7 @@ mod imp {
     use super::chunk_unicode_key_events;
     use platform_desktop_common::keys::{key_code_to_win32_vk, send_key_combo_with};
     use platform_ports::{
-        ClipboardPort, KeyCombo, KeyboardPort, PasteShortcut, TextTyper, TypeTextResult,
+        ClipboardPort, KeyCode, KeyCombo, KeyboardPort, PasteShortcut, TextTyper, TypeTextResult,
         validate_printable_text,
     };
 
@@ -476,6 +476,26 @@ mod imp {
             send_key_combo_with(&modifiers, key, KEY_HOLD_DELAY, |(vk, extended), down| {
                 send_single_key(vk, extended, down)
             })
+        }
+
+        fn key_down(&self, key: KeyCode) -> Result<()> {
+            let (vk, extended) = key_code_to_win32_vk(key).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Key '{}' is not supported via Windows keyboard injection; use system_control instead",
+                    key.canonical_name()
+                )
+            })?;
+            send_single_key(vk, extended, true)
+        }
+
+        fn key_up(&self, key: KeyCode) -> Result<()> {
+            let (vk, extended) = key_code_to_win32_vk(key).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Key '{}' is not supported via Windows keyboard injection; use system_control instead",
+                    key.canonical_name()
+                )
+            })?;
+            send_single_key(vk, extended, false)
         }
     }
 

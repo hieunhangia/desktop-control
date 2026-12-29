@@ -205,15 +205,17 @@ pub fn register_common_tools(
         let Some(pointer) = ports.pointer.clone() else {
             bail!("click_screen tool requires a PointerPort");
         };
-        registry.register(
-            ClickScreenTool::with_exec_lock(
-                Arc::clone(grounder),
-                snapshot,
-                pointer,
-                Arc::clone(input_lock),
-            )
-            .with_post_action_frame_spec(config.post_action_frame),
-        )?;
+        let mut tool = ClickScreenTool::with_exec_lock(
+            Arc::clone(grounder),
+            snapshot,
+            pointer,
+            Arc::clone(input_lock),
+        )
+        .with_post_action_frame_spec(config.post_action_frame);
+        if let Some(keyboard) = ports.keyboard.clone() {
+            tool = tool.with_keyboard(keyboard);
+        }
+        registry.register(tool)?;
     }
 
     if has_scroll {
@@ -241,15 +243,17 @@ pub fn register_common_tools(
         let Some(pointer) = ports.pointer.clone() else {
             bail!("drag_screen tool requires a PointerPort");
         };
-        registry.register(
-            DragScreenTool::with_exec_lock(
-                Arc::clone(grounder),
-                snapshot,
-                pointer,
-                Arc::clone(input_lock),
-            )
-            .with_post_action_frame_spec(config.post_action_frame),
-        )?;
+        let mut tool = DragScreenTool::with_exec_lock(
+            Arc::clone(grounder),
+            snapshot,
+            pointer,
+            Arc::clone(input_lock),
+        )
+        .with_post_action_frame_spec(config.post_action_frame);
+        if let Some(keyboard) = ports.keyboard.clone() {
+            tool = tool.with_keyboard(keyboard);
+        }
+        registry.register(tool)?;
     }
 
     if config.enabled_tools.system_control {
@@ -419,6 +423,14 @@ mod tests {
     struct StubKeyboard;
     impl KeyboardPort for StubKeyboard {
         fn press_combo(&self, _combo: &platform_ports::KeyCombo) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn key_down(&self, _key: platform_ports::KeyCode) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn key_up(&self, _key: platform_ports::KeyCode) -> anyhow::Result<()> {
             Ok(())
         }
     }
@@ -1023,5 +1035,69 @@ mod tests {
         assert!(props_g.contains_key("submit"));
         assert!(props_g.contains_key("target"));
         assert!(props_g.contains_key("context"));
+    }
+
+    #[test]
+    fn register_common_tools_wires_keyboard_onto_click_and_drag() {
+        let mut ports = all_stub_ports();
+        ports.grounder = Some(Arc::new(StubGrounder));
+        let mut reg_with_kb = ToolRegistry::new();
+        register_common_tools(
+            &mut reg_with_kb,
+            &Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            &ports,
+        )
+        .unwrap();
+        for name in [CLICK_SCREEN_TOOL_NAME, DRAG_SCREEN_TOOL_NAME] {
+            let decl = reg_with_kb
+                .declarations()
+                .into_iter()
+                .find(|d| d.name == name)
+                .unwrap();
+            assert!(
+                decl.parameters["properties"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("hold_keys"),
+                "{name} missing hold_keys when keyboard port is present"
+            );
+        }
+
+        ports.keyboard = None;
+        let mut reg_no_kb = ToolRegistry::new();
+        register_common_tools(
+            &mut reg_no_kb,
+            &Arc::new(tokio::sync::Mutex::new(())),
+            &CommonToolsConfig {
+                enabled_tools: CommonToolEnableConfig {
+                    web_search: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            &ports,
+        )
+        .unwrap();
+        for name in [CLICK_SCREEN_TOOL_NAME, DRAG_SCREEN_TOOL_NAME] {
+            let decl = reg_no_kb
+                .declarations()
+                .into_iter()
+                .find(|d| d.name == name)
+                .unwrap();
+            assert!(
+                !decl.parameters["properties"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("hold_keys"),
+                "{name} unexpectedly exposed hold_keys without keyboard port"
+            );
+        }
     }
 }

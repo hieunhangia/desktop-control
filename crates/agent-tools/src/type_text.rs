@@ -1023,6 +1023,14 @@ mod tests {
             }
             Ok(())
         }
+
+        fn key_down(&self, _key: KeyCode) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn key_up(&self, _key: KeyCode) -> anyhow::Result<()> {
+            Ok(())
+        }
     }
 
     struct RecordingPointer {

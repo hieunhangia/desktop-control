@@ -7,6 +7,9 @@ use anyhow::{Context, Result, bail};
 /// Maximum number of Unicode scalar values permitted in a single `type_text` call.
 pub const MAX_TYPE_TEXT_CHARS: usize = 2_000;
 
+/// Maximum number of keys that may be held simultaneously via `hold_keys`.
+pub const MAX_HOLD_KEYS: usize = 4;
+
 /// Validate that `text` is non-empty, non-whitespace-only, within [`MAX_TYPE_TEXT_CHARS`],
 /// and contains only printable characters without control or line/paragraph break characters.
 ///
@@ -210,9 +213,9 @@ impl KeyCode {
     pub fn parse(raw: &str) -> Option<Self> {
         let key = match raw.trim().to_ascii_lowercase().as_str() {
             // Modifiers
-            "ctrl" | "control" | "lctrl" => Self::Ctrl,
-            "shift" | "lshift" => Self::Shift,
-            "alt" | "option" | "lalt" => Self::Alt,
+            "ctrl" | "control" | "lctrl" | "rctrl" => Self::Ctrl,
+            "shift" | "lshift" | "rshift" => Self::Shift,
+            "alt" | "option" | "lalt" | "ralt" => Self::Alt,
             "super" | "meta" | "win" | "cmd" | "command" | "gui" => Self::Super,
 
             // Letters
@@ -520,6 +523,111 @@ pub trait ClipboardPort: Send + Sync {
 pub trait KeyboardPort: Send + Sync {
     /// Press and release the given key combination.
     fn press_combo(&self, combo: &KeyCombo) -> Result<()>;
+
+    /// Press and hold a single key down without releasing it.
+    fn key_down(&self, key: KeyCode) -> Result<()>;
+
+    /// Release a previously held key.
+    fn key_up(&self, key: KeyCode) -> Result<()>;
+}
+
+/// RAII guard that keeps a sequence of keys held down and guarantees LIFO release
+/// on explicit [`HeldKeysGuard::release`] or on drop (early return / error / unwind).
+pub struct HeldKeysGuard<'a> {
+    keyboard: &'a dyn KeyboardPort,
+    held: Vec<KeyCode>,
+}
+
+impl<'a> HeldKeysGuard<'a> {
+    /// Press each key in `keys` in order via [`KeyboardPort::key_down`], sleeping `step_delay`
+    /// (when non-zero) after each press. If any `key_down` fails, all previously pressed keys
+    /// are automatically released in reverse order before returning the error.
+    pub fn acquire(
+        keyboard: &'a dyn KeyboardPort,
+        keys: &[KeyCode],
+        step_delay: std::time::Duration,
+    ) -> Result<Self> {
+        let mut guard = Self {
+            keyboard,
+            held: Vec::with_capacity(keys.len()),
+        };
+
+        for &key in keys {
+            keyboard
+                .key_down(key)
+                .with_context(|| format!("failed to press held key '{}'", key.canonical_name()))?;
+            guard.held.push(key);
+            if !step_delay.is_zero() {
+                std::thread::sleep(step_delay);
+            }
+        }
+
+        Ok(guard)
+    }
+
+    /// Release all held keys in reverse order (LIFO).
+    ///
+    /// Always attempts to release every remaining key even if an earlier `key_up` fails,
+    /// preserving and returning the first error encountered. Clears internal state so
+    /// [`Drop`] is a no-op.
+    pub fn release(mut self) -> Result<()> {
+        let keys = std::mem::take(&mut self.held);
+        let mut first_err: Option<anyhow::Error> = None;
+
+        for key in keys.into_iter().rev() {
+            if let Err(err) = self.keyboard.key_up(key)
+                && first_err.is_none()
+            {
+                first_err = Some(
+                    err.context(format!("failed to release held key '{}'", key.canonical_name())),
+                );
+            }
+        }
+
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for HeldKeysGuard<'_> {
+    fn drop(&mut self) {
+        for key in self.held.drain(..).rev() {
+            let _ = self.keyboard.key_up(key);
+        }
+    }
+}
+
+/// Parse and validate a list of key names for `hold_keys`.
+///
+/// Rejects lists longer than [`MAX_HOLD_KEYS`], blank or unknown key names,
+/// and duplicate canonical [`KeyCode`]s.
+pub fn parse_hold_keys_list(raw_keys: &[String]) -> Result<Vec<KeyCode>> {
+    if raw_keys.len() > MAX_HOLD_KEYS {
+        bail!(
+            "too many hold_keys: maximum is {MAX_HOLD_KEYS} (got {})",
+            raw_keys.len()
+        );
+    }
+
+    let mut parsed = Vec::with_capacity(raw_keys.len());
+    let mut seen = HashSet::with_capacity(raw_keys.len());
+
+    for raw in raw_keys {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            bail!("hold_keys must not contain blank key names");
+        }
+        let code =
+            KeyCode::parse(trimmed).with_context(|| format!("unknown key '{trimmed}' in hold_keys"))?;
+        if !seen.insert(code) {
+            bail!("duplicate key '{}' in hold_keys", code.canonical_name());
+        }
+        parsed.push(code);
+    }
+
+    Ok(parsed)
 }
 
 /// High-level text typing abstraction.
@@ -636,9 +744,12 @@ mod tests {
     fn keycode_parse_aliases_and_invalid() {
         assert_eq!(KeyCode::parse(" control "), Some(KeyCode::Ctrl));
         assert_eq!(KeyCode::parse("LCTRL"), Some(KeyCode::Ctrl));
+        assert_eq!(KeyCode::parse("rctrl"), Some(KeyCode::Ctrl));
         assert_eq!(KeyCode::parse("lshift"), Some(KeyCode::Shift));
+        assert_eq!(KeyCode::parse("RSHIFT"), Some(KeyCode::Shift));
         assert_eq!(KeyCode::parse("Option"), Some(KeyCode::Alt));
         assert_eq!(KeyCode::parse("lalt"), Some(KeyCode::Alt));
+        assert_eq!(KeyCode::parse("rAlt"), Some(KeyCode::Alt));
         for alias in ["meta", "win", "super", "cmd", "command", "gui"] {
             assert_eq!(KeyCode::parse(alias), Some(KeyCode::Super));
         }
@@ -707,5 +818,180 @@ mod tests {
         assert!(KeyCombo::new(vec![KeyCode::A], KeyCode::B).is_err());
         assert!(KeyCombo::new(vec![KeyCode::Ctrl, KeyCode::Ctrl], KeyCode::C).is_err());
         assert!(KeyCombo::new(vec![KeyCode::Ctrl], KeyCode::Ctrl).is_err());
+    }
+
+    struct RecordingKeyboard {
+        events: std::sync::Mutex<Vec<(KeyCode, bool)>>,
+        fail_down: Option<KeyCode>,
+        fail_up: Vec<KeyCode>,
+    }
+
+    impl RecordingKeyboard {
+        fn new() -> Self {
+            Self {
+                events: std::sync::Mutex::new(Vec::new()),
+                fail_down: None,
+                fail_up: Vec::new(),
+            }
+        }
+
+        fn events(&self) -> Vec<(KeyCode, bool)> {
+            self.events.lock().unwrap().clone()
+        }
+    }
+
+    impl KeyboardPort for RecordingKeyboard {
+        fn press_combo(&self, _combo: &KeyCombo) -> Result<()> {
+            Ok(())
+        }
+
+        fn key_down(&self, key: KeyCode) -> Result<()> {
+            self.events.lock().unwrap().push((key, true));
+            if self.fail_down == Some(key) {
+                bail!("down failed for {}", key.canonical_name());
+            }
+            Ok(())
+        }
+
+        fn key_up(&self, key: KeyCode) -> Result<()> {
+            self.events.lock().unwrap().push((key, false));
+            if self.fail_up.contains(&key) {
+                bail!("up failed for {}", key.canonical_name());
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn held_keys_guard_lifo_release_and_no_double_release_on_drop() {
+        let kb = RecordingKeyboard::new();
+        let guard = HeldKeysGuard::acquire(
+            &kb,
+            &[KeyCode::Ctrl, KeyCode::Shift],
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        guard.release().unwrap();
+        assert_eq!(
+            kb.events(),
+            vec![
+                (KeyCode::Ctrl, true),
+                (KeyCode::Shift, true),
+                (KeyCode::Shift, false),
+                (KeyCode::Ctrl, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn held_keys_guard_rolls_back_on_partial_key_down_failure() {
+        let mut kb = RecordingKeyboard::new();
+        kb.fail_down = Some(KeyCode::Shift);
+        let err = match HeldKeysGuard::acquire(
+            &kb,
+            &[KeyCode::Ctrl, KeyCode::Shift, KeyCode::Alt],
+            std::time::Duration::ZERO,
+        ) {
+            Ok(_) => panic!("expected acquire to fail"),
+            Err(err) => err,
+        };
+        assert!(format!("{err:#}").contains("down failed for Shift"));
+        assert_eq!(
+            kb.events(),
+            vec![
+                (KeyCode::Ctrl, true),
+                (KeyCode::Shift, true),
+                (KeyCode::Ctrl, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn held_keys_guard_drop_releases_in_reverse_order() {
+        let kb = RecordingKeyboard::new();
+        {
+            let _guard = HeldKeysGuard::acquire(
+                &kb,
+                &[KeyCode::Ctrl, KeyCode::Alt, KeyCode::Shift],
+                std::time::Duration::ZERO,
+            )
+            .unwrap();
+            // Simulate early return / error while guard is held.
+        }
+        assert_eq!(
+            kb.events(),
+            vec![
+                (KeyCode::Ctrl, true),
+                (KeyCode::Alt, true),
+                (KeyCode::Shift, true),
+                (KeyCode::Shift, false),
+                (KeyCode::Alt, false),
+                (KeyCode::Ctrl, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn held_keys_guard_release_continues_after_first_key_up_error() {
+        let mut kb = RecordingKeyboard::new();
+        kb.fail_up = vec![KeyCode::Shift, KeyCode::Ctrl];
+        let guard = HeldKeysGuard::acquire(
+            &kb,
+            &[KeyCode::Ctrl, KeyCode::Alt, KeyCode::Shift],
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        let err = guard.release().unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("up failed for Shift"));
+        assert!(!msg.contains("up failed for Ctrl"));
+        assert_eq!(
+            kb.events(),
+            vec![
+                (KeyCode::Ctrl, true),
+                (KeyCode::Alt, true),
+                (KeyCode::Shift, true),
+                (KeyCode::Shift, false),
+                (KeyCode::Alt, false),
+                (KeyCode::Ctrl, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_hold_keys_list_validates_bounds_aliases_and_duplicates() {
+        assert!(parse_hold_keys_list(&[]).unwrap().is_empty());
+
+        let ok = parse_hold_keys_list(&[
+            "rctrl".to_string(),
+            "rshift".to_string(),
+            "ralt".to_string(),
+            "super".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            ok,
+            vec![KeyCode::Ctrl, KeyCode::Shift, KeyCode::Alt, KeyCode::Super]
+        );
+
+        let too_many: Vec<String> = ["ctrl", "shift", "alt", "super", "a"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert!(parse_hold_keys_list(&too_many).is_err());
+
+        for bad in [
+            vec!["".to_string()],
+            vec!["   ".to_string()],
+            vec!["NotAKey".to_string()],
+            vec!["ctrl".to_string(), "rctrl".to_string()],
+            vec!["Shift".to_string(), "shift".to_string()],
+            vec!["lalt".to_string(), "ralt".to_string()],
+        ] {
+            assert!(
+                parse_hold_keys_list(&bad).is_err(),
+                "expected error for {bad:?}"
+            );
+        }
     }
 }

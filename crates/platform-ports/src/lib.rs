@@ -19,6 +19,7 @@ pub use system::{
     VolumeInfo, clamp_delta_percent,
 };
 pub use typing::{
-    ClipboardPort, KeyCode, KeyCombo, KeyboardPort, MAX_TYPE_TEXT_CHARS, PasteShortcut, TextTyper,
-    TypeTextResult, validate_printable_text,
+    ClipboardPort, HeldKeysGuard, KeyCode, KeyCombo, KeyboardPort, MAX_HOLD_KEYS,
+    MAX_TYPE_TEXT_CHARS, PasteShortcut, TextTyper, TypeTextResult, parse_hold_keys_list,
+    validate_printable_text,
 };

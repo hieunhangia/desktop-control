@@ -69,7 +69,7 @@ use crate::portal::{
     is_portal_cancelled_error,
 };
 use platform_desktop_common::keys::{key_code_to_evdev, send_key_combo_with};
-use platform_ports::{ClipboardPort, KeyCombo, KeyboardPort};
+use platform_ports::{ClipboardPort, KeyCode, KeyCombo, KeyboardPort};
 
 const KEY_HOLD_DELAY: Duration = Duration::from_millis(10);
 const POINTER_SETTLE_DELAY: Duration = Duration::from_millis(20);
@@ -1886,6 +1886,14 @@ impl KeyboardPort for WaylandWlrSession {
         send_key_combo_with(&modifiers, key, KEY_HOLD_DELAY, |keycode, pressed| {
             self.send_key(keycode, pressed)
         })
+    }
+
+    fn key_down(&self, key: KeyCode) -> Result<()> {
+        self.send_key(key_code_to_evdev(key), true)
+    }
+
+    fn key_up(&self, key: KeyCode) -> Result<()> {
+        self.send_key(key_code_to_evdev(key), false)
     }
 }
 

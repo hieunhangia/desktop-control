@@ -4,15 +4,15 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use platform_ports::{
-    DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, NormalizedPoint, PointerPort,
-    ScreenSnapshotPort,
+    DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, HeldKeysGuard, KeyboardPort,
+    MAX_HOLD_KEYS, NormalizedPoint, PointerPort, ScreenSnapshotPort,
 };
 use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 use vlm_client::GroundingPoint;
 
 use crate::grounding::{
-    MAX_GROUNDING_CONTEXT_CHARS, ScreenGrounder, parse_optional_mouse_button, parse_optional_text,
-    parse_required_target,
+    MAX_GROUNDING_CONTEXT_CHARS, ScreenGrounder, parse_optional_hold_keys,
+    parse_optional_mouse_button, parse_optional_text, parse_required_target,
 };
 use crate::verification::{
     DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
@@ -24,9 +24,19 @@ pub const CLICK_SCREEN_BUSY_STATUS_TEXT: &str = "Đang tìm vị trí và nhấn
 pub const CLICK_SCREEN_ERROR_NOTICE_TEXT: &str =
     "Không thể nhấn chuột vào vị trí đó lúc này, trợ lý vẫn sẽ trả lời bạn.";
 
+const HOLD_KEY_STEP_DELAY: Duration = Duration::from_millis(15);
+
 const CLICK_SCREEN_SYSTEM_INSTRUCTION: &str = "\
 Use click_screen only when it helps fulfill the user's request. \
 Describe target specifically using its visible label, icon, or control (use context to disambiguate similar controls). \
+Do not click permanent deletion, payment, or sensitive confirmation controls without explicit user confirmation. \
+After clicking, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged). \
+If the target is not found, explain briefly.";
+
+const CLICK_SCREEN_SYSTEM_INSTRUCTION_WITH_HOLD_KEYS: &str = "\
+Use click_screen only when it helps fulfill the user's request. \
+Describe target specifically using its visible label, icon, or control (use context to disambiguate similar controls). \
+Use hold_keys (e.g. [\"Ctrl\"] for multi-select/open-in-new-tab, [\"Shift\"] for range select) when clicking with held modifiers. \
 Do not click permanent deletion, payment, or sensitive confirmation controls without explicit user confirmation. \
 After clicking, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged). \
 If the target is not found, explain briefly.";
@@ -35,6 +45,7 @@ pub struct ClickScreenTool {
     grounder: Arc<dyn ScreenGrounder>,
     snapshot: Arc<dyn ScreenSnapshotPort>,
     pointer: Arc<dyn PointerPort>,
+    keyboard: Option<Arc<dyn KeyboardPort>>,
     exec_lock: Arc<tokio::sync::Mutex<()>>,
     settle_delay: Duration,
     post_action_frame: PostActionFrameSpec,
@@ -64,10 +75,17 @@ impl ClickScreenTool {
             grounder,
             snapshot,
             pointer,
+            keyboard: None,
             exec_lock,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
             post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
+    }
+
+    /// Attach a [`KeyboardPort`] to enable `hold_keys` modifier holds during clicks.
+    pub fn with_keyboard(mut self, keyboard: Arc<dyn KeyboardPort>) -> Self {
+        self.keyboard = Some(keyboard);
+        self
     }
 
     pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
@@ -88,37 +106,50 @@ impl Tool for ClickScreenTool {
     }
 
     fn declaration(&self) -> ToolDeclaration {
+        let mut properties = json!({
+            "target": {
+                "type": "string",
+                "description": "Clear visual description of the UI element to click (visible label, icon, or control, e.g. 'Submit button', 'Chrome address bar')."
+            },
+            "context": {
+                "type": "string",
+                "description": "Optional spatial/window disambiguation hint (e.g. 'top right corner', 'inside Settings dialog')."
+            },
+            "button": {
+                "type": "string",
+                "enum": ["left", "right", "middle"],
+                "description": "Mouse button to click (default 'left')."
+            },
+            "double_click": {
+                "type": "boolean",
+                "description": "Whether to double-click instead of single-click (default false)."
+            }
+        });
+        if self.keyboard.is_some() {
+            properties["hold_keys"] = json!({
+                "type": "array",
+                "items": { "type": "string" },
+                "maxItems": MAX_HOLD_KEYS,
+                "description": "Optional keys to hold down during the click (e.g. ['Shift'] for range select, ['Ctrl'] for multi-select/open-in-new-tab)."
+            });
+        }
         ToolDeclaration {
             name: CLICK_SCREEN_TOOL_NAME.to_string(),
             description: "Locate a visible UI element on screen by visual description and click it with the mouse.".to_string(),
             parameters: json!({
                 "type": "object",
-                "properties": {
-                    "target": {
-                        "type": "string",
-                        "description": "Clear visual description of the UI element to click (visible label, icon, or control, e.g. 'Submit button', 'Chrome address bar')."
-                    },
-                    "context": {
-                        "type": "string",
-                        "description": "Optional spatial/window disambiguation hint (e.g. 'top right corner', 'inside Settings dialog')."
-                    },
-                    "button": {
-                        "type": "string",
-                        "enum": ["left", "right", "middle"],
-                        "description": "Mouse button to click (default 'left')."
-                    },
-                    "double_click": {
-                        "type": "boolean",
-                        "description": "Whether to double-click instead of single-click (default false)."
-                    }
-                },
+                "properties": properties,
                 "required": ["target"]
             }),
         }
     }
 
     fn system_instruction(&self) -> Option<&str> {
-        Some(CLICK_SCREEN_SYSTEM_INSTRUCTION)
+        if self.keyboard.is_some() {
+            Some(CLICK_SCREEN_SYSTEM_INSTRUCTION_WITH_HOLD_KEYS)
+        } else {
+            Some(CLICK_SCREEN_SYSTEM_INSTRUCTION)
+        }
     }
 
     fn busy_status_text(&self) -> &str {
@@ -152,6 +183,15 @@ impl Tool for ClickScreenTool {
                     );
                 }
             };
+            let hold_keys = match parse_optional_hold_keys(args) {
+                Ok(v) => v,
+                Err(err) => return ToolOutcome::err(err),
+            };
+            if !hold_keys.is_empty() && self.keyboard.is_none() {
+                return ToolOutcome::err("'hold_keys' is not supported on this platform.");
+            }
+            let hold_key_names: Vec<&'static str> =
+                hold_keys.iter().map(|k| k.canonical_name()).collect();
 
             let guard = Arc::clone(&self.exec_lock).lock_owned().await;
 
@@ -212,8 +252,32 @@ impl Tool for ClickScreenTool {
             };
 
             let pointer = Arc::clone(&self.pointer);
+            let keyboard = self.keyboard.clone();
+            let key_step_delay = if self.settle_delay.is_zero() {
+                Duration::ZERO
+            } else {
+                HOLD_KEY_STEP_DELAY
+            };
             let click_res = tokio::task::spawn_blocking(move || {
-                let res = pointer.click(point, button, double_click);
+                let res = (|| -> anyhow::Result<()> {
+                    let held_guard = if !hold_keys.is_empty() {
+                        let kb = keyboard.as_ref().ok_or_else(|| {
+                            anyhow::anyhow!("keyboard port unavailable for hold_keys")
+                        })?;
+                        Some(HeldKeysGuard::acquire(
+                            kb.as_ref(),
+                            &hold_keys,
+                            key_step_delay,
+                        )?)
+                    } else {
+                        None
+                    };
+                    pointer.click(point, button, double_click)?;
+                    if let Some(held) = held_guard {
+                        held.release()?;
+                    }
+                    Ok(())
+                })();
                 (guard, res)
             })
             .await;
@@ -229,7 +293,7 @@ impl Tool for ClickScreenTool {
                     )
                     .await;
                     drop(guard);
-                    let outcome = ToolOutcome::ok(json!({
+                    let mut response = json!({
                         "ok": true,
                         "target": target,
                         "button": button.canonical_name(),
@@ -237,7 +301,11 @@ impl Tool for ClickScreenTool {
                         "x": point.x,
                         "y": point.y,
                         "reason": reason
-                    }));
+                    });
+                    if !hold_key_names.is_empty() {
+                        response["hold_keys"] = json!(hold_key_names);
+                    }
+                    let outcome = ToolOutcome::ok(response);
                     apply_verification(outcome, verification)
                 }
                 Ok((_guard, Err(err))) => {
@@ -883,5 +951,155 @@ mod tests {
         let res = tool.execute(&json!({ "target": "Save" })).await;
         assert!(!res.failed);
         assert_eq!(*snap.calls.lock().unwrap(), vec![(1280, 85), (1280, 85)]);
+    }
+
+    struct RecordingKeyboard {
+        events: Arc<Mutex<Vec<String>>>,
+        fail_up: bool,
+    }
+
+    impl KeyboardPort for RecordingKeyboard {
+        fn press_combo(&self, _combo: &platform_ports::KeyCombo) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn key_down(&self, key: platform_ports::KeyCode) -> anyhow::Result<()> {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("down:{}", key.canonical_name()));
+            Ok(())
+        }
+
+        fn key_up(&self, key: platform_ports::KeyCode) -> anyhow::Result<()> {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("up:{}", key.canonical_name()));
+            if self.fail_up {
+                bail!("key_up failed for {}", key.canonical_name());
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn hold_keys_schema_order_rollback_and_without_keyboard_rejection() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let kb = Arc::new(RecordingKeyboard {
+            events: Arc::clone(&events),
+            fail_up: false,
+        });
+        let ptr = Arc::new(MockPointer {
+            events: Some(Arc::clone(&events)),
+            ..MockPointer::ok()
+        });
+        let tool_with_kb = ClickScreenTool::new(
+            Arc::new(MockGrounder::found(0.5, 0.5, None)),
+            Arc::new(MockSnapshot::ok()),
+            Arc::clone(&ptr) as Arc<dyn PointerPort>,
+        )
+        .with_keyboard(Arc::clone(&kb) as Arc<dyn KeyboardPort>)
+        .with_settle_delay(Duration::ZERO);
+
+        let decl = tool_with_kb.declaration();
+        let props = decl.parameters["properties"].as_object().unwrap();
+        assert_eq!(props["hold_keys"]["type"], "array");
+        assert_eq!(props["hold_keys"]["maxItems"], MAX_HOLD_KEYS);
+        assert!(tool_with_kb.system_instruction().unwrap().contains("hold_keys"));
+
+        let out = tool_with_kb
+            .execute(&json!({ "target": "Row", "hold_keys": ["ctrl", "shift"] }))
+            .await;
+        assert!(!out.failed);
+        assert_eq!(out.response["hold_keys"], json!(["Ctrl", "Shift"]));
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec!["down:Ctrl", "down:Shift", "click", "up:Shift", "up:Ctrl"]
+        );
+
+        // Pointer failure still releases held keys in reverse order and preserves pointer error.
+        let fail_events = Arc::new(Mutex::new(Vec::new()));
+        let fail_tool = ClickScreenTool::new(
+            Arc::new(MockGrounder::found(0.5, 0.5, None)),
+            Arc::new(MockSnapshot::ok()),
+            Arc::new(MockPointer {
+                events: Some(Arc::clone(&fail_events)),
+                ..MockPointer::failing("pointer boom")
+            }),
+        )
+        .with_keyboard(Arc::new(RecordingKeyboard {
+            events: Arc::clone(&fail_events),
+            fail_up: false,
+        }))
+        .with_settle_delay(Duration::ZERO);
+        let err = fail_tool
+            .execute(&json!({ "target": "Row", "hold_keys": ["ctrl", "shift"] }))
+            .await;
+        assert!(err.failed);
+        assert!(err.response["error"].as_str().unwrap().contains("pointer boom"));
+        assert_eq!(
+            *fail_events.lock().unwrap(),
+            vec!["down:Ctrl", "down:Shift", "click", "up:Shift", "up:Ctrl"]
+        );
+
+        // Release failure after successful click returns error.
+        let rel_events = Arc::new(Mutex::new(Vec::new()));
+        let rel_tool = ClickScreenTool::new(
+            Arc::new(MockGrounder::found(0.5, 0.5, None)),
+            Arc::new(MockSnapshot::ok()),
+            Arc::new(MockPointer {
+                events: Some(Arc::clone(&rel_events)),
+                ..MockPointer::ok()
+            }),
+        )
+        .with_keyboard(Arc::new(RecordingKeyboard {
+            events: Arc::clone(&rel_events),
+            fail_up: true,
+        }))
+        .with_settle_delay(Duration::ZERO);
+        let rel_err = rel_tool
+            .execute(&json!({ "target": "Row", "hold_keys": ["ctrl", "shift"] }))
+            .await;
+        assert!(rel_err.failed);
+        assert!(
+            rel_err.response["error"]
+                .as_str()
+                .unwrap()
+                .contains("key_up failed for Shift")
+        );
+        assert_eq!(
+            *rel_events.lock().unwrap(),
+            vec!["down:Ctrl", "down:Shift", "click", "up:Shift", "up:Ctrl"]
+        );
+
+        // Without keyboard: omitted from schema, rejected BEFORE exec_lock & snapshot.
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        let held = lock.lock().await;
+        let snap = Arc::new(MockSnapshot::ok());
+        let no_kb = ClickScreenTool::with_exec_lock(
+            Arc::new(MockGrounder::found(0.5, 0.5, None)),
+            Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>,
+            Arc::new(MockPointer::ok()),
+            Arc::clone(&lock),
+        );
+        assert!(
+            !no_kb.declaration().parameters["properties"]
+                .as_object()
+                .unwrap()
+                .contains_key("hold_keys")
+        );
+        let rejected = no_kb
+            .execute(&json!({ "target": "Row", "hold_keys": ["shift"] }))
+            .await;
+        assert!(rejected.failed);
+        assert!(
+            rejected.response["error"]
+                .as_str()
+                .unwrap()
+                .contains("not supported on this platform")
+        );
+        assert_eq!(snap.call_count(), 0);
+        drop(held);
     }
 }

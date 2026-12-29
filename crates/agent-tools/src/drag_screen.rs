@@ -4,15 +4,15 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use platform_ports::{
-    DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, NormalizedPoint, PointerPort,
-    ScreenSnapshotPort,
+    DEFAULT_VLM_JPEG_QUALITY, DEFAULT_VLM_MAX_DIMENSION, HeldKeysGuard, KeyboardPort,
+    MAX_HOLD_KEYS, NormalizedPoint, PointerPort, ScreenSnapshotPort,
 };
 use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolOutcome};
 use vlm_client::GroundingPoint;
 
 use crate::grounding::{
-    MAX_GROUNDING_CONTEXT_CHARS, ScreenGrounder, parse_optional_mouse_button, parse_optional_text,
-    parse_required_target,
+    MAX_GROUNDING_CONTEXT_CHARS, ScreenGrounder, parse_optional_hold_keys,
+    parse_optional_mouse_button, parse_optional_text, parse_required_target,
 };
 use crate::verification::{
     DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
@@ -24,15 +24,24 @@ pub const DRAG_SCREEN_BUSY_STATUS_TEXT: &str = "Đang kéo thả trên màn hìn
 pub const DRAG_SCREEN_ERROR_NOTICE_TEXT: &str =
     "Không thể kéo thả trên màn hình lúc này, trợ lý vẫn sẽ trả lời bạn.";
 
+const HOLD_KEY_STEP_DELAY: Duration = Duration::from_millis(15);
+
 const DRAG_SCREEN_SYSTEM_INSTRUCTION: &str = "\
 Use drag_screen only when it helps fulfill the user's request. \
 Describe both start and destination elements clearly as visible on screen. \
+After dragging, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged).";
+
+const DRAG_SCREEN_SYSTEM_INSTRUCTION_WITH_HOLD_KEYS: &str = "\
+Use drag_screen only when it helps fulfill the user's request. \
+Describe both start and destination elements clearly as visible on screen. \
+Use hold_keys (e.g. [\"Ctrl\"] to copy while dragging, [\"Shift\"] to constrain axis) when dragging with held modifiers. \
 After dragging, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged).";
 
 pub struct DragScreenTool {
     grounder: Arc<dyn ScreenGrounder>,
     snapshot: Arc<dyn ScreenSnapshotPort>,
     pointer: Arc<dyn PointerPort>,
+    keyboard: Option<Arc<dyn KeyboardPort>>,
     exec_lock: Arc<tokio::sync::Mutex<()>>,
     settle_delay: Duration,
     post_action_frame: PostActionFrameSpec,
@@ -62,10 +71,17 @@ impl DragScreenTool {
             grounder,
             snapshot,
             pointer,
+            keyboard: None,
             exec_lock,
             settle_delay: DEFAULT_INPUT_SETTLE_DELAY,
             post_action_frame: PostActionFrameSpec::LIVE_DEFAULT,
         }
+    }
+
+    /// Attach a [`KeyboardPort`] to enable `hold_keys` modifier holds during drags.
+    pub fn with_keyboard(mut self, keyboard: Arc<dyn KeyboardPort>) -> Self {
+        self.keyboard = Some(keyboard);
+        self
     }
 
     pub fn with_post_action_frame_spec(mut self, spec: PostActionFrameSpec) -> Self {
@@ -86,41 +102,54 @@ impl Tool for DragScreenTool {
     }
 
     fn declaration(&self) -> ToolDeclaration {
+        let mut properties = json!({
+            "from_target": {
+                "type": "string",
+                "description": "Visual description of the starting UI element to press and drag."
+            },
+            "to_target": {
+                "type": "string",
+                "description": "Visual description of the destination UI element or area to drop onto."
+            },
+            "from_context": {
+                "type": "string",
+                "description": "Optional spatial/window hint for from_target."
+            },
+            "to_context": {
+                "type": "string",
+                "description": "Optional spatial/window hint for to_target."
+            },
+            "button": {
+                "type": "string",
+                "enum": ["left", "right", "middle"],
+                "description": "Mouse button to hold during drag (default 'left')."
+            }
+        });
+        if self.keyboard.is_some() {
+            properties["hold_keys"] = json!({
+                "type": "array",
+                "items": { "type": "string" },
+                "maxItems": MAX_HOLD_KEYS,
+                "description": "Optional keys to hold down during the drag (e.g. ['Shift'], ['Ctrl'])."
+            });
+        }
         ToolDeclaration {
             name: DRAG_SCREEN_TOOL_NAME.to_string(),
             description: "Locate a starting element and destination element on screen and drag from start to destination.".to_string(),
             parameters: json!({
                 "type": "object",
-                "properties": {
-                    "from_target": {
-                        "type": "string",
-                        "description": "Visual description of the starting UI element to press and drag."
-                    },
-                    "to_target": {
-                        "type": "string",
-                        "description": "Visual description of the destination UI element or area to drop onto."
-                    },
-                    "from_context": {
-                        "type": "string",
-                        "description": "Optional spatial/window hint for from_target."
-                    },
-                    "to_context": {
-                        "type": "string",
-                        "description": "Optional spatial/window hint for to_target."
-                    },
-                    "button": {
-                        "type": "string",
-                        "enum": ["left", "right", "middle"],
-                        "description": "Mouse button to hold during drag (default 'left')."
-                    }
-                },
+                "properties": properties,
                 "required": ["from_target", "to_target"]
             }),
         }
     }
 
     fn system_instruction(&self) -> Option<&str> {
-        Some(DRAG_SCREEN_SYSTEM_INSTRUCTION)
+        if self.keyboard.is_some() {
+            Some(DRAG_SCREEN_SYSTEM_INSTRUCTION_WITH_HOLD_KEYS)
+        } else {
+            Some(DRAG_SCREEN_SYSTEM_INSTRUCTION)
+        }
     }
 
     fn busy_status_text(&self) -> &str {
@@ -155,6 +184,15 @@ impl Tool for DragScreenTool {
                 Ok(v) => v,
                 Err(err) => return ToolOutcome::err(err),
             };
+            let hold_keys = match parse_optional_hold_keys(args) {
+                Ok(v) => v,
+                Err(err) => return ToolOutcome::err(err),
+            };
+            if !hold_keys.is_empty() && self.keyboard.is_none() {
+                return ToolOutcome::err("'hold_keys' is not supported on this platform.");
+            }
+            let hold_key_names: Vec<&'static str> =
+                hold_keys.iter().map(|k| k.canonical_name()).collect();
 
             let guard = Arc::clone(&self.exec_lock).lock_owned().await;
 
@@ -251,8 +289,32 @@ impl Tool for DragScreenTool {
             };
 
             let pointer = Arc::clone(&self.pointer);
+            let keyboard = self.keyboard.clone();
+            let key_step_delay = if self.settle_delay.is_zero() {
+                Duration::ZERO
+            } else {
+                HOLD_KEY_STEP_DELAY
+            };
             let drag_res = tokio::task::spawn_blocking(move || {
-                let res = pointer.drag(from_pt, to_pt, button);
+                let res = (|| -> anyhow::Result<()> {
+                    let held_guard = if !hold_keys.is_empty() {
+                        let kb = keyboard.as_ref().ok_or_else(|| {
+                            anyhow::anyhow!("keyboard port unavailable for hold_keys")
+                        })?;
+                        Some(HeldKeysGuard::acquire(
+                            kb.as_ref(),
+                            &hold_keys,
+                            key_step_delay,
+                        )?)
+                    } else {
+                        None
+                    };
+                    pointer.drag(from_pt, to_pt, button)?;
+                    if let Some(held) = held_guard {
+                        held.release()?;
+                    }
+                    Ok(())
+                })();
                 (guard, res)
             })
             .await;
@@ -268,12 +330,16 @@ impl Tool for DragScreenTool {
                     )
                     .await;
                     drop(guard);
-                    let outcome = ToolOutcome::ok(json!({
+                    let mut response = json!({
                         "ok": true,
                         "button": button.canonical_name(),
                         "from": { "target": from_target, "x": from_pt.x, "y": from_pt.y },
                         "to": { "target": to_target, "x": to_pt.x, "y": to_pt.y }
-                    }));
+                    });
+                    if !hold_key_names.is_empty() {
+                        response["hold_keys"] = json!(hold_key_names);
+                    }
+                    let outcome = ToolOutcome::ok(response);
                     apply_verification(outcome, verification)
                 }
                 Ok((_guard, Err(err))) => {
@@ -691,6 +757,184 @@ mod tests {
         assert_eq!(snapshot.call_count(), 0);
         assert!(grounder.calls().is_empty());
         assert!(pointer.drags().is_empty());
+        drop(held);
+    }
+
+    struct RecordingKeyboard {
+        events: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl KeyboardPort for RecordingKeyboard {
+        fn press_combo(&self, _combo: &platform_ports::KeyCombo) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn key_down(&self, key: platform_ports::KeyCode) -> anyhow::Result<()> {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("down:{}", key.canonical_name()));
+            Ok(())
+        }
+
+        fn key_up(&self, key: platform_ports::KeyCode) -> anyhow::Result<()> {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("up:{}", key.canonical_name()));
+            Ok(())
+        }
+    }
+
+    struct RecordingPointer {
+        events: Arc<Mutex<Vec<String>>>,
+        fail_with: Option<String>,
+    }
+
+    impl PointerPort for RecordingPointer {
+        fn click(
+            &self,
+            _point: NormalizedPoint,
+            _button: MouseButton,
+            _double_click: bool,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn scroll(
+            &self,
+            _point: Option<NormalizedPoint>,
+            _direction: ScrollDirection,
+            _ticks: u32,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn drag(
+            &self,
+            _from: NormalizedPoint,
+            _to: NormalizedPoint,
+            _button: MouseButton,
+        ) -> anyhow::Result<()> {
+            self.events.lock().unwrap().push("drag".to_string());
+            if let Some(msg) = &self.fail_with {
+                anyhow::bail!("{msg}");
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn hold_keys_schema_order_rollback_and_without_keyboard_rejection() {
+        let make_grounder = || {
+            Arc::new(SequenceGrounder::new(vec![
+                GroundingResult {
+                    found: true,
+                    point: Some(GroundingPoint { x: 0.1, y: 0.2 }),
+                    reason: None,
+                },
+                GroundingResult {
+                    found: true,
+                    point: Some(GroundingPoint { x: 0.8, y: 0.9 }),
+                    reason: None,
+                },
+            ])) as Arc<dyn ScreenGrounder>
+        };
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let tool = DragScreenTool::new(
+            make_grounder(),
+            Arc::new(MockSnapshot::new()),
+            Arc::new(RecordingPointer {
+                events: Arc::clone(&events),
+                fail_with: None,
+            }),
+        )
+        .with_keyboard(Arc::new(RecordingKeyboard {
+            events: Arc::clone(&events),
+        }))
+        .with_settle_delay(Duration::ZERO);
+
+        let decl = tool.declaration();
+        let props = decl.parameters["properties"].as_object().unwrap();
+        assert_eq!(props["hold_keys"]["type"], "array");
+        assert_eq!(props["hold_keys"]["maxItems"], MAX_HOLD_KEYS);
+        assert!(tool.system_instruction().unwrap().contains("hold_keys"));
+
+        let out = tool
+            .execute(&json!({
+                "from_target": "card A",
+                "to_target": "card B",
+                "hold_keys": ["shift", "ctrl"]
+            }))
+            .await;
+        assert!(!out.failed);
+        assert_eq!(out.response["hold_keys"], json!(["Shift", "Ctrl"]));
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec!["down:Shift", "down:Ctrl", "drag", "up:Ctrl", "up:Shift"]
+        );
+
+        // Pointer drag failure still releases held keys in reverse order.
+        let fail_events = Arc::new(Mutex::new(Vec::new()));
+        let fail_tool = DragScreenTool::new(
+            make_grounder(),
+            Arc::new(MockSnapshot::new()),
+            Arc::new(RecordingPointer {
+                events: Arc::clone(&fail_events),
+                fail_with: Some("drag failed".to_string()),
+            }),
+        )
+        .with_keyboard(Arc::new(RecordingKeyboard {
+            events: Arc::clone(&fail_events),
+        }))
+        .with_settle_delay(Duration::ZERO);
+
+        let err = fail_tool
+            .execute(&json!({
+                "from_target": "card A",
+                "to_target": "card B",
+                "hold_keys": ["ctrl", "alt"]
+            }))
+            .await;
+        assert!(err.failed);
+        assert!(err.response["error"].as_str().unwrap().contains("drag failed"));
+        assert_eq!(
+            *fail_events.lock().unwrap(),
+            vec!["down:Ctrl", "down:Alt", "drag", "up:Alt", "up:Ctrl"]
+        );
+
+        // Without keyboard: schema omits hold_keys, non-empty rejected BEFORE lock & snapshot.
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        let held = lock.lock().await;
+        let snap = Arc::new(MockSnapshot::new());
+        let no_kb = DragScreenTool::with_exec_lock(
+            make_grounder(),
+            Arc::clone(&snap) as Arc<dyn ScreenSnapshotPort>,
+            Arc::new(MockPointer::ok()),
+            Arc::clone(&lock),
+        );
+        assert!(
+            !no_kb.declaration().parameters["properties"]
+                .as_object()
+                .unwrap()
+                .contains_key("hold_keys")
+        );
+        let rejected = no_kb
+            .execute(&json!({
+                "from_target": "a",
+                "to_target": "b",
+                "hold_keys": ["ctrl"]
+            }))
+            .await;
+        assert!(rejected.failed);
+        assert!(
+            rejected.response["error"]
+                .as_str()
+                .unwrap()
+                .contains("not supported on this platform")
+        );
+        assert_eq!(snap.call_count(), 0);
         drop(held);
     }
 }

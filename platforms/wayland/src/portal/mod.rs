@@ -33,7 +33,7 @@ use crate::wlr::{
 use platform_desktop_common::keys::{key_code_to_evdev, send_key_combo_with};
 use platform_desktop_common::typing::{ClipboardPasteTyper, DEFAULT_PASTE_RESTORE_DELAY};
 use platform_ports::{
-    ClipboardPort, KeyCombo, KeyboardPort, PasteShortcut, TextTyper, TypeTextResult,
+    ClipboardPort, KeyCode, KeyCombo, KeyboardPort, PasteShortcut, TextTyper, TypeTextResult,
     validate_printable_text,
 };
 use crate::pipewire_snapshot::PipeWireSnapshotReceiver;
@@ -1147,6 +1147,14 @@ impl KeyboardPort for WaylandPortalSession {
             self.send_key(keycode, pressed)
         })
     }
+
+    fn key_down(&self, key: KeyCode) -> Result<()> {
+        self.send_key(key_code_to_evdev(key), true)
+    }
+
+    fn key_up(&self, key: KeyCode) -> Result<()> {
+        self.send_key(key_code_to_evdev(key), false)
+    }
 }
 
 impl PointerPort for WaylandPortalSession {
@@ -1289,6 +1297,20 @@ impl KeyboardPort for WaylandSessionBackend {
         match self {
             Self::Portal(s) => s.press_combo(combo),
             Self::Wlr(s) => s.press_combo(combo),
+        }
+    }
+
+    fn key_down(&self, key: KeyCode) -> Result<()> {
+        match self {
+            Self::Portal(s) => s.key_down(key),
+            Self::Wlr(s) => s.key_down(key),
+        }
+    }
+
+    fn key_up(&self, key: KeyCode) -> Result<()> {
+        match self {
+            Self::Portal(s) => s.key_up(key),
+            Self::Wlr(s) => s.key_up(key),
         }
     }
 }
@@ -1456,6 +1478,45 @@ impl KeyboardPort for LazyWaylandControl {
 
         let session = self.get_or_connect_session()?;
         let res = session.press_combo(combo);
+        if res.is_err() {
+            self.clear_if_dead(&session);
+        }
+        res
+    }
+
+    fn key_down(&self, key: KeyCode) -> Result<()> {
+        if !is_native_wayland() {
+            bail!(
+                "Keyboard key hold on Linux is only supported on native Wayland (X11 is not supported)"
+            );
+        }
+
+        let session = self.get_or_connect_session()?;
+        let res = session.key_down(key);
+        if res.is_err() {
+            self.clear_if_dead(&session);
+        }
+        res
+    }
+
+    fn key_up(&self, key: KeyCode) -> Result<()> {
+        if !is_native_wayland() {
+            bail!(
+                "Keyboard key release on Linux is only supported on native Wayland (X11 is not supported)"
+            );
+        }
+
+        let session = {
+            let guard = self
+                .session
+                .lock()
+                .map_err(|_| anyhow!("Wayland control session mutex poisoned"))?;
+            match guard.as_ref() {
+                Some(existing) if existing.is_alive() => existing.clone(),
+                _ => return Ok(()),
+            }
+        };
+        let res = session.key_up(key);
         if res.is_err() {
             self.clear_if_dead(&session);
         }

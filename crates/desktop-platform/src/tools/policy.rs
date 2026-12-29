@@ -1,7 +1,9 @@
-use platform_ports::{KeyCode, KeyCombo};
-use serde_json::Value;
+use std::collections::HashSet;
 
 use agent_core::{PolicyDecision, PolicyDenial, ToolPolicy};
+use agent_tools::{CLICK_SCREEN_TOOL_NAME, DRAG_SCREEN_TOOL_NAME};
+use platform_ports::{KeyCode, KeyCombo};
+use serde_json::Value;
 
 use crate::tools::PRESS_HOTKEY_TOOL_NAME;
 
@@ -14,25 +16,54 @@ impl DesktopToolPolicy {
     }
 }
 
+fn collect_hold_keys(args: &Value, keys: &mut HashSet<KeyCode>) {
+    let Some(items) = args.get("hold_keys").and_then(Value::as_array) else {
+        return;
+    };
+    for item in items {
+        if let Some(raw) = item.as_str()
+            && let Some(code) = KeyCode::parse(raw)
+        {
+            keys.insert(code);
+        }
+    }
+}
+
+fn is_ctrl_alt_delete(keys: &HashSet<KeyCode>) -> bool {
+    keys.contains(&KeyCode::Ctrl) && keys.contains(&KeyCode::Alt) && keys.contains(&KeyCode::Delete)
+}
+
 impl ToolPolicy for DesktopToolPolicy {
     fn evaluate(&self, tool_name: &str, args: &Value) -> PolicyDecision {
         match tool_name {
             PRESS_HOTKEY_TOOL_NAME => {
-                let keys = args
+                let mut combined = HashSet::new();
+                collect_hold_keys(args, &mut combined);
+                let keys_raw = args
                     .get("keys")
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .trim();
-                let Ok(combo) = KeyCombo::parse(keys) else {
-                    return PolicyDecision::Allow;
-                };
-                if combo.key == KeyCode::Delete
-                    && combo.modifiers.contains(&KeyCode::Ctrl)
-                    && combo.modifiers.contains(&KeyCode::Alt)
-                {
+                if let Ok(combo) = KeyCombo::parse(keys_raw) {
+                    combined.extend(combo.modifiers);
+                    combined.insert(combo.key);
+                }
+                if is_ctrl_alt_delete(&combined) {
                     PolicyDecision::Deny(PolicyDenial::new(
                         "system_disruption",
-                        format!("Blocked disruptive hotkey '{keys}'."),
+                        format!("Blocked disruptive hotkey combination in '{PRESS_HOTKEY_TOOL_NAME}'."),
+                    ))
+                } else {
+                    PolicyDecision::Allow
+                }
+            }
+            CLICK_SCREEN_TOOL_NAME | DRAG_SCREEN_TOOL_NAME => {
+                let mut held = HashSet::new();
+                collect_hold_keys(args, &mut held);
+                if is_ctrl_alt_delete(&held) {
+                    PolicyDecision::Deny(PolicyDenial::new(
+                        "system_disruption",
+                        format!("Blocked disruptive hold_keys combination in '{tool_name}'."),
                     ))
                 } else {
                     PolicyDecision::Allow
@@ -45,7 +76,7 @@ impl ToolPolicy for DesktopToolPolicy {
 
 #[cfg(test)]
 mod tests {
-    use agent_tools::{CLICK_SCREEN_TOOL_NAME, DRAG_SCREEN_TOOL_NAME, SYSTEM_CONTROL_TOOL_NAME};
+    use agent_tools::SYSTEM_CONTROL_TOOL_NAME;
     use serde_json::json;
 
     use super::*;
@@ -61,6 +92,7 @@ mod tests {
             "Control+Alt+Delete",
             "Control + Alt + Del",
             "LCtrl+LAlt+Del",
+            "RCtrl+RAlt+Delete",
             "Ctrl+Shift+Alt+Delete",
         ] {
             let hotkey_deny = p.evaluate(PRESS_HOTKEY_TOOL_NAME, &json!({ "keys": denied_hotkey }));
@@ -69,6 +101,38 @@ mod tests {
                 "expected Deny for {denied_hotkey:?}, got {hotkey_deny:?}"
             );
         }
+
+        for denied_call in [
+            (
+                PRESS_HOTKEY_TOOL_NAME,
+                json!({ "hold_keys": ["Ctrl", "Alt"], "keys": "Delete" }),
+            ),
+            (
+                PRESS_HOTKEY_TOOL_NAME,
+                json!({ "hold_keys": ["Ctrl"], "keys": "Alt+Del" }),
+            ),
+            (
+                PRESS_HOTKEY_TOOL_NAME,
+                json!({ "hold_keys": ["rctrl", "ralt"], "keys": "del" }),
+            ),
+            (
+                CLICK_SCREEN_TOOL_NAME,
+                json!({ "target": "x", "hold_keys": ["Ctrl", "Alt", "Delete"] }),
+            ),
+            (
+                DRAG_SCREEN_TOOL_NAME,
+                json!({ "from_target": "a", "to_target": "b", "hold_keys": ["RCtrl", "RAlt", "Del"] }),
+            ),
+        ] {
+            let decision = p.evaluate(denied_call.0, &denied_call.1);
+            assert!(
+                matches!(decision, PolicyDecision::Deny(ref d) if d.code == "system_disruption"),
+                "expected Deny for {} {:?}, got {decision:?}",
+                denied_call.0,
+                denied_call.1
+            );
+        }
+
         for allowed_hotkey in [
             "Alt+F4",
             "Shift+Delete",
@@ -83,6 +147,20 @@ mod tests {
                 "expected Allow for {allowed_hotkey:?}"
             );
         }
+        assert_eq!(
+            p.evaluate(
+                PRESS_HOTKEY_TOOL_NAME,
+                &json!({ "hold_keys": ["Alt"], "keys": "Tab", "repeat": 3 })
+            ),
+            PolicyDecision::Allow
+        );
+        assert_eq!(
+            p.evaluate(
+                CLICK_SCREEN_TOOL_NAME,
+                &json!({ "target": "item", "hold_keys": ["Shift"] })
+            ),
+            PolicyDecision::Allow
+        );
 
         // UI click & drag fall through to Allow regardless of target/context text
         for label in [

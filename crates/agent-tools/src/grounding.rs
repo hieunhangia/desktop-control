@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use platform_ports::{MouseButton, ScreenSnapshot};
+use platform_ports::{KeyCode, MouseButton, ScreenSnapshot, parse_hold_keys_list};
 use agent_core::tool::BoxFuture;
 pub use llm_client::GroundingPlatformHint;
 use llm_client::LlmClient;
@@ -67,6 +67,29 @@ pub(crate) fn parse_optional_mouse_button(args: &Value) -> Result<MouseButton, S
         Some(_) => Err(
             "Invalid 'button' argument: expected a string ('left', 'right', or 'middle')."
                 .to_string(),
+        ),
+    }
+}
+
+pub fn parse_optional_hold_keys(args: &Value) -> Result<Vec<KeyCode>, String> {
+    match args.get("hold_keys") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => {
+            let mut raw_keys = Vec::with_capacity(items.len());
+            for item in items {
+                let Some(s) = item.as_str() else {
+                    return Err(
+                        "Invalid 'hold_keys' argument: expected an array of key name strings."
+                            .to_string(),
+                    );
+                };
+                raw_keys.push(s.to_string());
+            }
+            parse_hold_keys_list(&raw_keys)
+                .map_err(|err| format!("Invalid 'hold_keys' argument: {err:#}"))
+        }
+        Some(_) => Err(
+            "Invalid 'hold_keys' argument: expected an array of key name strings.".to_string(),
         ),
     }
 }

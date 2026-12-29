@@ -4,11 +4,12 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use agent_core::tool::{BoxFuture, Tool, ToolDeclaration, ToolObservation, ToolOutcome};
+use agent_tools::grounding::parse_optional_hold_keys;
 use agent_tools::verification::{
     DEFAULT_INPUT_SETTLE_DELAY, PostActionFrameSpec, apply_verification,
     capture_snapshot_best_effort, verify_post_action_with_spec,
 };
-use platform_ports::{KeyCombo, KeyboardPort, ScreenSnapshotPort};
+use platform_ports::{HeldKeysGuard, KeyCombo, KeyboardPort, MAX_HOLD_KEYS, ScreenSnapshotPort};
 
 pub const PRESS_HOTKEY_TOOL_NAME: &str = "press_hotkey";
 const PRESS_HOTKEY_BUSY_STATUS_TEXT: &str = "Đang nhấn phím tắt...";
@@ -19,6 +20,7 @@ const DEFAULT_REPEAT_DELAY: Duration = Duration::from_millis(30);
 
 const PRESS_HOTKEY_SYSTEM_INSTRUCTION: &str = "\
 Use press_hotkey only when it helps fulfill the user's request (including system shortcuts like Super+A, Super+I, and media/hardware keys). \
+Use hold_keys for multi-step modifier chords held across repeated presses (e.g. hold_keys: [\"Alt\"], keys: \"Tab\", repeat: 3). \
 Do not press destructive shortcuts (e.g., permanent delete, closing unsaved apps) without explicit user request. \
 If it fails, explain briefly and instruct the user to press the key manually. \
 After pressing, check verified (true/false/null), verification.status, and the latest screenshot before confirming completion; never claim success when verified is false (ok: false / unchanged).";
@@ -110,6 +112,12 @@ impl Tool for PressHotkeyTool {
                         "minimum": 1,
                         "maximum": MAX_HOTKEY_REPEAT,
                         "description": "Number of times to press the key/combo (1..=10, default 1)."
+                    },
+                    "hold_keys": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "maxItems": MAX_HOLD_KEYS,
+                        "description": "Optional keys held continuously across all repeat presses of 'keys' (e.g. hold_keys: ['Alt'], keys: 'Tab', repeat: 3 cycles 3 windows instead of toggling 2)."
                     }
                 },
                 "required": ["keys"]
@@ -156,6 +164,21 @@ impl Tool for PressHotkeyTool {
                 },
             };
 
+            let hold_keys = match parse_optional_hold_keys(args) {
+                Ok(v) => v,
+                Err(err) => return ToolOutcome::err(err),
+            };
+            for &hk in &hold_keys {
+                if hk == combo.key || combo.modifiers.contains(&hk) {
+                    return ToolOutcome::err(format!(
+                        "Key '{}' cannot appear in both 'hold_keys' and 'keys'.",
+                        hk.canonical_name()
+                    ));
+                }
+            }
+            let hold_key_names: Vec<&'static str> =
+                hold_keys.iter().map(|k| k.canonical_name()).collect();
+
             let canonical = combo.canonical_string();
             let exec_lock = Arc::clone(&self.exec_lock);
             let keyboard = Arc::clone(&self.keyboard);
@@ -175,11 +198,23 @@ impl Tool for PressHotkeyTool {
             };
             let join_res = tokio::task::spawn_blocking(move || {
                 let res = (|| -> anyhow::Result<()> {
+                    let held_guard = if !hold_keys.is_empty() {
+                        Some(HeldKeysGuard::acquire(
+                            keyboard.as_ref(),
+                            &hold_keys,
+                            repeat_delay,
+                        )?)
+                    } else {
+                        None
+                    };
                     for i in 0..repeat {
                         if i > 0 && !repeat_delay.is_zero() {
                             std::thread::sleep(repeat_delay);
                         }
                         keyboard.press_combo(&combo)?;
+                    }
+                    if let Some(held) = held_guard {
+                        held.release()?;
                     }
                     Ok(())
                 })();
@@ -189,11 +224,15 @@ impl Tool for PressHotkeyTool {
 
             match join_res {
                 Ok((owned_guard, Ok(()))) => {
-                    let outcome = ToolOutcome::ok(json!({
+                    let mut response = json!({
                         "ok": true,
                         "keys": canonical,
                         "repeat": repeat
-                    }));
+                    });
+                    if !hold_key_names.is_empty() {
+                        response["hold_keys"] = json!(hold_key_names);
+                    }
+                    let outcome = ToolOutcome::ok(response);
                     if let Some(snapshot) = &self.snapshot {
                         let verification = verify_post_action_with_spec(
                             snapshot,
@@ -262,6 +301,7 @@ mod tests {
 
     struct MockKeyboard {
         calls: Mutex<Vec<String>>,
+        events: Mutex<Vec<String>>,
         fail_with: Option<String>,
         delay: Duration,
         active: AtomicUsize,
@@ -272,6 +312,7 @@ mod tests {
         fn ok() -> Self {
             Self {
                 calls: Mutex::new(Vec::new()),
+                events: Mutex::new(Vec::new()),
                 fail_with: None,
                 delay: Duration::ZERO,
                 active: AtomicUsize::new(0),
@@ -297,6 +338,10 @@ mod tests {
             self.calls.lock().unwrap().clone()
         }
 
+        fn events(&self) -> Vec<String> {
+            self.events.lock().unwrap().clone()
+        }
+
         fn max_active(&self) -> usize {
             self.max_active.load(Ordering::SeqCst)
         }
@@ -311,13 +356,31 @@ mod tests {
                 std::thread::sleep(self.delay);
             }
 
-            self.calls.lock().unwrap().push(combo.canonical_string());
+            let canonical = combo.canonical_string();
+            self.calls.lock().unwrap().push(canonical.clone());
+            self.events.lock().unwrap().push(format!("combo:{canonical}"));
             self.active.fetch_sub(1, Ordering::SeqCst);
 
             if let Some(msg) = &self.fail_with {
                 bail!("{msg}");
             }
 
+            Ok(())
+        }
+
+        fn key_down(&self, key: platform_ports::KeyCode) -> anyhow::Result<()> {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("down:{}", key.canonical_name()));
+            Ok(())
+        }
+
+        fn key_up(&self, key: platform_ports::KeyCode) -> anyhow::Result<()> {
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("up:{}", key.canonical_name()));
             Ok(())
         }
     }
@@ -333,14 +396,17 @@ mod tests {
         assert_eq!(decl.parameters["required"], json!(["keys"]));
 
         let props = decl.parameters["properties"].as_object().unwrap();
-        assert_eq!(props.len(), 2);
+        assert_eq!(props.len(), 3);
         assert_eq!(props["keys"]["type"], "string");
         assert_eq!(props["repeat"]["type"], "integer");
         assert_eq!(props["repeat"]["minimum"], 1);
         assert_eq!(props["repeat"]["maximum"], MAX_HOTKEY_REPEAT);
+        assert_eq!(props["hold_keys"]["type"], "array");
+        assert_eq!(props["hold_keys"]["maxItems"], MAX_HOLD_KEYS);
 
         let instruction = tool.system_instruction().unwrap();
         assert!(instruction.contains("press_hotkey"));
+        assert!(instruction.contains("hold_keys"));
         assert!(instruction.contains("destructive shortcuts"));
         assert!(!instruction.contains("frame_sent"));
 
@@ -627,5 +693,92 @@ mod tests {
         let res = tool.execute(&json!({ "keys": "Enter" })).await;
         assert!(!res.failed);
         assert_eq!(*snap.calls.lock().unwrap(), vec![(1280, 85), (1280, 85)]);
+    }
+
+    #[tokio::test]
+    async fn hold_keys_with_repeat_order_overlap_rejection_and_rollback() {
+        let kb = Arc::new(MockKeyboard::ok());
+        let tool = PressHotkeyTool::with_delay(
+            Arc::clone(&kb) as Arc<dyn KeyboardPort>,
+            Arc::new(tokio::sync::Mutex::new(())),
+            Duration::ZERO,
+        );
+
+        let out = tool
+            .execute(&json!({
+                "hold_keys": ["alt"],
+                "keys": "Tab",
+                "repeat": 3
+            }))
+            .await;
+        assert!(!out.failed);
+        assert_eq!(
+            out.response,
+            json!({
+                "ok": true,
+                "keys": "Tab",
+                "repeat": 3,
+                "hold_keys": ["Alt"]
+            })
+        );
+        assert_eq!(
+            kb.events(),
+            vec![
+                "down:Alt",
+                "combo:Tab",
+                "combo:Tab",
+                "combo:Tab",
+                "up:Alt",
+            ]
+        );
+
+        // Overlap rejection BEFORE acquiring exec_lock.
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        let held = lock.lock().await;
+        let overlap_kb = Arc::new(MockKeyboard::ok());
+        let overlap_tool = PressHotkeyTool::with_delay(
+            Arc::clone(&overlap_kb) as Arc<dyn KeyboardPort>,
+            Arc::clone(&lock),
+            Duration::ZERO,
+        );
+        let overlap_mod = overlap_tool
+            .execute(&json!({ "hold_keys": ["alt"], "keys": "Alt+Tab" }))
+            .await;
+        assert!(overlap_mod.failed);
+        assert!(
+            overlap_mod.response["error"]
+                .as_str()
+                .unwrap()
+                .contains("cannot appear in both 'hold_keys' and 'keys'")
+        );
+        let overlap_primary = overlap_tool
+            .execute(&json!({ "hold_keys": ["Tab"], "keys": "Tab" }))
+            .await;
+        assert!(overlap_primary.failed);
+        assert!(
+            overlap_primary.response["error"]
+                .as_str()
+                .unwrap()
+                .contains("cannot appear in both 'hold_keys' and 'keys'")
+        );
+        assert!(overlap_kb.events().is_empty());
+        drop(held);
+
+        // Rollback on press_combo failure releases held keys in reverse order.
+        let fail_kb = Arc::new(MockKeyboard::failing("eis closed"));
+        let fail_tool = PressHotkeyTool::with_delay(
+            Arc::clone(&fail_kb) as Arc<dyn KeyboardPort>,
+            Arc::new(tokio::sync::Mutex::new(())),
+            Duration::ZERO,
+        );
+        let err = fail_tool
+            .execute(&json!({ "hold_keys": ["ctrl", "alt"], "keys": "Tab", "repeat": 2 }))
+            .await;
+        assert!(err.failed);
+        assert!(err.response["error"].as_str().unwrap().contains("eis closed"));
+        assert_eq!(
+            fail_kb.events(),
+            vec!["down:Ctrl", "down:Alt", "combo:Tab", "up:Alt", "up:Ctrl"]
+        );
     }
 }

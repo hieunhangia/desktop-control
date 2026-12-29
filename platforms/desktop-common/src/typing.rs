@@ -180,6 +180,14 @@ mod tests {
             }
             Ok(())
         }
+
+        fn key_down(&self, _key: platform_ports::KeyCode) -> Result<()> {
+            Ok(())
+        }
+
+        fn key_up(&self, _key: platform_ports::KeyCode) -> Result<()> {
+            Ok(())
+        }
     }
 
     #[test]
