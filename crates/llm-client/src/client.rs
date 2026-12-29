@@ -102,12 +102,12 @@ impl LlmClient {
             }
             LlmProvider::GoogleAiStudio => {
                 let url = build_google_ai_studio_endpoint(&self.base_url, &self.model);
-                let body = build_gemini_request_body(req);
+                let body = build_gemini_request_body(req)?;
                 (url, body)
             }
             LlmProvider::GeminiPlatformExpress => {
                 let url = build_gemini_platform_express_endpoint(&self.base_url, &self.model);
-                let body = build_gemini_request_body(req);
+                let body = build_gemini_request_body(req)?;
                 (url, body)
             }
         };
@@ -402,6 +402,12 @@ fn build_openai_request_body(model: &str, req: &ChatRequest) -> Result<Value> {
             .collect();
         body.insert("tools".to_string(), Value::Array(tools));
     }
+    if req.json_mode && req.tools.is_empty() {
+        body.insert(
+            "response_format".to_string(),
+            json!({ "type": "json_object" }),
+        );
+    }
 
     Ok(Value::Object(body))
 }
@@ -446,7 +452,7 @@ fn push_gemini_user_parts(contents: &mut Vec<Value>, g_parts: Vec<Value>) {
     }
 }
 
-fn build_gemini_request_body(req: &ChatRequest) -> Value {
+fn build_gemini_request_body(req: &ChatRequest) -> Result<Value> {
     let mut body = Map::new();
 
     if let Some(system) = req
@@ -474,7 +480,10 @@ fn build_gemini_request_body(req: &ChatRequest) -> Value {
                         }
                         UserContentPart::Image(img) => {
                             let mime = img.mime_type.trim();
-                            let b64 = BASE64_STANDARD.encode(img.data.as_ref());
+                            let encoded_len = base64::encoded_len(img.data.len(), true)
+                                .context("LLM image payload too large to base64-encode")?;
+                            let mut b64 = String::with_capacity(encoded_len);
+                            BASE64_STANDARD.encode_string(img.data.as_ref(), &mut b64);
                             g_parts.push(json!({
                                 "inlineData": {
                                     "mimeType": mime,
@@ -566,7 +575,7 @@ fn build_gemini_request_body(req: &ChatRequest) -> Value {
         );
     }
 
-    Value::Object(body)
+    Ok(Value::Object(body))
 }
 
 fn parse_openai_response(value: &Value) -> Result<ChatResponse> {
@@ -1709,7 +1718,7 @@ mod tests {
             ..Default::default()
         };
 
-        let body = build_gemini_request_body(&req);
+        let body = build_gemini_request_body(&req).unwrap();
         let contents = body["contents"].as_array().unwrap();
         assert_eq!(contents.len(), 3);
         assert_eq!(contents[0]["role"], "user");
@@ -1847,5 +1856,25 @@ mod tests {
         assert!(!crate::types::is_response_format_error(&anyhow::anyhow!(
             "LLM request failed with HTTP status 401 Unauthorized"
         )));
+    }
+
+    #[test]
+    fn openai_json_mode_emits_response_format_only_without_tools() {
+        let req_no_tools = ChatRequest {
+            messages: vec![ChatMessage::User {
+                parts: vec![UserContentPart::Text("return json".to_string())],
+            }],
+            json_mode: true,
+            ..Default::default()
+        };
+        let body = build_openai_request_body("gpt-4o-mini", &req_no_tools).unwrap();
+        assert_eq!(body["response_format"], json!({ "type": "json_object" }));
+
+        let req_with_tools = ChatRequest {
+            tools: vec![sample_tool()],
+            ..req_no_tools
+        };
+        let body_tools = build_openai_request_body("gpt-4o-mini", &req_with_tools).unwrap();
+        assert!(body_tools.get("response_format").is_none());
     }
 }

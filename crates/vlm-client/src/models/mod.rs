@@ -55,113 +55,6 @@ pub trait GroundingModelAdapter: Send + Sync {
     fn parse_response(&self, raw_text: &str) -> Result<GroundingResult>;
 }
 
-/// Remove any `<think>...</think>` blocks (case-insensitive tag match).
-/// If an unclosed `<think>` tag is found, keep the text before `<think>` if non-empty,
-/// otherwise return the remainder after `<think>`.
-pub(crate) fn strip_thinking_blocks(input: &str) -> String {
-    const OPEN_TAG: &str = "<think>";
-    const CLOSE_TAG: &str = "</think>";
-
-    let mut out = String::with_capacity(input.len());
-    let mut cursor = 0usize;
-
-    while cursor < input.len() {
-        let rest = &input[cursor..];
-        let lower = rest.to_ascii_lowercase();
-        let Some(open_rel) = lower.find(OPEN_TAG) else {
-            out.push_str(rest);
-            break;
-        };
-
-        out.push_str(&rest[..open_rel]);
-        let after_open = open_rel + OPEN_TAG.len();
-
-        if let Some(close_rel) = lower[after_open..].find(CLOSE_TAG) {
-            cursor += after_open + close_rel + CLOSE_TAG.len();
-        } else {
-            if out.trim().is_empty() {
-                return rest[after_open..].trim().to_string();
-            }
-            break;
-        }
-    }
-
-    out.trim().to_string()
-}
-
-pub(crate) fn strip_markdown_fences(input: &str) -> &str {
-    let trimmed = input.trim();
-    if let Some(after_open) = trimmed.strip_prefix("```") {
-        let after_lang = if let Some(newline_pos) = after_open.find('\n') {
-            let lang = after_open[..newline_pos].trim();
-            if lang.is_empty() || lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-                &after_open[newline_pos + 1..]
-            } else {
-                return trimmed;
-            }
-        } else {
-            return trimmed;
-        };
-
-        if let Some(inner) = after_lang.trim_end().strip_suffix("```") {
-            return inner.trim();
-        }
-    }
-    trimmed
-}
-
-/// Find the first balanced JSON object `{...}` or array `[...]`, respecting string literals
-/// and escapes, picking whichever opens earlier.
-pub(crate) fn extract_first_json_value(input: &str) -> Option<&str> {
-    let mut in_string = false;
-    let mut escape = false;
-    let mut stack: Vec<char> = Vec::new();
-    let mut start = None;
-
-    for (idx, ch) in input.char_indices() {
-        if in_string {
-            if escape {
-                escape = false;
-            } else if ch == '\\' {
-                escape = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-
-        if stack.is_empty() {
-            if ch == '{' || ch == '[' {
-                start = Some(idx);
-                stack.push(if ch == '{' { '}' } else { ']' });
-            }
-            continue;
-        }
-
-        match ch {
-            '"' => in_string = true,
-            '{' => stack.push('}'),
-            '[' => stack.push(']'),
-            '}' | ']' => {
-                if stack.last() == Some(&ch) {
-                    stack.pop();
-                    if stack.is_empty()
-                        && let Some(s) = start
-                    {
-                        return Some(&input[s..=idx]);
-                    }
-                } else {
-                    stack.clear();
-                    start = None;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    None
-}
-
 pub(crate) fn normalize_1000(raw_x: f64, raw_y: f64) -> Result<GroundingPoint> {
     if !raw_x.is_finite() || !raw_y.is_finite() {
         bail!("VLM grounding coordinates must be finite");
@@ -226,18 +119,22 @@ mod tests {
 
     #[test]
     fn shared_helpers_behave_as_expected() {
+        use http_client::{extract_first_json_value, strip_thinking_tags};
+
         assert_eq!(
-            strip_thinking_blocks("<THINK>reasoning</think>[{\"point_2d\":[500,250]}]"),
+            strip_thinking_tags("<THINK>reasoning</think>[{\"point_2d\":[500,250]}]"),
             "[{\"point_2d\":[500,250]}]"
         );
         assert_eq!(
-            strip_thinking_blocks("{\"x\":1,\"y\":2}<think>unclosed"),
+            strip_thinking_tags("<thought>reasoning</thought>{\"x\":1,\"y\":2}"),
             "{\"x\":1,\"y\":2}"
         );
         assert_eq!(
-            strip_thinking_blocks("<think>only remainder"),
-            "only remainder"
+            strip_thinking_tags("{\"x\":1,\"y\":2}<think>unclosed"),
+            "{\"x\":1,\"y\":2}"
         );
+        assert_eq!(strip_thinking_tags("<think>only remainder"), "");
+        assert_eq!(strip_thinking_tags("<thought>only remainder"), "");
         assert_eq!(
             extract_first_json_value("prefix [{\"a\": \"}\"}] suffix"),
             Some("[{\"a\": \"}\"}]")

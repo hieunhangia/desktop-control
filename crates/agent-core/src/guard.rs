@@ -118,8 +118,10 @@ impl CallSignature {
 fn canonicalize_json(value: &Value) -> Value {
     match value {
         Value::Object(map) => {
-            let out: serde_json::Map<String, Value> = map
-                .iter()
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by_key(|(a, _)| *a);
+            let out: serde_json::Map<String, Value> = entries
+                .into_iter()
                 .map(|(k, v)| (k.clone(), canonicalize_json(v)))
                 .collect();
             Value::Object(out)
@@ -314,7 +316,7 @@ impl SessionGuard {
         let ineffective =
             failed || observation.is_some_and(|o| o.mutates_ui && o.screen_changed == Some(false));
 
-        if !failed && !ineffective {
+        if !failed && !ineffective && (mutates_ui || self.stagnant_ui_steps == 0) {
             self.blocked_count = 0;
         }
 
@@ -465,6 +467,10 @@ mod tests {
             &json!({ "nested": { "y": 2, "z": "x" }, "a": "hello", "b": 1 }),
         );
         assert_eq!(s1, s2);
+        assert_eq!(
+            s1.canonical_args,
+            r#"{"a":"hello","b":1,"nested":{"y":2,"z":"x"}}"#
+        );
     }
 
     #[test]
@@ -814,6 +820,67 @@ mod tests {
         let _ = guard.after_call(s2, false, unchanged);
         let blk2 = block(&mut guard, "stuck2", &json!({}));
         assert!(!blk2.hard_stop);
+        assert!(!guard.is_hard_stopped());
+    }
+
+    #[test]
+    fn non_ui_call_does_not_reset_blocked_count_while_ui_stagnant() {
+        let mut guard = SessionGuard::new(SessionGuardConfig {
+            max_blocked_before_hard_trip: 2,
+            max_repeat_ineffective_calls: 10,
+            max_stagnant_ui_steps: 1,
+            ..Default::default()
+        });
+
+        let unchanged = Some(ToolObservation {
+            mutates_ui: true,
+            screen_changed: Some(false),
+            screen_fingerprint: Some(1),
+        });
+        let changed = Some(ToolObservation {
+            mutates_ui: true,
+            screen_changed: Some(true),
+            screen_fingerprint: Some(2),
+        });
+
+        let s1 = allow(&mut guard, "stuck", &json!({}));
+        let _ = guard.after_call(s1, false, unchanged);
+        let blk1 = block(&mut guard, "stuck", &json!({}));
+        assert_eq!(blk1.reason, GuardBlockReason::ScreenStagnant);
+        assert!(!blk1.hard_stop);
+
+        // Non-UI tool while stagnant_ui_steps > 0 must NOT reset blocked_count.
+        // Note: simulate the tool having already been dispatched before the block
+        // (or record a completed non-UI observation directly) to verify after_call preserves blocked_count.
+        guard.after_call(
+            CallSignature::new("web_search", &json!({ "q": "test" })),
+            false,
+            None,
+        );
+
+        let blk2 = block(&mut guard, "stuck", &json!({}));
+        assert_eq!(blk2.reason, GuardBlockReason::ScreenStagnant);
+        assert!(blk2.hard_stop);
+        assert!(guard.is_hard_stopped());
+
+        // Reset via user input and verify an effective UI call resets both counters.
+        guard.on_user_input();
+        let s2 = allow(&mut guard, "stuck", &json!({}));
+        let _ = guard.after_call(s2, false, unchanged);
+        let blk3 = block(&mut guard, "stuck", &json!({}));
+        assert_eq!(blk3.reason, GuardBlockReason::ScreenStagnant);
+        assert!(!blk3.hard_stop);
+
+        guard.after_call(
+            CallSignature::new("other", &json!({})),
+            false,
+            changed,
+        );
+        let s3 = allow(&mut guard, "stuck2", &json!({}));
+        let _ = guard.after_call(s3, false, unchanged);
+        let blk4 = block(&mut guard, "stuck2", &json!({}));
+        assert_eq!(blk4.reason, GuardBlockReason::ScreenStagnant);
+        assert!(!blk4.hard_stop);
         assert!(!guard.is_hard_stopped());
     }
 }

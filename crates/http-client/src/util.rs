@@ -78,6 +78,165 @@ pub fn format_redacted_error_body(body: &str, secret: Option<&str>, max_chars: u
     truncate_at_char_boundary(sanitized.trim(), max_chars)
 }
 
+/// Strip case-insensitive `<think>...</think>` and `<thought>...</thought>` blocks,
+/// dropping the trailing remainder for any unclosed tag, and trim surrounding whitespace.
+pub fn strip_thinking_tags(raw: &str) -> String {
+    let without_think = strip_tag_block(raw, "think");
+    let without_thought = strip_tag_block(&without_think, "thought");
+    without_thought.trim().to_string()
+}
+
+fn strip_tag_block(input: &str, tag: &str) -> String {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let lower = input.to_ascii_lowercase();
+
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+
+    while let Some(rel_open) = lower[cursor..].find(&open) {
+        let start = cursor + rel_open;
+        out.push_str(&input[cursor..start]);
+
+        let mut scan = start + open.len();
+        let mut depth = 1usize;
+        while depth > 0 {
+            let next_open = lower[scan..].find(&open).map(|r| scan + r);
+            let next_close = lower[scan..].find(&close).map(|r| scan + r);
+            match (next_open, next_close) {
+                (Some(o), Some(c)) if o < c => {
+                    depth += 1;
+                    scan = o + open.len();
+                }
+                (_, Some(c)) => {
+                    depth -= 1;
+                    scan = c + close.len();
+                }
+                (_, None) => {
+                    // Unclosed tag: drop remaining text inside tag.
+                    return out;
+                }
+            }
+        }
+        cursor = scan;
+    }
+
+    out.push_str(&input[cursor..]);
+    out
+}
+
+/// Strip an outer triple-backtick markdown code fence (e.g. ```` ``` ```` or ```` ```json ````).
+pub fn strip_markdown_fences(input: &str) -> &str {
+    let trimmed = input.trim();
+    let Some(after_open) = trimmed.strip_prefix("```") else {
+        return trimmed;
+    };
+
+    let after_lang = if let Some(newline_pos) = after_open.find('\n') {
+        let lang = after_open[..newline_pos].trim();
+        if lang.is_empty() || lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            &after_open[newline_pos + 1..]
+        } else {
+            return trimmed;
+        }
+    } else {
+        after_open
+    };
+
+    if let Some(inner) = after_lang.trim_end().strip_suffix("```") {
+        return inner.trim();
+    }
+    trimmed
+}
+
+/// Find the first balanced JSON object `{...}` or array `[...]`, respecting JSON strings
+/// and escapes.
+pub fn extract_first_json_value(input: &str) -> Option<&str> {
+    let mut in_string = false;
+    let mut escape = false;
+    let mut stack: Vec<char> = Vec::new();
+    let mut start = None;
+
+    for (idx, ch) in input.char_indices() {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+
+        if stack.is_empty() {
+            if ch == '{' || ch == '[' {
+                start = Some(idx);
+                stack.push(if ch == '{' { '}' } else { ']' });
+            }
+            continue;
+        }
+
+        match ch {
+            '"' => in_string = true,
+            '{' => stack.push('}'),
+            '[' => stack.push(']'),
+            '}' | ']' => {
+                if stack.last() == Some(&ch) {
+                    stack.pop();
+                    if stack.is_empty()
+                        && let Some(s) = start
+                    {
+                        return Some(&input[s..=idx]);
+                    }
+                } else {
+                    stack.clear();
+                    start = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    None
+}
+
+/// Find the first balanced JSON object `{...}`, respecting JSON strings and escapes.
+pub fn extract_first_json_object(input: &str) -> Option<&str> {
+    let start = input.find('{')?;
+    let bytes = input.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for (offset, &b) in bytes[start..].iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+
+        match b {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(&input[start..start + offset + 1]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,5 +324,57 @@ mod tests {
             format_redacted_error_body("keep sk-123", Some(""), 100),
             "keep sk-123"
         );
+    }
+
+    #[test]
+    fn strip_thinking_tags_handles_case_nested_multiple_and_unclosed() {
+        assert_eq!(
+            strip_thinking_tags("<THINK>reasoning</think>\n<Thought>more</THOUGHT>\nanswer"),
+            "answer"
+        );
+        assert_eq!(
+            strip_thinking_tags("pre <think>outer <think>inner</think> tail</think> post"),
+            "pre  post"
+        );
+        assert_eq!(strip_thinking_tags("<think>{\"x\":1}"), "");
+        assert_eq!(strip_thinking_tags("ok <think>dropped"), "ok");
+        assert_eq!(strip_thinking_tags("ok <thought>dropped"), "ok");
+        assert_eq!(
+            strip_thinking_tags("<think>a <think>b</think> still unclosed"),
+            ""
+        );
+    }
+
+    #[test]
+    fn strip_markdown_fences_handles_lang_and_plain() {
+        assert_eq!(
+            strip_markdown_fences("```json\n{\"x\":1}\n```"),
+            "{\"x\":1}"
+        );
+        assert_eq!(strip_markdown_fences("```\n[1, 2]\n```"), "[1, 2]");
+        assert_eq!(strip_markdown_fences("```{\"x\":1}```"), "{\"x\":1}");
+        assert_eq!(strip_markdown_fences("  {\"x\":1}  "), "{\"x\":1}");
+        assert_eq!(
+            strip_markdown_fences("```json\n{\"x\":1}"),
+            "```json\n{\"x\":1}"
+        );
+    }
+
+    #[test]
+    fn extract_first_json_helpers_respect_strings_and_escapes() {
+        assert_eq!(
+            extract_first_json_value("prefix [{\"a\": \"}\\\"x\"}] suffix"),
+            Some("[{\"a\": \"}\\\"x\"}]")
+        );
+        assert_eq!(
+            extract_first_json_value("prefix {\"a\": [1, 2]} suffix"),
+            Some("{\"a\": [1, 2]}")
+        );
+        assert_eq!(extract_first_json_value("no json here"), None);
+        assert_eq!(
+            extract_first_json_object("prefix [1,2] {\"a\": \"{\\\"b\\\":1}\"} suffix"),
+            Some("{\"a\": \"{\\\"b\\\":1}\"}")
+        );
+        assert_eq!(extract_first_json_object("[1, 2, 3]"), None);
     }
 }

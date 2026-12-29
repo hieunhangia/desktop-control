@@ -10,7 +10,10 @@ pub use retry::{
     DEFAULT_HTTP_RETRY_POLICY, HttpResponseText, RetryPolicy, is_retryable_reqwest_error,
     is_retryable_status, send_with_retry,
 };
-pub use util::{format_redacted_error_body, truncate_at_char_boundary, validate_http_base_url};
+pub use util::{
+    extract_first_json_object, extract_first_json_value, format_redacted_error_body,
+    strip_markdown_fences, strip_thinking_tags, truncate_at_char_boundary, validate_http_base_url,
+};
 
 static RUSTLS_PROVIDER_INIT: Once = Once::new();
 static WEBPKI_ROOT_CERTS: OnceLock<Vec<reqwest::Certificate>> = OnceLock::new();

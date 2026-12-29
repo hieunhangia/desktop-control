@@ -1,3 +1,4 @@
+use platform_ports::{KeyCode, KeyCombo};
 use serde_json::Value;
 
 use agent_core::{PolicyDecision, PolicyDenial, ToolPolicy};
@@ -22,12 +23,13 @@ impl ToolPolicy for DesktopToolPolicy {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .trim();
-                let normalized = keys
-                    .split('+')
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .collect::<Vec<_>>()
-                    .join("+");
-                if normalized == "ctrl+alt+delete" {
+                let Ok(combo) = KeyCombo::parse(keys) else {
+                    return PolicyDecision::Allow;
+                };
+                if combo.key == KeyCode::Delete
+                    && combo.modifiers.contains(&KeyCode::Ctrl)
+                    && combo.modifiers.contains(&KeyCode::Alt)
+                {
                     PolicyDecision::Deny(PolicyDenial::new(
                         "system_disruption",
                         format!("Blocked disruptive hotkey '{keys}'."),
@@ -52,18 +54,33 @@ mod tests {
     fn hotkey_and_fallthrough_tools() {
         let p = DesktopToolPolicy::new();
 
-        let hotkey_deny = p.evaluate(
-            PRESS_HOTKEY_TOOL_NAME,
-            &json!({ "keys": " Ctrl + Alt + Delete " }),
-        );
-        assert!(
-            matches!(hotkey_deny, PolicyDecision::Deny(ref d) if d.code == "system_disruption"),
-            "got {hotkey_deny:?}"
-        );
-        for allowed_hotkey in ["Alt+F4", "Shift+Delete", "Ctrl+C"] {
+        for denied_hotkey in [
+            " Ctrl + Alt + Delete ",
+            "Alt+Ctrl+Delete",
+            "Ctrl+Alt+Del",
+            "Control+Alt+Delete",
+            "Control + Alt + Del",
+            "LCtrl+LAlt+Del",
+            "Ctrl+Shift+Alt+Delete",
+        ] {
+            let hotkey_deny = p.evaluate(PRESS_HOTKEY_TOOL_NAME, &json!({ "keys": denied_hotkey }));
+            assert!(
+                matches!(hotkey_deny, PolicyDecision::Deny(ref d) if d.code == "system_disruption"),
+                "expected Deny for {denied_hotkey:?}, got {hotkey_deny:?}"
+            );
+        }
+        for allowed_hotkey in [
+            "Alt+F4",
+            "Shift+Delete",
+            "Ctrl+C",
+            "",
+            "Ctrl++Delete",
+            "UnknownKey",
+        ] {
             assert_eq!(
                 p.evaluate(PRESS_HOTKEY_TOOL_NAME, &json!({ "keys": allowed_hotkey })),
-                PolicyDecision::Allow
+                PolicyDecision::Allow,
+                "expected Allow for {allowed_hotkey:?}"
             );
         }
 

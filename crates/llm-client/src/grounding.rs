@@ -1,5 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
+use http_client::{extract_first_json_object, strip_markdown_fences};
+pub use http_client::strip_thinking_tags;
 use serde_json::Value;
 
 use crate::types::{
@@ -69,14 +71,6 @@ pub fn build_grounding_chat_request(
     })
 }
 
-/// Strip case-insensitive `<think>...</think>` and `<thought>...</thought>` blocks,
-/// dropping the trailing remainder for any unclosed tag, and trim surrounding whitespace.
-pub fn strip_thinking_tags(raw: &str) -> String {
-    let without_think = strip_tag_block(raw, "think");
-    let without_thought = strip_tag_block(&without_think, "thought");
-    without_thought.trim().to_string()
-}
-
 pub fn parse_grounding_response(raw: &str) -> Result<LlmGroundingOutput> {
     let without_thinking = strip_thinking_tags(raw);
     let stripped = strip_markdown_fences(&without_thinking);
@@ -139,78 +133,4 @@ fn build_user_prompt(target: &str, context: Option<&str>) -> String {
         Some(ctx) => format!("Locate the UI element: {target}\nAdditional context: {ctx}"),
         None => format!("Locate the UI element: {target}"),
     }
-}
-
-fn strip_tag_block(input: &str, tag: &str) -> String {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let lower = input.to_ascii_lowercase();
-
-    let mut out = String::with_capacity(input.len());
-    let mut cursor = 0;
-
-    while let Some(rel_start) = lower[cursor..].find(&open) {
-        let start = cursor + rel_start;
-        out.push_str(&input[cursor..start]);
-        let search_from = start + open.len();
-        if let Some(rel_end) = lower[search_from..].find(&close) {
-            cursor = search_from + rel_end + close.len();
-        } else {
-            // Unclosed tag: drop remaining text inside tag.
-            return out;
-        }
-    }
-
-    out.push_str(&input[cursor..]);
-    out
-}
-
-fn strip_markdown_fences(input: &str) -> &str {
-    let trimmed = input.trim();
-    if let Some(rest) = trimmed.strip_prefix("```") {
-        let after_lang = if let Some(nl) = rest.find('\n') {
-            &rest[nl + 1..]
-        } else {
-            rest
-        };
-        if let Some(end) = after_lang.rfind("```") {
-            return after_lang[..end].trim();
-        }
-    }
-    trimmed
-}
-
-fn extract_first_json_object(input: &str) -> Option<&str> {
-    let start = input.find('{')?;
-    let bytes = input.as_bytes();
-    let mut depth = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-
-    for (offset, &b) in bytes[start..].iter().enumerate() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if b == b'\\' {
-                escaped = true;
-            } else if b == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-
-        match b {
-            b'"' => in_string = true,
-            b'{' => depth += 1,
-            b'}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(&input[start..start + offset + 1]);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    None
 }

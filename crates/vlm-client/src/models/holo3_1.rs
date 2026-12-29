@@ -1,11 +1,11 @@
 use anyhow::{Context, Result};
+use http_client::{extract_first_json_value, strip_markdown_fences, strip_thinking_tags};
 use serde_json::{Map, Value, json};
 
 use crate::{GroundingRequest, GroundingResult};
 
 use super::{
-    GroundingModelAdapter, GroundingProfile, extract_first_json_value, format_target_with_context,
-    normalize_1000, strip_markdown_fences, strip_thinking_blocks,
+    GroundingModelAdapter, GroundingProfile, format_target_with_context, normalize_1000,
 };
 
 pub struct Holo3_1Adapter;
@@ -53,7 +53,7 @@ impl GroundingModelAdapter for Holo3_1Adapter {
     }
 
     fn parse_response(&self, raw_text: &str) -> Result<GroundingResult> {
-        let without_think = strip_thinking_blocks(raw_text);
+        let without_think = strip_thinking_tags(raw_text);
         let stripped = strip_markdown_fences(&without_think);
         let json_slice = extract_first_json_value(stripped)
             .context("no JSON object found in Holo3.1 response")?;

@@ -1,11 +1,22 @@
 //! Native Linux system controls (sysfs/brightnessctl/ddcutil, wpctl/pactl, playerctl, power_supply).
 
-const REDACTED_CHILD_ENV_VARS: &[&str] = &["GEMINI_API_KEY", "TAVILY_API_KEY", "VLM_API_KEY"];
+const REDACTED_CHILD_ENV_VARS: &[&str] = &[
+    "GEMINI_API_KEY",
+    "TAVILY_API_KEY",
+    "VLM_API_KEY",
+    "PROMPT_LLM_API_KEY",
+    "REFLECTION_LLM_API_KEY",
+    "GROUNDING_LLM_API_KEY",
+];
 
 mod linux_impl {
+    use std::ffi::OsString;
     use std::fs;
+    use std::io::Read;
     use std::path::Path;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     use anyhow::{Context, Result, bail};
 
@@ -19,24 +30,90 @@ mod linux_impl {
         BatteryInfo, BrightnessInfo, MediaAction, SystemControlPort, SystemStatus, VolumeInfo,
     };
 
-    fn run_cmd(program: &str, args: &[&str]) -> Result<String> {
-        let mut cmd = Command::new(program);
+    const CMD_TIMEOUT: Duration = Duration::from_secs(5);
+    const POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+    pub(super) fn apply_redacted_env_from(
+        cmd: &mut Command,
+        env_keys: impl IntoIterator<Item = OsString>,
+    ) {
         for key in REDACTED_CHILD_ENV_VARS {
             cmd.env_remove(key);
         }
-        let output = cmd
-            .args(args)
-            .output()
-            .with_context(|| format!("Failed to run '{program}'"))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!(
-                "'{program}' exited with {}: {}",
-                output.status,
-                stderr.trim()
-            );
+        for key in env_keys {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .ends_with("_API_KEY")
+            {
+                cmd.env_remove(key);
+            }
         }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    pub(super) fn run_cmd_with_timeout(
+        program: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<String> {
+        let mut cmd = Command::new(program);
+        apply_redacted_env_from(&mut cmd, std::env::vars_os().map(|(k, _)| k));
+        let mut child = cmd
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("Failed to run '{program}'"))?;
+
+        let mut stdout_pipe = child.stdout.take();
+        let mut stderr_pipe = child.stderr.take();
+
+        let stdout_handle = thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(ref mut pipe) = stdout_pipe {
+                let _ = pipe.read_to_end(&mut buf);
+            }
+            buf
+        });
+        let stderr_handle = thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(ref mut pipe) = stderr_pipe {
+                let _ = pipe.read_to_end(&mut buf);
+            }
+            buf
+        });
+
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            match child
+                .try_wait()
+                .with_context(|| format!("Failed to wait on '{program}'"))?
+            {
+                Some(status) => break status,
+                None if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    bail!(
+                        "'{program}' timed out after {:.1}s and was terminated",
+                        timeout.as_secs_f64()
+                    );
+                }
+                None => thread::sleep(POLL_INTERVAL),
+            }
+        };
+
+        let stdout = stdout_handle.join().unwrap_or_default();
+        let stderr = stderr_handle.join().unwrap_or_default();
+
+        if !status.success() {
+            let stderr_text = String::from_utf8_lossy(&stderr);
+            bail!("'{program}' exited with {status}: {}", stderr_text.trim());
+        }
+        Ok(String::from_utf8_lossy(&stdout).into_owned())
+    }
+
+    fn run_cmd(program: &str, args: &[&str]) -> Result<String> {
+        run_cmd_with_timeout(program, args, CMD_TIMEOUT)
     }
 
     fn read_sysfs_backlight() -> Option<BrightnessInfo> {
@@ -280,4 +357,92 @@ mod linux_impl {
 
 pub fn create_system_control() -> std::sync::Arc<dyn platform_ports::SystemControlPort> {
     std::sync::Arc::new(linux_impl::LinuxSystemControl)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::ffi::{OsStr, OsString};
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::REDACTED_CHILD_ENV_VARS;
+    use super::linux_impl::{apply_redacted_env_from, run_cmd_with_timeout};
+
+    #[test]
+    fn redacts_all_explicit_and_suffix_api_keys_without_dropping_normal_vars() {
+        let mut cmd = Command::new("sh");
+        let simulated_env = vec![
+            OsString::from("PATH"),
+            OsString::from("XDG_CURRENT_DESKTOP"),
+            OsString::from("CUSTOM_FOO_API_KEY"),
+            OsString::from("lowercase_service_api_key"),
+            OsString::from("MY_API_KEY_NOTE"),
+        ];
+        apply_redacted_env_from(&mut cmd, simulated_env);
+
+        let removed: HashMap<&OsStr, Option<&OsStr>> = cmd.get_envs().collect();
+        for key in REDACTED_CHILD_ENV_VARS {
+            assert_eq!(
+                removed.get(OsStr::new(key)),
+                Some(&None),
+                "expected explicit secret {key} to be removed"
+            );
+        }
+        assert!(REDACTED_CHILD_ENV_VARS.contains(&"PROMPT_LLM_API_KEY"));
+        assert!(REDACTED_CHILD_ENV_VARS.contains(&"REFLECTION_LLM_API_KEY"));
+        assert!(REDACTED_CHILD_ENV_VARS.contains(&"GROUNDING_LLM_API_KEY"));
+        assert_eq!(removed.get(OsStr::new("CUSTOM_FOO_API_KEY")), Some(&None));
+        assert_eq!(
+            removed.get(OsStr::new("lowercase_service_api_key")),
+            Some(&None)
+        );
+        assert!(!removed.contains_key(OsStr::new("PATH")));
+        assert!(!removed.contains_key(OsStr::new("XDG_CURRENT_DESKTOP")));
+        assert!(!removed.contains_key(OsStr::new("MY_API_KEY_NOTE")));
+
+        // Verify env_remove actually strips a key set on the Command before spawning.
+        let mut check_cmd = Command::new("sh");
+        check_cmd
+            .args(["-c", "printf '%s' \"${CUSTOM_FOO_API_KEY:-MISSING}\""])
+            .env("CUSTOM_FOO_API_KEY", "super-secret")
+            .env("PROMPT_LLM_API_KEY", "prompt-secret");
+        apply_redacted_env_from(
+            &mut check_cmd,
+            vec![OsString::from("CUSTOM_FOO_API_KEY")],
+        );
+        let out = check_cmd.output().expect("spawn sh");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "MISSING");
+    }
+
+    #[test]
+    fn run_cmd_with_timeout_kills_hanging_child() {
+        let start = Instant::now();
+        let err = run_cmd_with_timeout("sh", &["-c", "sleep 5"], Duration::from_millis(150))
+            .expect_err("expected hanging command to time out");
+        assert!(
+            err.to_string().contains("timed out"),
+            "unexpected error: {err:#}"
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "timeout took too long: {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn run_cmd_with_timeout_drains_large_stdout_and_stderr_without_deadlock() {
+        let stdout = run_cmd_with_timeout(
+            "sh",
+            &[
+                "-c",
+                "head -c 131072 /dev/zero | tr '\\0' 'a'; head -c 131072 /dev/zero | tr '\\0' 'e' >&2",
+            ],
+            Duration::from_secs(5),
+        )
+        .expect("expected large output command to succeed");
+        assert_eq!(stdout.len(), 131_072);
+        assert!(stdout.bytes().all(|b| b == b'a'));
+    }
 }
