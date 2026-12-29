@@ -3274,6 +3274,7 @@ dependencies = [
  "bytes",
  "chrono",
  "http-client",
+ "image",
  "llm-client",
  "platform-ports",
  "serde_json",

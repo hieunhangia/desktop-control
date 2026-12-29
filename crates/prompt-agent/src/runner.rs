@@ -18,7 +18,7 @@ use platform_ports::ScreenSnapshotPort;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::config::{ContextProvider, PromptAgentConfig, PromptAgentEvent, PromptTaskOutcome};
 use crate::memory::{
@@ -30,6 +30,7 @@ use crate::prompt::{
     strip_thinking_tags,
 };
 use crate::trajectory::TrajectoryHistory;
+use crate::visual_marker::{ActionMarker, annotate_image_bytes, extract_action_marker};
 
 const EVENT_CHANNEL_CAPACITY: usize = 64;
 const FINAL_EVENT_SEND_TIMEOUT: Duration = Duration::from_secs(1);
@@ -127,6 +128,7 @@ async fn run_prompt_task_inner(
     let mut guard = SessionGuard::new(cfg.guard_config);
     let mut last_post_action_frame: Option<ToolVisualFrame> = None;
     let mut last_step_summary: Option<String> = None;
+    let mut last_action_marker: Option<ActionMarker> = None;
     let mut last_assistant_text: Option<String> = None;
     let mut steps_used = 0usize;
 
@@ -183,6 +185,8 @@ async fn run_prompt_task_inner(
             None => None,
         };
 
+        let pending_action_marker = last_action_marker.take();
+
         let reflection_text = if let Some(refl_client) = &reflection_client {
             if step == 0 {
                 reflection_history.push(build_user_message(
@@ -197,11 +201,53 @@ async fn run_prompt_task_inner(
                 });
                 None
             } else {
-                let refl_user_text = last_step_summary
-                    .as_deref()
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| format!("Previous step result:\n{s}\n\nReflect on progress using the latest screenshot."))
-                    .unwrap_or_else(|| "Reflect on progress using the latest screenshot.".to_string());
+                let mut marker_legend: Option<&'static str> = None;
+                if cfg.max_trajectory_images >= 2
+                    && let Some(marker) = pending_action_marker
+                    && let Some(prev_img) = reflection_history.last_user_image()
+                {
+                    let quality = cfg.screenshot_jpeg_quality;
+                    let task = tokio::task::spawn_blocking(move || {
+                        annotate_image_bytes(&prev_img.data, marker, quality)
+                    });
+                    let Some(join_res) = run_cancellable(cancel_rx, task).await else {
+                        return PromptTaskOutcome::Cancelled { steps_used };
+                    };
+                    match join_res {
+                        Ok(Ok(annotated_bytes)) => {
+                            if reflection_history.replace_last_user_image(ImageAttachment {
+                                mime_type: "image/jpeg".to_string(),
+                                data: annotated_bytes,
+                            }) {
+                                marker_legend = Some(marker.reflection_legend());
+                            }
+                        }
+                        Ok(Err(err)) => {
+                            debug!(
+                                step = steps_used,
+                                error = %err,
+                                "failed to annotate previous reflection screenshot; keeping unmarked image"
+                            );
+                        }
+                        Err(err) => {
+                            debug!(
+                                step = steps_used,
+                                error = %err,
+                                "reflection screenshot annotation task panicked; keeping unmarked image"
+                            );
+                        }
+                    }
+                }
+
+                let mut refl_sections = Vec::new();
+                if let Some(s) = last_step_summary.as_deref().filter(|s| !s.trim().is_empty()) {
+                    refl_sections.push(format!("Previous step result:\n{s}"));
+                }
+                if let Some(legend) = marker_legend {
+                    refl_sections.push(legend.to_string());
+                }
+                refl_sections.push("Reflect on progress using the latest screenshot.".to_string());
+                let refl_user_text = refl_sections.join("\n\n");
                 reflection_history.push(build_user_message(
                     vec![UserContentPart::Text(refl_user_text)],
                     screenshot.clone(),
@@ -331,6 +377,7 @@ async fn run_prompt_task_inner(
             ));
         }
         let mut any_call_failed_or_blocked = false;
+        let mut step_action_marker: Option<ActionMarker> = None;
 
         for call in resp.tool_calls {
             if *cancel_rx.borrow() {
@@ -432,6 +479,7 @@ async fn run_prompt_task_inner(
                     PreCallDecision::Allow { signature } => Some(signature),
                     PreCallDecision::Block(block) => {
                         last_post_action_frame = None;
+                        step_action_marker = None;
                         any_call_failed_or_blocked = true;
                         if !emit_cancellable(
                             event_tx,
@@ -476,6 +524,7 @@ async fn run_prompt_task_inner(
                 && let PolicyDecision::Deny(denial) = policy.evaluate(&call.name, &call.args)
             {
                 last_post_action_frame = None;
+                step_action_marker = None;
                 any_call_failed_or_blocked = true;
                 if let Some(sig) = signature {
                     let _ = guard.after_call(sig, true, None);
@@ -544,6 +593,11 @@ async fn run_prompt_task_inner(
                 inject_guardrail_warning(&mut response, warning);
             }
             last_post_action_frame = outcome.post_action_frame;
+            step_action_marker = if outcome.failed {
+                None
+            } else {
+                extract_action_marker(&response)
+            };
 
             let summary = summarize_tool_outcome(outcome.failed, verified, &response);
             if !emit_cancellable(
@@ -573,6 +627,7 @@ async fn run_prompt_task_inner(
             results: tool_results,
         });
         last_step_summary = Some(step_summaries.join("\n"));
+        last_action_marker = step_action_marker;
     }
 
     PromptTaskOutcome::MaxStepsReached {
@@ -2041,5 +2096,225 @@ mod tests {
             .expect("run_prompt_task must cancel promptly")
             .unwrap();
         assert_eq!(outcome, PromptTaskOutcome::Cancelled { steps_used: 0 });
+    }
+
+    fn make_solid_jpeg_bytes(width: u32, height: u32, rgb: [u8; 3]) -> Bytes {
+        use image::codecs::jpeg::JpegEncoder;
+        use image::{Rgb, RgbImage};
+
+        let img = RgbImage::from_pixel(width, height, Rgb(rgb));
+        let mut buf = Vec::new();
+        let mut enc = JpegEncoder::new_with_quality(&mut buf, 90);
+        enc.encode_image(&img).expect("encode test jpeg");
+        Bytes::from(buf)
+    }
+
+    fn extract_image_urls(req: &Value) -> Vec<String> {
+        let mut urls = Vec::new();
+        if let Some(messages) = req.get("messages").and_then(Value::as_array) {
+            for msg in messages {
+                if let Some(content) = msg.get("content").and_then(Value::as_array) {
+                    for part in content {
+                        if let Some(url) = part.pointer("/image_url/url").and_then(Value::as_str) {
+                            urls.push(url.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        urls
+    }
+
+    struct RealJpegSnapshotPort {
+        data: Bytes,
+    }
+
+    impl ScreenSnapshotPort for RealJpegSnapshotPort {
+        fn capture_snapshot(
+            &self,
+            _max_dimension: u32,
+            _jpeg_quality: u8,
+        ) -> anyhow::Result<ScreenSnapshot> {
+            Ok(ScreenSnapshot {
+                mime_type: "image/jpeg",
+                data: self.data.clone(),
+                width: 200,
+                height: 200,
+                source_width: 200,
+                source_height: 200,
+            })
+        }
+    }
+
+    struct CoordClickTool {
+        post_frame: Bytes,
+    }
+
+    impl Tool for CoordClickTool {
+        fn name(&self) -> &'static str {
+            "click_screen"
+        }
+
+        fn declaration(&self) -> ToolDeclaration {
+            ToolDeclaration {
+                name: "click_screen".to_string(),
+                description: "Click by visual target".to_string(),
+                parameters: json!({
+                    "type": "object",
+                    "properties": { "target": { "type": "string" } },
+                    "required": ["target"]
+                }),
+            }
+        }
+
+        fn execute<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, ToolOutcome> {
+            let post_frame = self.post_frame.clone();
+            Box::pin(async move {
+                ToolOutcome::ok(json!({
+                    "ok": true,
+                    "verified": true,
+                    "x": 0.5,
+                    "y": 0.5,
+                    "verification": { "status": "changed" }
+                }))
+                .with_post_action_frame("image/jpeg", post_frame)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn reflection_annotates_previous_jpeg_without_modifying_worker_history() {
+        let initial_jpeg = make_solid_jpeg_bytes(200, 200, [100, 100, 100]);
+        let post_jpeg = make_solid_jpeg_bytes(200, 200, [40, 80, 120]);
+        let legend = ActionMarker::Point { x: 0.5, y: 0.5 }.reflection_legend();
+
+        // Case A: max_trajectory_images >= 2 -> Reflection gets annotated Step 0 image + legend;
+        // Worker keeps original unmarked Step 0 image.
+        let (url, captured, _srv) = spawn_mock_llm(vec![
+            openai_tool_calls_resp(
+                Some("Clicking center"),
+                json!([tool_call_json("c1", "click_screen", json!({"target": "Button"}))]),
+            ),
+            openai_text_resp("The red marker hit the button."),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c2", "finish_task", json!({"summary": "Done"}))]),
+            ),
+        ])
+        .await;
+
+        let mut reg = ToolRegistry::new();
+        reg.register(CoordClickTool {
+            post_frame: post_jpeg.clone(),
+        })
+        .unwrap();
+
+        let deps = PromptAgentDeps {
+            worker_client: make_client(url),
+            reflection_client: None,
+            tools: Arc::new(reg),
+            snapshot_port: Some(Arc::new(RealJpegSnapshotPort {
+                data: initial_jpeg.clone(),
+            })),
+            tool_policy: None,
+            context_provider: None,
+        };
+        let cfg = PromptAgentConfig {
+            enable_reflection: true,
+            max_trajectory_images: 2,
+            ..Default::default()
+        };
+
+        let (_handle, _rx, join) =
+            spawn_prompt_task("Click center button".to_string(), deps, cfg);
+        let outcome = join.await.unwrap();
+        assert_eq!(
+            outcome,
+            PromptTaskOutcome::Completed {
+                summary: "Done".to_string(),
+                steps_used: 2
+            }
+        );
+
+        let reqs = captured.lock().await;
+        assert_eq!(reqs.len(), 3);
+        let step0_worker_imgs = extract_image_urls(&reqs[0]);
+        let step1_refl_imgs = extract_image_urls(&reqs[1]);
+        let step1_worker_imgs = extract_image_urls(&reqs[2]);
+
+        assert_eq!(step0_worker_imgs.len(), 1);
+        assert_eq!(step1_refl_imgs.len(), 2);
+        assert_eq!(step1_worker_imgs.len(), 2);
+
+        // Reflection Step 0 image is annotated (differs from original) and legend is present.
+        assert!(reqs[1].to_string().contains(legend));
+        assert!(step1_refl_imgs[0].starts_with("data:image/jpeg;base64,"));
+        assert_ne!(step1_refl_imgs[0], step0_worker_imgs[0]);
+        // Step 1 image is identical/clean in both reflection and worker requests.
+        assert_eq!(step1_refl_imgs[1], step1_worker_imgs[1]);
+        // Worker Step 0 image MUST remain 100% identical to the original unmarked snapshot.
+        assert_eq!(step1_worker_imgs[0], step0_worker_imgs[0]);
+    }
+
+    #[tokio::test]
+    async fn reflection_skips_marker_annotation_when_max_trajectory_images_is_one() {
+        let initial_jpeg = make_solid_jpeg_bytes(200, 200, [100, 100, 100]);
+        let post_jpeg = make_solid_jpeg_bytes(200, 200, [40, 80, 120]);
+        let legend = ActionMarker::Point { x: 0.5, y: 0.5 }.reflection_legend();
+
+        let (url, captured, _srv) = spawn_mock_llm(vec![
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c1", "click_screen", json!({"target": "Button"}))]),
+            ),
+            openai_text_resp("Continuing."),
+            openai_tool_calls_resp(
+                None,
+                json!([tool_call_json("c2", "finish_task", json!({"summary": "Done"}))]),
+            ),
+        ])
+        .await;
+
+        let mut reg = ToolRegistry::new();
+        reg.register(CoordClickTool {
+            post_frame: post_jpeg,
+        })
+        .unwrap();
+
+        let deps = PromptAgentDeps {
+            worker_client: make_client(url),
+            reflection_client: None,
+            tools: Arc::new(reg),
+            snapshot_port: Some(Arc::new(RealJpegSnapshotPort {
+                data: initial_jpeg,
+            })),
+            tool_policy: None,
+            context_provider: None,
+        };
+        let cfg = PromptAgentConfig {
+            enable_reflection: true,
+            max_trajectory_images: 1,
+            ..Default::default()
+        };
+
+        let (_handle, _rx, join) =
+            spawn_prompt_task("Click center button".to_string(), deps, cfg);
+        let outcome = join.await.unwrap();
+        assert_eq!(
+            outcome,
+            PromptTaskOutcome::Completed {
+                summary: "Done".to_string(),
+                steps_used: 2
+            }
+        );
+
+        let reqs = captured.lock().await;
+        assert_eq!(reqs.len(), 3);
+        assert!(!reqs[1].to_string().contains(legend));
+        let refl_imgs = extract_image_urls(&reqs[1]);
+        let worker_imgs = extract_image_urls(&reqs[2]);
+        assert_eq!(refl_imgs.len(), 1);
+        assert_eq!(worker_imgs.len(), 1);
+        assert_eq!(refl_imgs[0], worker_imgs[0]);
     }
 }

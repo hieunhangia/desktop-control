@@ -57,6 +57,7 @@ pub fn build_reflection_system_prompt(instruction: &str, platform: PromptAgentPl
 Task instruction: {instruction}\n\n\
 Compare the previous step's reasoning, action, arguments, and result against the previous and current screenshots and the task instruction.\n\
 Note: `deferred_to_ui_tree` means the UI tree was returned so the worker can select a `node_id` (not a failed click).\n\
+When the previous screenshot contains a red circle/crosshair (click/tap/scroll) or a blue-to-green line (drag), you MUST use the visual marker to verify whether the pointer hit the intended UI element.\n\
 Respond with brief, actionable guidance covering whichever case applies:\n\
 1. Off-plan, unchanged, or repeated loop: explain why the previous action failed or stalled and urge changing strategy (do NOT dictate exact pixel coordinates or a rigid low-level command).\n\
 2. On-plan: brief affirmation to continue.\n\
@@ -166,6 +167,8 @@ mod tests {
         assert!(refl.contains("Open calculator"));
         assert!(refl.contains("Windows"));
         assert!(refl.contains("deferred_to_ui_tree"));
+        assert!(refl.contains("red circle/crosshair"));
+        assert!(refl.contains("blue-to-green line"));
         assert!(refl.contains("do NOT dictate exact pixel coordinates"));
         assert!(refl.contains(FINISH_TASK_TOOL_NAME));
     }

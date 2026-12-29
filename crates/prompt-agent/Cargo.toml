@@ -6,8 +6,10 @@ edition.workspace = true
 [dependencies]
 agent-core.workspace = true
 anyhow.workspace = true
+bytes.workspace = true
 chrono.workspace = true
 http-client.workspace = true
+image = { workspace = true, features = ["jpeg", "png"] }
 llm-client.workspace = true
 platform-ports.workspace = true
 serde_json.workspace = true
@@ -15,5 +17,4 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]
-bytes.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }

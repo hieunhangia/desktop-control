@@ -1,4 +1,4 @@
-use llm_client::{ChatMessage, UserContentPart};
+use llm_client::{ChatMessage, ImageAttachment, UserContentPart};
 use serde_json::Value;
 
 use crate::prompt::UI_CONTEXT_HEADER;
@@ -33,6 +33,33 @@ impl TrajectoryHistory {
 
     pub fn messages(&self) -> &[ChatMessage] {
         &self.messages
+    }
+
+    pub fn last_user_image(&self) -> Option<ImageAttachment> {
+        for msg in self.messages.iter().rev() {
+            if let ChatMessage::User { parts } = msg {
+                for part in parts.iter().rev() {
+                    if let UserContentPart::Image(img) = part {
+                        return Some(img.clone());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn replace_last_user_image(&mut self, img: ImageAttachment) -> bool {
+        for msg in self.messages.iter_mut().rev() {
+            if let ChatMessage::User { parts } = msg {
+                for part in parts.iter_mut().rev() {
+                    if let UserContentPart::Image(existing) = part {
+                        *existing = img;
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     pub fn image_count(&self) -> usize {
@@ -223,6 +250,53 @@ mod tests {
             history.messages()[5],
             ChatMessage::User {
                 parts: vec![UserContentPart::Text("step 3".to_string()), fake_img(3)]
+            }
+        );
+    }
+
+    #[test]
+    fn last_user_image_and_replace_last_user_image_work_in_place() {
+        let mut history = TrajectoryHistory::new(3);
+        assert!(history.last_user_image().is_none());
+        assert!(!history.replace_last_user_image(ImageAttachment {
+            mime_type: "image/jpeg".to_string(),
+            data: Bytes::from(vec![99]),
+        }));
+
+        history.push(ChatMessage::User {
+            parts: vec![UserContentPart::Text("text only".to_string())],
+        });
+        assert!(history.last_user_image().is_none());
+
+        history.push(ChatMessage::User {
+            parts: vec![fake_img(1), fake_img(2)],
+        });
+        // Non-image assistant + text-only user turn after the image turn.
+        history.push(ChatMessage::Assistant {
+            text: Some("ok".to_string()),
+            tool_calls: Vec::new(),
+        });
+        history.push(ChatMessage::User {
+            parts: vec![UserContentPart::Text("no image here".to_string())],
+        });
+
+        assert_eq!(
+            history.last_user_image().map(|img| img.data),
+            Some(Bytes::from(vec![2]))
+        );
+
+        let replacement = ImageAttachment {
+            mime_type: "image/jpeg".to_string(),
+            data: Bytes::from(vec![42, 43]),
+        };
+        assert!(history.replace_last_user_image(replacement.clone()));
+        assert_eq!(history.last_user_image(), Some(replacement.clone()));
+
+        // First image in that same message remains unchanged.
+        assert_eq!(
+            history.messages()[1],
+            ChatMessage::User {
+                parts: vec![fake_img(1), UserContentPart::Image(replacement)]
             }
         );
     }

@@ -3,6 +3,7 @@ pub mod memory;
 pub mod prompt;
 pub mod runner;
 pub mod trajectory;
+mod visual_marker;
 
 pub use config::{
     ContextProvider, DEFAULT_MAX_FORMAT_RETRIES, DEFAULT_MAX_STEPS, DEFAULT_MAX_TRAJECTORY_IMAGES,
@@ -20,3 +21,4 @@ pub use prompt::{
 };
 pub use runner::{PromptAgentDeps, PromptAgentHandle, run_prompt_task, spawn_prompt_task};
 pub use trajectory::TrajectoryHistory;
+pub use visual_marker::ActionMarker;
